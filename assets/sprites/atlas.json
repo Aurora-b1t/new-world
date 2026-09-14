@@ -1,0 +1,258 @@
+{
+ "terrain_grass_a": [
+  0,
+  0
+ ],
+ "terrain_grass_b": [
+  1,
+  0
+ ],
+ "terrain_grass_c": [
+  2,
+  0
+ ],
+ "terrain_jungle_a": [
+  3,
+  0
+ ],
+ "terrain_jungle_b": [
+  4,
+  0
+ ],
+ "terrain_jungle_c": [
+  5,
+  0
+ ],
+ "terrain_dirt_a": [
+  6,
+  0
+ ],
+ "terrain_dirt_b": [
+  7,
+  0
+ ],
+ "terrain_water_a": [
+  8,
+  0
+ ],
+ "terrain_water_b": [
+  9,
+  0
+ ],
+ "terrain_rock": [
+  10,
+  0
+ ],
+ "tree_a": [
+  11,
+  0
+ ],
+ "tree_b": [
+  12,
+  0
+ ],
+ "bush": [
+  13,
+  0
+ ],
+ "berry_bush": [
+  14,
+  0
+ ],
+ "berry_bush_empty": [
+  15,
+  0
+ ],
+ "boulder": [
+  0,
+  1
+ ],
+ "boulder_gold": [
+  1,
+  1
+ ],
+ "pawn_colonist_0": [
+  2,
+  1
+ ],
+ "pawn_colonist_1": [
+  3,
+  1
+ ],
+ "pawn_governor_0": [
+  4,
+  1
+ ],
+ "pawn_governor_1": [
+  5,
+  1
+ ],
+ "pawn_raider_0": [
+  6,
+  1
+ ],
+ "pawn_raider_1": [
+  7,
+  1
+ ],
+ "corpse_human": [
+  8,
+  1
+ ],
+ "corpse_animal": [
+  9,
+  1
+ ],
+ "deer": [
+  10,
+  1
+ ],
+ "boar": [
+  11,
+  1
+ ],
+ "jaguar": [
+  12,
+  1
+ ],
+ "it_wood": [
+  13,
+  1
+ ],
+ "it_stone": [
+  14,
+  1
+ ],
+ "it_berries": [
+  15,
+  1
+ ],
+ "it_corn": [
+  0,
+  2
+ ],
+ "it_cassava": [
+  1,
+  2
+ ],
+ "it_raw_meat": [
+  2,
+  2
+ ],
+ "it_meal": [
+  3,
+  2
+ ],
+ "it_hide": [
+  4,
+  2
+ ],
+ "it_gold": [
+  5,
+  2
+ ],
+ "w_club": [
+  6,
+  2
+ ],
+ "w_spear": [
+  7,
+  2
+ ],
+ "w_sword": [
+  8,
+  2
+ ],
+ "w_arquebus": [
+  9,
+  2
+ ],
+ "w_blowpipe": [
+  10,
+  2
+ ],
+ "b_wall_wood": [
+  11,
+  2
+ ],
+ "b_wall_stone": [
+  12,
+  2
+ ],
+ "b_door": [
+  13,
+  2
+ ],
+ "b_bed": [
+  14,
+  2
+ ],
+ "b_campfire": [
+  15,
+  2
+ ],
+ "b_stove": [
+  0,
+  3
+ ],
+ "frame_overlay": [
+  1,
+  3
+ ],
+ "f_soil": [
+  2,
+  3
+ ],
+ "crop_corn_0": [
+  3,
+  3
+ ],
+ "crop_cassava_0": [
+  4,
+  3
+ ],
+ "crop_corn_1": [
+  5,
+  3
+ ],
+ "crop_cassava_1": [
+  6,
+  3
+ ],
+ "crop_corn_2": [
+  7,
+  3
+ ],
+ "crop_cassava_2": [
+  8,
+  3
+ ],
+ "fx_flash": [
+  9,
+  3
+ ],
+ "herb_bush": [
+  10,
+  3
+ ],
+ "herb_bush_empty": [
+  11,
+  3
+ ],
+ "it_herbs": [
+  12,
+  3
+ ],
+ "pawn_trader_0": [
+  13,
+  3
+ ],
+ "pawn_trader_1": [
+  14,
+  3
+ ],
+ "fx_arrow": [
+  15,
+  3
+ ]
+}

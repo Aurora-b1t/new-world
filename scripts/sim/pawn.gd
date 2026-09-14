@@ -1,0 +1,147 @@
+extends "res://scripts/sim/entity.gd"
+## 殖民者与袭击者共用的人物实体。faction: 0=殖民者 1=部落袭击者
+
+var faction := 0
+var pname := ""
+var gender := "m"
+var age := 30
+var title := "士兵"
+var governor := false
+var skills := {}            # skill -> int 0..10
+var traits: Array = []      # trait ids
+var max_hp := 100.0
+var hp := 100.0
+var hunger := 100.0
+var sleep := 100.0
+var weapon := ""            # item id，""=徒手
+var carried := []           # [] 或 [item_id, count]
+var path: Array = []        # Array[Vector2i]
+var drafted := false
+var sleeping := false
+var downed := false
+var bed_id := 0
+var job := {}               # 当前任务
+var attack_cd := 0.0
+var think_cd := 0.0
+var combat_target := 0      # 敌对目标实体 id
+var order_cell := Vector2i(-1, -1)  # 征召移动指令
+var order_target := 0               # 征召攻击指令
+var idle_cd := 0.0
+var dead := false
+var leaving := false   # 袭击者撤退中
+var priorities := {}   # work -> 1..4（越小越优先）
+var job_label := ""    # 客户端显示的当前任务（由增量同步）
+var mood := 60.0       # 心情 0..100
+var mood_buffs: Array = []  # [{txt, val, until}]
+var breaking := false  # 精神崩溃中
+var break_until := 0
+var carrying_pawn := 0 # 正在搬运的倒地 pawn id
+var tended_until := 0  # 治疗冷却（避免重复治疗）
+var leave_at := 0      # 商人离开时间
+
+func setup_pawn(p_id: int, p_faction: int, p_cell: Vector2i) -> void:
+	setup(p_id, "pawn")
+	faction = p_faction
+	cell = p_cell
+	pos = Vector2(p_cell) + Vector2(0.5, 0.5)
+	rpos = pos
+
+func display_name() -> String:
+	var t := title
+	if governor:
+		t = "总督"
+	return pname + ("" if t == "" else "·" + t)
+
+func has_trait(tr: String) -> bool:
+	return traits.has(tr)
+
+func skill(s: String) -> int:
+	return int(skills.get(s, 0))
+
+func work_mult(job_kind: String) -> float:
+	var m := 0.7 + skill(_skill_of(job_kind)) * 0.06
+	if has_trait("diligent"):
+		m *= 1.15
+	if has_trait("lazy"):
+		m *= 0.9
+	return m
+
+func _skill_of(job_kind: String) -> String:
+	match job_kind:
+		"construct", "deconstruct", "mine":
+			return "construct"
+		"chop", "sow", "harvest", "harvest_bush":
+			return "plants"
+		"cook", "butcher":
+			return "cook"
+		"hunt", "ranged":
+			return "shooting"
+		"melee":
+			return "melee"
+	return "construct"
+
+func move_speed() -> float:
+	var s := 3.2
+	if has_trait("swift"):
+		s *= 1.12
+	if not carried.is_empty():
+		s *= 0.92
+	return s
+
+func weapon_stats() -> Dictionary:
+	if weapon != "" and Defs.WEAPONS.has(weapon):
+		return Defs.WEAPONS[weapon]
+	return Defs.UNARMED
+
+func net_dict() -> Dictionary:
+	var d := base_dict()
+	d["p"] = [snappedf(pos.x, 0.01), snappedf(pos.y, 0.01)]
+	d["fc"] = faction
+	d["nm"] = pname
+	d["ti"] = "总督" if governor else title
+	d["gd"] = gender
+	d["ag"] = age
+	d["hp"] = int(ceil(hp))
+	d["mx"] = int(max_hp)
+	d["hu"] = int(hunger)
+	d["sl"] = int(sleep)
+	d["wp"] = weapon
+	d["dr"] = 1 if drafted else 0
+	d["ds"] = 1 if downed else 0
+	d["sg"] = 1 if sleeping else 0
+	d["tr"] = traits
+	d["sk"] = skills
+	d["pr4"] = priorities
+	d["md"] = int(mood)
+	if breaking:
+		d["bk"] = 1
+	if carrying_pawn != 0:
+		d["cp"] = carrying_pawn
+	if not mood_buffs.is_empty():
+		var mb: Array = []
+		for b in mood_buffs:
+			mb.append([b.txt, int(b.val), int(b.until)])
+		d["mb"] = mb
+	if not carried.is_empty():
+		d["ca"] = carried
+	var jl := ""
+	if sleeping:
+		jl = "睡觉中"
+	elif downed:
+		jl = "倒地"
+	elif not job.is_empty():
+		jl = Defs.JOB_LABELS.get(job.get("type", ""), "忙碌")
+	d["jb"] = jl
+	return d
+
+func to_dict() -> Dictionary:
+	return {
+		"et": "pawn", "id": id, "cell": [cell.x, cell.y],
+		"fc": faction, "nm": pname, "gd": gender, "ag": age, "ti": title,
+		"gv": governor, "sk": skills, "tr": traits, "pri": priorities,
+		"md": mood, "mb": mood_buffs.duplicate(true), "bk": breaking,
+		"bk2": break_until, "cp": carrying_pawn, "td": tended_until,
+		"hp": hp, "mx": max_hp, "hu": hunger, "sl": sleep,
+		"wp": weapon, "ca": carried, "dr": drafted, "sg": sleeping,
+		"dn": downed, "bd": bed_id, "pos": [pos.x, pos.y],
+	}

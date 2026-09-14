@@ -1,0 +1,63 @@
+extends "res://scripts/sim/entity.gd"
+## 建筑：蓝图/建成两态，含材料送达、库存（灶台）、拆除标记。
+
+var def_id := ""
+var state := "bp"              # "bp" 蓝图 | "ok" 建成
+var delivered := {}            # item_id -> 已送达数量
+var hp := 1.0
+var deconstruct := false       # 拆除标记
+var inv := {}                  # 灶台库存 item_id -> count
+var build_progress := 0.0      # 0..1 施工进度
+var bed_user := 0              # 睡在这张床上的 pawn id
+
+func setup_bld(p_id: int, p_def: String, p_cell: Vector2i) -> void:
+	setup(p_id, "bld")
+	def_id = p_def
+	cell = p_cell
+	pos = Vector2(p_cell) + Vector2(0.5, 0.5)
+	rpos = pos
+	hp = 1.0
+
+func cost() -> Dictionary:
+	return Defs.BUILDINGS[def_id].cost
+
+func is_blueprint() -> bool:
+	return state == "bp"
+
+func net_dict() -> Dictionary:
+	var d := base_dict()
+	d["df"] = def_id
+	d["bp"] = 1 if state == "bp" else 0
+	d["hp"] = int(hp)
+	d["pr"] = int(build_progress * 100)
+	if deconstruct:
+		d["dc"] = 1
+	if not inv.is_empty():
+		var inv_a := []
+		for k in inv:
+			inv_a.append([k, inv[k]])
+		d["iv"] = inv_a
+	if state == "bp":
+		var dl := []
+		for k in delivered:
+			dl.append([k, delivered[k]])
+		d["dl"] = dl
+	return d
+
+func to_dict() -> Dictionary:
+	return {
+		"et": "bld", "id": id, "cell": [cell.x, cell.y], "df": def_id,
+		"state": state, "hp": hp, "pr": build_progress,
+		"dc": deconstruct, "inv": inv, "dl": delivered,
+	}
+
+static func from_dict(d: Dictionary) -> Object:
+	var e: Object = load("res://scripts/sim/building.gd").new()
+	e.setup_bld(int(d.id), d.df, Vector2i(int(d.cell[0]), int(d.cell[1])))
+	e.state = d.state
+	e.hp = float(d.hp)
+	e.build_progress = float(d.get("pr", 0.0))
+	e.deconstruct = bool(d.get("dc", false))
+	e.inv = d.get("inv", {}).duplicate()
+	e.delivered = d.get("dl", {}).duplicate()
+	return e

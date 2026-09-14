@@ -1,0 +1,138 @@
+extends RefCounted
+## 人物随机生成（殖民者与袭击者）。
+
+const PawnC := preload("res://scripts/sim/pawn.gd")
+
+static func gen_data(rng: RandomNumberGenerator, governor := false) -> Dictionary:
+	var gender := "m" if rng.randf() < 0.6 else "f"
+	var given: String
+	if gender == "m":
+		given = Defs.MALE_NAMES[rng.randi_range(0, Defs.MALE_NAMES.size() - 1)]
+	else:
+		given = Defs.FEMALE_NAMES[rng.randi_range(0, Defs.FEMALE_NAMES.size() - 1)]
+	var surname: String = Defs.SURNAMES[rng.randi_range(0, Defs.SURNAMES.size() - 1)]
+	var title := ""
+	if not governor:
+		if gender == "f":
+			title = Defs.FEMALE_TITLES[rng.randi_range(0, Defs.FEMALE_TITLES.size() - 1)]
+		else:
+			title = Defs.TITLES[rng.randi_range(0, Defs.TITLES.size() - 1)]
+	var age := rng.randi_range(35, 55) if governor else rng.randi_range(19, 52)
+	var skills := {}
+	var buff: String = Defs.SKILLS[rng.randi_range(0, Defs.SKILLS.size() - 1)]
+	for s in Defs.SKILLS:
+		skills[s] = rng.randi_range(1, 5)
+	skills[buff] = rng.randi_range(6, 9)
+	if governor:
+		skills["melee"] = mini(10, int(skills["melee"]) + 1)
+		skills["shooting"] = mini(10, int(skills["shooting"]) + 1)
+	var traits: Array = []
+	var tn := 0
+	if rng.randf() < 0.62:
+		tn = 1
+	if rng.randf() < 0.15:
+		tn = 2
+	var pool: Array = Defs.TRAITS.keys()
+	for i in tn:
+		var tr: String = pool[rng.randi_range(0, pool.size() - 1)]
+		if not traits.has(tr):
+			traits.append(tr)
+	return {
+		"nm": given + "·" + surname, "gd": gender, "ag": age, "ti": title,
+		"gv": governor, "sk": skills, "tr": traits,
+	}
+
+static func from_data(data: Dictionary, faction: int, w, cell: Vector2i):
+	var p = PawnC.new()
+	p.setup_pawn(w.new_id(), faction, cell)
+	p.pname = data.nm
+	p.gender = data.get("gd", "m")
+	p.age = int(data.get("ag", 30))
+	p.title = data.get("ti", "")
+	p.governor = bool(data.get("gv", false))
+	p.skills = data.get("sk", {}).duplicate()
+	p.traits = data.get("tr", []).duplicate()
+	p.max_hp = 125.0 if p.has_trait("tough") else 100.0
+	p.hp = p.max_hp
+	p.hunger = w.rng.randf_range(55.0, 80.0)
+	p.sleep = w.rng.randf_range(55.0, 85.0)
+	for work in Defs.WORKS:
+		p.priorities[work] = 2
+	p.mood = w.rng.randf_range(55.0, 70.0)
+	return p
+
+static func gen_trader(rng: RandomNumberGenerator, w, cell: Vector2i):
+	var p = PawnC.new()
+	p.setup_pawn(w.new_id(), 2, cell)
+	p.pname = TRADER_NAME(rng.randi_range(0, 5))
+	p.title = "部落商人"
+	p.age = rng.randi_range(25, 50)
+	for s in Defs.SKILLS:
+		p.skills[s] = rng.randi_range(1, 4)
+	p.max_hp = 90.0
+	p.hp = 90.0
+	p.hunger = 100.0
+	p.sleep = 100.0
+	for work in Defs.WORKS:
+		p.priorities[work] = 4
+	return p
+
+static func TRADER_NAME(idx: int) -> String:
+	var names := ["特卡索罗", "伊兹卡尔", "诺奇利", "特佩托尔", "夸乌特莫克", "奇马拉"]
+	return names[idx % names.size()]
+
+static func gen_raider(rng: RandomNumberGenerator, w, cell: Vector2i, idx: int):
+	var p = PawnC.new()
+	p.setup_pawn(w.new_id(), 1, cell)
+	p.pname = RAIDER_NAME(rng, idx)
+	p.title = "部落袭击者"
+	p.age = rng.randi_range(18, 45)
+	for s in Defs.SKILLS:
+		p.skills[s] = rng.randi_range(0, 4)
+	p.max_hp = 80.0
+	p.hp = 80.0
+	p.hunger = 100.0
+	p.sleep = 100.0
+	p.weapon = "blowpipe" if rng.randf() < 0.3 else "club"
+	for work in Defs.WORKS:
+		p.priorities[work] = 4
+	return p
+
+static func RAIDER_NAME(rng: RandomNumberGenerator, idx: int) -> String:
+	var names := ["库鲁阿", "塔波卡", "亚雅奇", "莫罗科", "纳伊拉", "特奥亚", "库瓦坎", "奇马尔",
+		"奥梅托奇", "赞特尔", "伊策利", "亚瓦特尔"]
+	return names[idx % names.size()]
+
+static func from_dict(d: Dictionary):
+	var p = PawnC.new()
+	p.setup_pawn(int(d.id), int(d.get("fc", 0)), Vector2i(int(d.cell[0]), int(d.cell[1])))
+	p.pname = d.get("nm", "")
+	p.gender = d.get("gd", "m")
+	p.age = int(d.get("ag", 30))
+	p.title = d.get("ti", "")
+	p.governor = bool(d.get("gv", false))
+	p.skills = d.get("sk", {}).duplicate()
+	p.traits = d.get("tr", []).duplicate()
+	p.max_hp = float(d.get("mx", 100.0))
+	p.hp = float(d.get("hp", p.max_hp))
+	p.hunger = float(d.get("hu", 100.0))
+	p.sleep = float(d.get("sl", 100.0))
+	p.weapon = d.get("wp", "")
+	if d.has("ca"):
+		p.carried = d.ca
+	p.drafted = bool(d.get("dr", false))
+	p.sleeping = bool(d.get("sg", false))
+	p.downed = bool(d.get("dn", false))
+	p.bed_id = int(d.get("bd", 0))
+	p.priorities = d.get("pri", {}).duplicate()
+	p.mood = float(d.get("md", 60.0))
+	p.breaking = bool(d.get("bk", false))
+	p.break_until = int(d.get("bk2", 0))
+	p.carrying_pawn = int(d.get("cp", 0))
+	p.tended_until = int(d.get("td", 0))
+	if d.has("mb"):
+		p.mood_buffs = d.mb.duplicate(true)
+	if d.has("pos"):
+		p.pos = Vector2(float(d.pos[0]), float(d.pos[1]))
+		p.rpos = p.pos
+	return p
