@@ -2,6 +2,8 @@ extends Node2D
 ## 单个实体的视觉节点：精灵 + 血条 + 状态标记。
 
 const TILE := 32
+## 同格多堆物资的固定错位（与 world.STOCK_CELL_STACKS 上限 4 对应）
+const ITEM_SLOT_OFFS := [Vector2(0, 0), Vector2(9, -5), Vector2(-9, 5), Vector2(9, 7), Vector2(-10, -6)]
 
 var view
 var eid := 0
@@ -22,13 +24,17 @@ func _ready() -> void:
 	light = PointLight2D.new()
 	light.texture = view.light_tex
 	light.enabled = false
-	light.energy = 1.1
-	light.texture_scale = 2.6
-	light.color = Color(1.0, 0.82, 0.5)
+	light.energy = 0.55
+	light.texture_scale = 2.3
+	light.color = Color(1.0, 0.85, 0.55)
 	add_child(light)
 
 func update_from(e, w, walk_t: float) -> void:
 	var newpos := Vector2(e.rpos.x * TILE, e.rpos.y * TILE)
+	# 陷阱是地面贴片：整体下沉 0.45 格，让坑口画在踏入者脚下，
+	# 避免 y_sort 时盖住站在格上半部的殖民者
+	if e.etype == "bld" and e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("trap", false)):
+		newpos.y += TILE * 0.45
 	vel = (newpos - position)
 	position = newpos
 	var sname := _sprite_of(e)
@@ -79,7 +85,11 @@ func _update_pawn(e, w, walk_t: float) -> void:
 	else:
 		sprite.rotation_degrees = 0.0
 		sprite.offset = Vector2.ZERO
-	# 睡觉微透明
+	# 睡觉微透明 / 训练姿态
+	if e.etype == "pawn" and str(e.job.get("type", "")) == "train" and not e.sleeping:
+		sprite.rotation_degrees = -8.0 if fmod(walk_t, 0.8) < 0.4 else 8.0
+	elif not e.downed:
+		sprite.rotation_degrees = 0.0
 	sprite.modulate.a = 0.82 if e.sleeping else 1.0
 	# 名牌：殖民者常显，袭击者受伤显血量
 	var show_name := int(e.faction) == 0
@@ -92,7 +102,7 @@ func _update_pawn(e, w, walk_t: float) -> void:
 			txt += " ✚"
 		elif e.breaking:
 			col = Color(1, 0.75, 0.3, 0.95)
-			txt += " ？!"
+			txt += " ◇"
 		elif e.sleeping:
 			txt += " ᶻ"
 		elif e.drafted:
@@ -102,9 +112,21 @@ func _update_pawn(e, w, walk_t: float) -> void:
 func _update_animal(e, w) -> void:
 	if absf(vel.x) > 0.3:
 		sprite.flip_h = vel.x < 0
+	# 幼崽缩放：0.65 倍，成年恢复
+	var want := 0.65 if e.etype == "animal" and not e.is_adult() else 1.0
+	if not is_equal_approx(sprite.scale.x, want):
+		sprite.scale = Vector2(want, want)
 
 func _update_item(e) -> void:
-	sprite.position = Vector2.ZERO
+	# 同格多堆物品错开摆放（储物区混放叠放时，每堆都看得见）
+	var off := Vector2.ZERO
+	var w2 = Session.world
+	if w2 != null and w2.item_index.has(e.cell):
+		var keys: Array = w2.item_index[e.cell].keys()
+		var i: int = keys.find(e.item_id)
+		if i > 0 and i < ITEM_SLOT_OFFS.size():
+			off = ITEM_SLOT_OFFS[i]
+	sprite.position = off
 	if e.item_id == "_tree":
 		sprite.offset = Vector2(0, -3)
 	_set_label(false, "")
@@ -146,11 +168,28 @@ func _update_bld(e, w) -> void:
 		sprite.modulate = Color(1, 1, 1, 0.45)
 	else:
 		sprite.modulate = Color(1, 1, 1, 1)
-	# 火光
-	var has_fire: bool = e.state == "ok" and float(Defs.BUILDINGS[e.def_id].get("cook", 0)) > 0
+	# 地板由 FloorLayer 贴地绘制，实体节点只负责选中框/信息，隐藏自身精灵防双重绘制
+	var is_floor: bool = bool(Defs.BUILDINGS[e.def_id].get("floor", false))
+	sprite.visible = not is_floor
+	# 火光：light 等级越高光圈越大越亮（火盆 light=2 > 篝火/火把 light=1）
+	var lv := int(Defs.BUILDINGS[e.def_id].get("light", 0))
+	var has_fire: bool = e.state == "ok" and lv > 0
 	light.enabled = has_fire
 	if has_fire:
-		light.energy = 1.0 + sin(Time.get_ticks_msec() * 0.008 + float(e.id)) * 0.15
+		light.texture_scale = 2.3 + (lv - 1) * 1.7
+		light.energy = 0.5 + (lv - 1) * 0.25 + sin(Time.get_ticks_msec() * 0.008 + float(e.id)) * 0.07
+	# 床铺认领人名牌
+	var show_owner := false
+	var owner_txt := ""
+	if e.etype == "bld" and e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("bed", false)) \
+			and int(e.bed_owner) != 0:
+		var w2 = Session.world
+		if w2 != null and w2.entities.has(int(e.bed_owner)):
+			var op = w2.entities[int(e.bed_owner)]
+			if op != null and not op.get("dead"):
+				show_owner = true
+				owner_txt = "🛏" + str(op.pname)
+	_set_label(show_owner, owner_txt, Color(0.72, 0.85, 1.0, 0.92))
 
 func _draw() -> void:
 	var w = Session.world
@@ -186,6 +225,9 @@ func _draw() -> void:
 		if e.etype == "pawn" and e.faction == 1:
 			col = Color(0.95, 0.35, 0.3, 0.9)
 		draw_arc(Vector2(0, 6), 13.5, 0, TAU, 20, col, 1.4)
+	# 火光建筑近景炭火呼吸光点（所有 light>0 建筑）
+	if e.etype == "bld" and e.state == "ok" and int(Defs.BUILDINGS[e.def_id].get("light", 0)) > 0:
+		draw_circle(Vector2(0, -8), 3.0 + sin(Time.get_ticks_msec() * 0.01 + float(eid)) * 0.6, Color(1.0, 0.75, 0.3, 0.5))
 	# 蓝图施工框
 	if e.etype == "bld" and e.state == "bp":
 		var rc: Rect2 = view.atlas_map.get("frame_overlay", Rect2())

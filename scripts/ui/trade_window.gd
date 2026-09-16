@@ -1,5 +1,5 @@
 extends Control
-## 部落商人交易窗口。
+## 部落商人交易窗口（居中模态 + 开合动画）。
 
 const TU := preload("res://scripts/ui/theme_util.gd")
 
@@ -8,14 +8,16 @@ const OFFERS := [
 	{"give": "hide", "give_n": 8, "get": "herbs", "get_n": 6},
 	{"give": "corn", "give_n": 10, "get": "hide", "get_n": 3},
 	{"give": "gold", "give_n": 4, "get": "arquebus", "get_n": 1},
+	{"give": "tobacco", "give_n": 6, "get": "meal", "get_n": 6},
+	{"give": "tobacco", "give_n": 10, "get": "gold", "get_n": 2},
 ]
 
 var hud
-var panel: PanelContainer
 var rows_box: VBoxContainer
 var merchant_id := 0
 var dim: ColorRect = null
 var center: CenterContainer = null
+var card: PanelContainer = null
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -24,25 +26,32 @@ func _ready() -> void:
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed:
-			visible = false)
+			close())
 	add_child(dim)
 	center = CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
-	panel = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(430, 0)
-	center.add_child(panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	panel.add_child(v)
-	var t := TU.label("—— 部落商人的货物 ——", 20, TU.COL_ACCENT)
-	v.add_child(t)
+	card = PanelContainer.new()
+	card.custom_minimum_size = Vector2(470, 0)
+	var sb := TU._panel_style(TU.COL_BG_SOLID, TU.COL_ACCENT_DARK, TU.R_PANEL, 20)
+	card.add_theme_stylebox_override("panel", sb)
+	center.add_child(card)
+	var v := TU.vbox(8)
+	card.add_child(v)
+	var head := TU.hbox(8)
+	v.add_child(head)
+	var t := TU.title("—— 部落商人的货物 ——", 19)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	head.add_child(TU.icon_btn("✕", func() -> void: close(), Vector2(30, 28), "关闭"))
 	var tip := TU.label("用殖民地的物资以物易物。商人停留一天后离开。", 12, TU.COL_TEXT_DIM)
 	v.add_child(tip)
-	rows_box = VBoxContainer.new()
-	rows_box.add_theme_constant_override("separation", 5)
+	rows_box = TU.vbox(6)
 	v.add_child(rows_box)
-	v.add_child(TU.btn("告辞", func() -> void: visible = false, Vector2(0, 34)))
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(foot)
+	foot.add_child(TU.btn("告辞", func() -> void: close(), Vector2(120, 36)))
 	visible = false
 
 func open(p_merchant_id: int) -> void:
@@ -52,31 +61,57 @@ func open(p_merchant_id: int) -> void:
 	dim.size = vp
 	center.size = vp
 	_rebuild_rows()
+	TU.appear(card, 0.18, Vector2(0, 14))
 	visible = true
+
+func close() -> void:
+	TU.vanish(card, 0.13)
 
 func _rebuild_rows() -> void:
 	var w = Session.world
 	if w == null:
 		return
 	for c in rows_box.get_children():
+		rows_box.remove_child(c)
 		c.queue_free()
 	for offer in OFFERS:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		rows_box.add_child(row)
-		var desc: String = "%s×%d  →  %s×%d" % [
-			Defs.ITEMS[offer.give].name, int(offer.give_n),
-			Defs.ITEMS[offer.get].name, int(offer.get_n)]
-		var have: int = w.count_item(str(offer.give))
-		var lbl := TU.label("%s   （现有 %d）" % [desc, have], 14)
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(lbl)
-		var can: bool = have >= int(offer.give_n)
-		var oid := merchant_id
-		var o: Dictionary = offer
-		var b := TU.btn("兑换", func() -> void:
-			Session.request_command({"op": "trade", "merchant": oid, "give": o.give,
-				"give_n": int(o.give_n), "get": o.get, "get_n": int(o.get_n)})
-			_rebuild_rows(), Vector2(80, 30))
-		b.disabled = not can
-		row.add_child(b)
+		rows_box.add_child(_offer_row(offer, w))
+
+func _offer_row(offer: Dictionary, w) -> Control:
+	var row := PanelContainer.new()
+	var rs := StyleBoxFlat.new()
+	rs.bg_color = Color(0.135, 0.155, 0.112, 0.9)
+	rs.set_corner_radius_all(TU.R_BTN)
+	rs.content_margin_left = 12
+	rs.content_margin_right = 10
+	rs.content_margin_top = 7
+	rs.content_margin_bottom = 7
+	row.add_theme_stylebox_override("panel", rs)
+	var h := TU.hbox(10)
+	row.add_child(h)
+	var give_have: int = w.count_item(str(offer.give))
+	var give_col: Color = TU.COL_TEXT if give_have >= int(offer.give_n) else TU.COL_DANGER
+	var desc := RichTextLabel.new()
+	desc.bbcode_enabled = true
+	desc.fit_content = true
+	desc.scroll_active = false
+	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	desc.custom_minimum_size = Vector2(240, 24)
+	desc.text = "[color=%s]%s ×%d[/color]  →  [color=#e8c878]%s ×%d[/color]" % [
+		give_col.to_html(false), Defs.ITEMS[offer.give].name, int(offer.give_n),
+		Defs.ITEMS[offer.get].name, int(offer.get_n)]
+	h.add_child(desc)
+	var have_l := TU.label("（现有 %d）" % give_have, 11, TU.COL_TEXT_DIM)
+	have_l.custom_minimum_size = Vector2(64, 0)
+	have_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(have_l)
+	var can: bool = give_have >= int(offer.give_n)
+	var oid := merchant_id
+	var o: Dictionary = offer
+	var b := TU.primary_btn("兑换", func() -> void:
+		Session.request_command({"op": "trade", "merchant": oid, "give": o.give,
+			"give_n": int(o.give_n), "get": o.get, "get_n": int(o.get_n)})
+		_rebuild_rows(), Vector2(78, 30))
+	b.disabled = not can
+	h.add_child(b)
+	return row

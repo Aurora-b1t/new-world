@@ -17,6 +17,8 @@ config/icon="res://icon.svg"
 Defs="*res://scripts/data/defs.gd"
 Net="*res://scripts/net/net_manager.gd"
 Session="*res://scripts/game/session.gd"
+AppSettings="*res://scripts/game/settings.gd"
+Sfx="*res://scripts/game/audio.gd"
 
 [display]
 

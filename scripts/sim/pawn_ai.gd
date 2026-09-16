@@ -8,6 +8,8 @@ const AI := preload("res://scripts/sim/pawn_ai.gd")
 static func tick(w, p) -> void:
 	if p.dead:
 		return
+	if not p.sleeping and not p.downed and not w.pawn_can_enter(p.cell, p):
+		_escape_entombed(w, p)
 	_needs(w, p)
 	if p.downed:
 		_downed(w, p)
@@ -53,7 +55,8 @@ static func _needs(w, p) -> void:
 	if p.hunger <= 0.0:
 		p.hp -= 0.05
 		_check_death(w, p)
-	var in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id)
+	var in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id) \
+			and int(w.entities[p.bed_id].bed_user) == int(p.id)
 	if p.sleeping:
 		p.sleep = minf(100.0, p.sleep + (0.21 if in_bed else 0.085))
 		if p.hp < p.max_hp:
@@ -66,11 +69,24 @@ static func _needs(w, p) -> void:
 		p.sleep = maxf(0.0, p.sleep - 0.035)
 		if p.hp < p.max_hp:
 			p.hp = minf(p.max_hp, p.hp + 0.02)
-	# 睡眠管理
+	# 社交/娱乐需求：缓慢消耗（独行侠社交更耐得住寂寞）
+	if p.faction == 0:
+		p.social = maxf(0.0, p.social - (0.006 if p.has_trait("loner") else 0.012))
+		p.fun = maxf(0.0, p.fun - 0.016)
+	# 睡眠作息：夜里（21点~次日5点）困了就回床，白天强撑、极困才打盹；
+	# 无论多困都优先走向自己的床（没有床才就地睡下）
 	if not p.sleeping and not p.downed and p.sleep < 1.0:
-		_start_sleep(w, p, true)
-	elif not p.sleeping and not p.downed and not p.drafted and p.faction == 0 and p.sleep < 28.0:
-		_start_sleep(w, p, false)
+		_start_sleep(w, p)
+	elif not p.sleeping and not p.downed and not p.drafted and p.faction == 0:
+		var hour: float = w.day_frac() * 24.0
+		if (hour >= 21.0 or hour < 5.0) and p.sleep < 55.0:
+			_start_sleep(w, p)
+		elif hour >= 5.0 and hour < 21.0 and p.sleep < 10.0:
+			_start_sleep(w, p)
+	# 睡眠质量结算的时效窗：只在刚睡醒后短时间内判定一次
+	if p.has_meta("sleep_quality_done") and bool(p.get_meta("sleep_quality_done", false)) \
+			and int(p.get_meta("sleep_quality_until", 0)) < int(w.t):
+		p.set_meta("sleep_quality_done", false)
 	# 心情（仅殖民者）
 	if p.faction == 0:
 		_mood_tick(w, p)
@@ -81,6 +97,8 @@ static func _mood_tick(w, p) -> void:
 		p.mood_buffs = p.mood_buffs.filter(func(b): return int(b.until) > w.t)
 	# 连续状态因素
 	var target: float = Defs.MOOD_BASELINE
+	if p.has_trait("sanguine"):
+		target += 5.0  # 乐观：天性开朗
 	for b in p.mood_buffs:
 		target += float(b.val)
 	if p.hunger < 30.0:
@@ -93,16 +111,34 @@ static func _mood_tick(w, p) -> void:
 		target -= 20.0
 	if w.weather == "rain":
 		target -= 3.0
-	var in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id)
+	# 社交与娱乐：长期孤单、无事可做都会磨人心气
+	if p.social < 20.0:
+		target -= 6.0
+	if p.fun < 20.0:
+		target -= 5.0
+	if _best_friend_near(w, p):
+		target += 3.0
+	# 营地附近有未安葬的尸体：持续不安
+	if w.unburied_corpse_near_home():
+		target -= 6.0
+	var in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id) \
+			and int(w.entities[p.bed_id].bed_user) == int(p.id)
 	if p.sleeping:
-		target += 4.0 if in_bed else -4.0
+		# 睡在床上：夜里有灯火照拂则安稳，漆黑房间则有些不安
+		if in_bed:
+			target += 4.0
+			if w.is_night() and not w.has_light_near(p.cell, 2):
+				target -= 5.0
+		else:
+			target += -4.0 if not w.is_night() else -7.0
 	target = clampf(target, 0.0, 100.0)
 	p.mood = move_toward(p.mood, target, 3.0 * DT)
 	# 崩溃判定（每秒一次）
 	p.set_meta("mood_check", float(p.get_meta("mood_check", 0.0)) - DT)
 	if float(p.get_meta("mood_check", 0.0)) <= 0.0:
 		p.set_meta("mood_check", 1.0)
-		if not p.breaking and not p.drafted and not p.downed and p.mood < 20.0 and w.rng.randf() < 0.06:
+		if not p.breaking and not p.drafted and not p.downed and p.mood < 20.0 \
+				and w.rng.randf() < (0.045 if p.has_trait("sanguine") else 0.06):
 			p.breaking = true
 			p.break_until = w.t + int(w.DAY_TICKS * 0.25)
 			if not p.job.is_empty():
@@ -117,17 +153,52 @@ static func _break_wander(w, p) -> void:
 		if spot != Vector2i(-1, -1):
 			path_towards(w, p, spot)
 
-static func _start_sleep(w, p, forced: bool) -> void:
+static func _start_sleep(w, p) -> void:
+	# 入睡：彻底放下手头工作与携带物，避免睡眠期间一直占用任务/物资
 	if p.job.has("type"):
 		w.release_job(p)
-	var bed = w.find_free_bed(p.cell) if not forced else null
+		p.job = {}
+	if not p.carried.is_empty():
+		w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+		p.carried = []
+	if p.carrying_pawn != 0:
+		var tp = w.entities.get(p.carrying_pawn)
+		p.carrying_pawn = 0
+		if tp != null:
+			tp.cell = p.cell
+			tp.pos = p.pos
+			tp.rpos = p.pos
+	# 已在前往自己预约的床：不要每 tick 换床重寻路
+	if bool(p.get_meta("goto_bed", false)):
+		if p.bed_id != 0 and w.entities.has(p.bed_id) \
+				and int(w.entities[p.bed_id].bed_user) == int(p.id) \
+				and (not p.path.is_empty() or p.cell == w.entities[p.bed_id].cell):
+			return
+		p.set_meta("goto_bed", false)  # 前往床铺途中被打断：重新选床
+	var bed = null
+	# 床铺归属：优先回自己认领的床（这张床是我的，困了基本一定回那里）；
+	# 自己的床没了/被占才认领一张最近的空床，实在没床才原地睡
+	if p.bed_id != 0 and w.entities.has(p.bed_id):
+		var ob = w.entities[p.bed_id]
+		if ob.etype == "bld" and ob.state == "ok" \
+				and bool(Defs.BUILDINGS[ob.def_id].get("bed", false)) \
+				and int(ob.bed_owner) == int(p.id) \
+				and (int(ob.bed_user) == 0 or int(ob.bed_user) == int(p.id)):
+			bed = ob
+		else:
+			p.bed_id = 0  # 认领的床已失效：解除，重新找床
+	if bed == null:
+		bed = w.find_free_bed(p.cell)
 	if bed != null:
+		if int(bed.bed_owner) == 0:
+			bed.bed_owner = p.id  # 首次使用即认领：每张床对应一个人
 		p.bed_id = bed.id
 		bed.bed_user = p.id
 		p.path = w.find_path(p.cell, bed.cell, p)
 		if p.path.is_empty():
 			p.cell = bed.cell
 			p.pos = Vector2(bed.cell) + Vector2(0.5, 0.5)
+			p.rpos = p.pos
 			p.sleeping = true
 			return
 		p.set_meta("goto_bed", true)
@@ -147,25 +218,86 @@ static func _sleeping(w, p) -> void:
 	_check_wake(w, p)
 
 static func _check_wake(w, p) -> void:
-	if p.sleep >= 99.0:
-		_wake(w, p)
+	if p.sleep < 99.0:
+		return
+	# 夜里睡饱了也躺到天亮（5点后起身）：归属于自己的床要睡就睡整晚
+	var bid: int = int(p.bed_id)
+	var in_own_bed: bool = bid != 0 and w.entities.has(bid) \
+			and int(w.entities[bid].bed_user) == int(p.id)
+	var hour: float = w.day_frac() * 24.0
+	if in_own_bed and (hour >= 21.0 or hour < 5.0):
+		return
+	_wake(w, p)
 
 static func _wake(w, p) -> void:
+	var was_in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id) \
+			and int(w.entities[p.bed_id].bed_user) == int(p.id)
 	p.sleeping = false
+	# 醒来只清占用，保留床铺认领（下次还睡自己的床）
 	if p.bed_id != 0 and w.entities.has(p.bed_id):
-		w.entities[p.bed_id].set("bed_user", 0)
-	p.bed_id = 0
+		w.entities[p.bed_id].bed_user = 0
 	p.set_meta("goto_bed", false)
+	# 睡到一半被饿醒：没睡够，起床气（有床睡却没睡完才怨）
+	if p.faction == 0 and was_in_bed and p.sleep < 92.0:
+		_apply_buff_refresh(w, p, "没睡够就醒了", -3.0, 0.25)
+	# 睡眠质量结算（殖民者）：醒来时确实躺在自己床上才算睡在床上
+	if p.faction == 0 and not p.has_meta("sleep_quality_done"):
+		var slept_well := was_in_bed
+		if slept_well:
+			var bld = w.entities[p.bed_id]
+			# 睡在自己的床上：归属感的小确幸
+			if int(bld.bed_owner) == int(p.id):
+				_apply_buff_refresh(w, p, "睡在自家床上", 2.0, 0.4)
+			var room: Dictionary = w.room_at(bld.cell)
+			var enclosed: bool = bool(room.get("enclosed", false))
+			var lit: bool = w.has_light_near(bld.cell, 2)
+			var floored: bool = w.has_floor_near(bld.cell, 1)
+			if enclosed and lit and floored:
+				_apply_buff_refresh(w, p, "华屋安眠", 8.0, 0.5)
+			elif enclosed and lit:
+				_apply_buff_refresh(w, p, "陋室安眠", 6.0, 0.5)
+			elif enclosed and floored:
+				_apply_buff_refresh(w, p, "铺装卧房", 5.0, 0.5)
+			elif enclosed:
+				_apply_buff_refresh(w, p, "睡得一般", 3.0, 0.5)
+			else:
+				_apply_buff_refresh(w, p, "黑灯瞎火", -4.0, 0.4)
+		else:
+			_apply_buff_refresh(w, p, "夜宿野外", -6.0, 0.4)
+		p.set_meta("sleep_quality_done", true)
+		p.set_meta("sleep_quality_until", int(w.t) + int(w.DAY_TICKS * 0.2))
+	# 睡醒顺路找吃的：床边留了口粮就不用饿着肚子干活
+	if p.faction == 0 and p.hunger < 45.0:
+		p.set_meta("eat_cd", 0)
 
 static func _downed(w, p) -> void:
 	if p.hp >= 38.0:
 		p.downed = false
+		return
+	# 倒地者在床上休养恢复更快（有医疗优先级的队友会把人抬回床上）；
+	# 研究「外科术」后卧床静养效果翻倍
+	var in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id) \
+			and int(w.entities[p.bed_id].bed_user) == int(p.id)
+	if in_bed and p.hp < p.max_hp:
+		p.hp = minf(p.max_hp, p.hp + (0.06 if w.tech_done("m_surgery") else 0.03))
+	elif not in_bed:
+		# 躺在地上养伤：每游戏日左右尝试蹭一次最近的空床（不抢别人的床）
+		if int(p.get_meta("down_bed_cd", 0)) <= int(w.t):
+			p.set_meta("down_bed_cd", int(w.t) + int(w.DAY_TICKS * 0.5))
+			var bed = w.find_free_bed(p.cell)
+			if bed != null:
+				bed.bed_user = int(p.id)
+				if int(bed.bed_owner) == 0:
+					bed.bed_owner = int(p.id)
+				p.bed_id = int(bed.id)
 
 # ---------------------------------------------------------------- 移动
 static func _move(w, p) -> void:
 	if p.path.is_empty():
 		return
 	var step: float = p.move_speed() * DT
+	if w.weather == "rain":
+		step *= 0.85  # 雨天路滑，脚步放慢
 	var guard := 0
 	while step > 0.0001 and not p.path.is_empty():
 		guard += 1
@@ -187,6 +319,10 @@ static func _move(w, p) -> void:
 			p.cell = nxt
 			p.path.pop_front()
 			step -= d
+			if p.faction == 1:
+				w.check_trap(p)
+				if p.dead:
+					return
 		else:
 			p.pos += to.normalized() * step
 			step = 0.0
@@ -201,17 +337,87 @@ static func _move(w, p) -> void:
 			tp.pos = p.pos
 			tp.rpos = p.pos
 
-static func path_towards(w, p, dst: Vector2i) -> void:
+static func path_towards(w, p, dst: Vector2i) -> bool:
 	if p.path.is_empty() or p.path[p.path.size() - 1] != dst:
 		p.path = w.find_path(p.cell, dst, p)
+		if p.path.is_empty():
+			# 目标不可达：记入失败名单，防止本 pawn 之后反复认领同一目标原地空转
+			_mark_nav_fail(w, p)
+			return false
+	return true
+
+static func _mark_nav_fail(w, p) -> void:
+	if p.job.is_empty():
+		return
+	var fails: Dictionary = p.get_meta("nav_fails", {})
+	if fails.is_empty() or fails == null:
+		fails = {}
+	fails["t%d" % int(p.job.get("target", 0))] = int(w.t) + 240
+	var jc = p.job.get("cell", null)
+	if jc != null:
+		fails["c%d,%d" % [int(jc[0]), int(jc[1])]] = int(w.t) + 240
+	# 防止名单无限增长：丢掉最早过期的一些条目
+	while fails.size() > 24:
+		var oldest_k := ""
+		var oldest_v := 1 << 60
+		for k in fails:
+			if int(fails[k]) < oldest_v:
+				oldest_v = int(fails[k])
+				oldest_k = str(k)
+		if oldest_k == "":
+			break
+		fails.erase(oldest_k)
+	p.set_meta("nav_fails", fails)
+
+static func _nav_failed(p, target_id: int, now: int) -> bool:
+	## 该目标此前寻路失败且仍在冷却：内部任务（装备/进食）用这个跳过
+	var fails: Dictionary = p.get_meta("nav_fails", {})
+	return int(fails.get("t%d" % int(target_id), 0)) > int(now)
+
+static func _goto(w, p, dst: Vector2i) -> bool:
+	## 寻路前往 dst；失败则中止当前任务（path_towards 已记入失败名单）
+	if not path_towards(w, p, dst):
+		_abort(w, p)
+		return false
+	return true
+
+static func _escape_entombed(w, p) -> void:
+	## 站在了不可通行的格子里（如墙在脚下建成）：向四周挤出脱困
+	if int(p.get_meta("esc_cd", 0)) > int(w.t):
+		return
+	p.set_meta("esc_cd", int(w.t) + 30)
+	for r in range(1, 8):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if absi(dx) != r and absi(dy) != r:
+					continue
+				var c: Vector2i = w.clamp_cell(p.cell + Vector2i(dx, dy))
+				if w.pawn_can_enter(c, p):
+					p.cell = c
+					p.pos = Vector2(c) + Vector2(0.5, 0.5)
+					p.rpos = p.pos
+					p.path.clear()
+					w.push_event("%s 被困住了，挣扎着挤了出来。" % p.display_name(), "info", false)
+					return
 
 # ---------------------------------------------------------------- 战斗
+## 有效射程：远程武器站在建成的瞭望塔上时，射程大幅延伸（塔顶视野开阔）
+static func eff_range(w, p) -> float:
+	var ws: Dictionary = p.weapon_stats()
+	var r: float = float(ws.range)
+	if bool(ws.ranged):
+		var b = w.bld_at(p.cell)
+		if b != null and b.state == "ok" \
+				and bool(Defs.BUILDINGS[b.def_id].get("tower", false)):
+			r += 3.5
+	return r
+
 static func try_attack(w, p, target) -> void:
 	if p.attack_cd > 0.0:
 		return
 	var ws: Dictionary = p.weapon_stats()
 	var dist: float = p.pos.distance_to(target.pos)
-	if dist > float(ws.range):
+	if dist > eff_range(w, p):
 		return
 	if bool(ws.ranged) and not w.los_clear_v(p.pos, target.pos):
 		return
@@ -233,7 +439,11 @@ static func try_attack(w, p, target) -> void:
 	w.apply_damage(target, dmg, p)
 
 static func _threat_reaction(w, p) -> bool:
-	var thr = w.nearest_hostile(p.pos, 9.0)
+	# 瞭望塔上的远程哨兵看得更远：探测半径随有效射程放大
+	var scan: float = 9.0
+	if bool(p.weapon_stats().ranged):
+		scan = maxf(9.0, eff_range(w, p) + 0.5)
+	var thr = w.nearest_hostile(p.pos, scan)
 	if thr == null:
 		p.combat_target = 0
 		return false
@@ -248,7 +458,7 @@ static func _threat_reaction(w, p) -> bool:
 	var ws: Dictionary = p.weapon_stats()
 	var dist: float = p.pos.distance_to(thr.pos)
 	if bool(ws.ranged):
-		if dist <= float(ws.range) and w.los_clear_v(p.pos, thr.pos):
+		if dist <= eff_range(w, p) and w.los_clear_v(p.pos, thr.pos):
 			p.path.clear()
 			try_attack(w, p, thr)
 			return true
@@ -273,6 +483,7 @@ static func _flee_threat(w, p, thr) -> void:
 		path_towards(w, p, dst)
 
 static func _melee_chase(w, p, thr) -> void:
+	# 殖民者不远离营地追击（守土防御）
 	if p.faction == 0 and Vector2(p.cell).distance_to(Vector2(w.home)) > 18.0:
 		p.path.clear()
 		return
@@ -282,6 +493,16 @@ static func _melee_chase(w, p, thr) -> void:
 		var dst: Vector2i = w.nearest_adjacent(thr.cell, p.cell)
 		if dst != Vector2i(-1, -1):
 			path_towards(w, p, dst)
+		elif p.faction == 1:
+			# 目标被围死（比如关在墙里）：直接找路到目标格，撞墙拆墙
+			var direct: Array = w.find_path(p.cell, thr.cell, p)
+			if direct.is_empty():
+				var blocker = w.find_blocker_near(p.cell, thr.cell)
+				if blocker != null:
+					p.combat_target = blocker.id
+					return
+			else:
+				p.path = direct
 	var dist: float = p.pos.distance_to(thr.pos)
 	if dist <= float(p.weapon_stats().range):
 		p.path.clear()
@@ -295,7 +516,7 @@ static func _draft_orders(w, p) -> void:
 			return
 		var ws: Dictionary = p.weapon_stats()
 		var dist: float = p.pos.distance_to(t.pos)
-		var in_r: bool = dist <= float(ws.range) and (not bool(ws.ranged) or w.los_clear_v(p.pos, t.pos))
+		var in_r: bool = dist <= eff_range(w, p) and (not bool(ws.ranged) or w.los_clear_v(p.pos, t.pos))
 		if in_r:
 			p.path.clear()
 			try_attack(w, p, t)
@@ -309,19 +530,68 @@ static func _draft_orders(w, p) -> void:
 
 # ---------------------------------------------------------------- 任务系统
 static func _job_tick(w, p) -> void:
-	# 饥饿优先
-	if p.hunger < 52.0 and (p.job.is_empty() or p.job.type != "eat"):
-		if not p.job.is_empty():
-			w.release_job(p)
-		var fid: int = w.find_food(p.pos)
-		if fid != 0:
-			p.job = {"type": "eat", "target": fid, "stage": "goto"}
-		# 找不到食物就继续干活（饿着）
+	# 饥饿优先（确认有食物可吃且走得到时才放下手头工作）
+	# 取食冷却：刚接下一单活后先干一会儿再考虑吃饭，抑制「工作↔取食」来回横跳
+	if p.hunger < 52.0 and (p.job.is_empty() or str(p.job.type) != "eat") \
+			and int(p.get_meta("eat_cd", 0)) <= int(w.t):
+		# 已经端着能吃的东西（比如搬运途中的炖菜）：直接开饭，不去另找
+		if not p.carried.is_empty() \
+				and float(Defs.ITEMS.get(str(p.carried[0]), {}).get("nutrition", 0)) > 0:
+			if not p.job.is_empty():
+				w.release_job(p)
+				p.job = {}
+			p.path.clear()
+			p.job = {"type": "eat", "target": 0, "item": str(p.carried[0]), "stage": "table"}
+			_claim_table(w, p)
+		else:
+			var fid: int = w.find_food(p.pos)
+			if fid != 0 and not _nav_failed(p, fid, w.t):
+				if not p.job.is_empty():
+					w.release_job(p)
+					p.job = {}
+				p.path.clear()
+				if fid > 0:
+					p.job = {"type": "eat", "target": fid, "stage": "goto"}
+				else:
+					var src = w.entities.get(-fid)
+					var item_id := ""
+					if src != null and src.etype == "bld":
+						for fid2 in ["meal", "berries", "corn", "cassava", "raw_meat", "smoked_meat"]:
+							if int(src.inv.get(fid2, 0)) > 0:
+								item_id = fid2
+								break
+					p.job = {"type": "eat", "target": fid, "item": item_id, "stage": "goto"}
+				# 有空位的餐桌就先预约（等取到餐再走过去坐下）
+				_claim_table(w, p)
+	# 找不到食物就继续干活（饿着）
 	if p.job.is_empty():
+		if int(p.get_meta("think_cd", 0)) > int(w.t):
+			if _try_rec_soc(w, p):
+				return
+			_idle(w, p)
+			return
 		_think(w, p)
 		if p.job.is_empty():
+			if _try_rec_soc(w, p):
+				return
 			_idle(w, p)
 		return
+	# 无聊透顶：放下手头活短暂消遣（比吃饭优先级低，交谈/消遣/救死扶伤不受打扰）
+	var cur_jt: String = str(p.job.type)
+	if p.fun < 12.0 and cur_jt != "eat" and cur_jt != "recreate" and cur_jt != "chat" \
+			and cur_jt != "rescue" and cur_jt != "tend" \
+			and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
+		var rb2 = _find_entertain(w, p)
+		if rb2 != null:
+			w.release_job(p)
+			p.path.clear()
+			p.job = {"type": "recreate", "target": rb2.id,
+				"kind": str(Defs.BUILDINGS[rb2.def_id].get("entertain", "lute")),
+				"stage": "goto", "until": 0}
+			return
+	# 正在做非取食任务：刷新取食冷却
+	if not p.job.is_empty() and str(p.job.type) != "eat":
+		p.set_meta("eat_cd", int(w.t) + 12)
 	if not w.job_valid(p, p.job):
 		if not p.carried.is_empty():
 			w.add_item(p.carried[0], int(p.carried[1]), p.cell)
@@ -332,6 +602,10 @@ static func _job_tick(w, p) -> void:
 	match str(p.job.type):
 		"eat":
 			_do_eat(w, p)
+		"chat":
+			_do_chat(w, p)
+		"recreate":
+			_do_recreate(w, p)
 		"equip":
 			_do_equip(w, p)
 		"construct":
@@ -348,6 +622,8 @@ static func _job_tick(w, p) -> void:
 			_do_harvest(w, p)
 		"harvest_bush", "harvest_herb":
 			_do_harvest_bush(w, p)
+		"clear_bush":
+			_do_clear_bush(w, p)
 		"cook":
 			_do_cook(w, p)
 		"butcher":
@@ -356,19 +632,36 @@ static func _job_tick(w, p) -> void:
 			_do_haul_bp(w, p)
 		"haul":
 			_do_haul(w, p)
+		"haul_inv":
+			_do_haul_inv(w, p)
 		"hunt":
 			_do_hunt(w, p)
+		"tame":
+			_do_tame(w, p)
+		"slaughter":
+			_do_slaughter(w, p)
+		"fish":
+			_do_fish(w, p)
 		"rescue":
 			_do_rescue(w, p)
 		"tend":
 			_do_tend(w, p)
+		"bury":
+			_do_bury(w, p)
+		"train":
+			_do_train(w, p)
+		"research":
+			_do_research(w, p)
+		"craft":
+			_do_craft(w, p)
 		_:
 			p.job = {}
 
 static func _think(w, p) -> void:
 	if p.faction == 0 and _want_better_weapon(w, p):
 		var wid: int = w.find_best_weapon(p.pos, p.weapon)
-		if wid != 0:
+		# 之前去拿过但走不到的武器：不再反复尝试，安心干活
+		if wid != 0 and not _nav_failed(p, wid, w.t):
 			p.set_meta("swap_weapon", p.weapon != "")
 			p.job = {"type": "equip", "target": wid, "stage": "goto"}
 			return
@@ -381,6 +674,8 @@ static func _think(w, p) -> void:
 			if not j.is_empty():
 				p.job = j
 				return
+	# 一轮下来没找到活：稍作歇息再试，避免空转认领的高频循环
+	p.set_meta("think_cd", int(w.t) + 20)
 
 static func _finish(w, p) -> void:
 	w.finish_job(p, p.job)
@@ -389,13 +684,16 @@ static func _finish(w, p) -> void:
 static func _abort(w, p) -> void:
 	w.release_job(p)
 	p.job = {}
-
-static func _approach(w, p, target_cell: Vector2i, stage_next: String, need: float) -> void:
-	# 走到目标格相邻（或其本身，若可通行）
+static func _approach(w, p, target_cell: Vector2i, stage_next: String, need: float, stand_off := false) -> void:
+	# 走到目标格相邻（或其本身，若可通行）；stand_off 时优先站相邻格干活，
+	# 避免站在建筑格上施工、建成后每回都被挤开
 	var dst: Vector2i = target_cell
-	if not w.pawn_can_enter(target_cell, p):
-		dst = w.nearest_adjacent(target_cell, p.cell)
-		if dst == Vector2i(-1, -1):
+	if not w.pawn_can_enter(target_cell, p) or stand_off:
+		var adj: Vector2i = w.nearest_adjacent(target_cell, p.cell)
+		if adj != Vector2i(-1, -1):
+			dst = adj
+		elif not w.pawn_can_enter(target_cell, p):
+			_mark_nav_fail(w, p)
 			_abort(w, p)
 			return
 	if p.cell == dst and p.path.is_empty():
@@ -404,9 +702,7 @@ static func _approach(w, p, target_cell: Vector2i, stage_next: String, need: flo
 		p.job.need = need
 		return
 	if p.path.is_empty():
-		path_towards(w, p, dst)
-		if p.path.is_empty():
-			_abort(w, p)
+		_goto(w, p, dst)
 
 static func _work_rate(w, p) -> float:
 	var m: float = p.work_mult(p.job.type)
@@ -445,32 +741,404 @@ static func _do_equip(w, p) -> void:
 		if dst == Vector2i(-1, -1):
 			_abort(w, p)
 			return
-		path_towards(w, p, dst)
+		if not _goto(w, p, dst):
+			return
 
 static func _do_eat(w, p) -> void:
-	var it = w.entities.get(p.job.target)
-	if it == null or it.etype != "item":
+	var stage: String = str(p.job.get("stage", "goto"))
+	if stage == "goto":
+		_eat_fetch(w, p)
+	elif stage == "table":
+		_eat_to_table(w, p)
+	elif stage == "eat":
+		_eat_consume(w, p)
+	else:
 		_abort(w, p)
-		return
-	if p.cell == it.cell and p.path.is_empty():
-		var def: Dictionary = Defs.ITEMS[it.item_id]
-		var nut: float = float(def.get("nutrition", 20))
-		p.hunger = minf(100.0, p.hunger + nut)
-		if str(it.item_id) == "meal":
-			w.apply_mood_buff(p, "吃了顿好的", 8.0, 0.5)
-		else:
-			w.apply_mood_buff(p, "生食难咽", -3.0, 0.25)
-		w.take_from_item(it, 1)
-		if w.rng.randf() < 0.3:
-			w.push_event("%s 勿勿吃了一顿。" % p.display_name(), "info", false)
-		_abort(w, p)
-		return
-	if p.path.is_empty():
-		var dst: Vector2i = it.cell if w.pawn_can_enter(it.cell, p) else w.nearest_adjacent(it.cell, p.cell)
-		if dst == Vector2i(-1, -1):
+
+## 取餐：走到食物（地面堆或灶台库存）旁，拿一份端在手里
+static func _eat_fetch(w, p) -> void:
+	var tid := int(p.job.target)
+	if tid >= 0:
+		var it = w.entities.get(tid)
+		if it == null or it.etype != "item":
 			_abort(w, p)
 			return
-		path_towards(w, p, dst)
+		# 目标格被堵时允许在相邻格取食
+		var at_src: bool = p.cell == it.cell \
+				or (not w.pawn_can_enter(it.cell, p) and w.is_adjacent(p.cell, it.cell))
+		if at_src and p.path.is_empty():
+			if int(int(it.count)) <= int(it.reserved):
+				_abort(w, p)
+				return
+			if p.carried.is_empty():
+				# 立即取走一份端在手里（取走即吃，不做 reserved 预约以免占位泄漏）
+				p.carried = [str(it.item_id), 1]
+				w.take_from_item(it, 1)
+				p.job.stage = "table"
+				p.job.item = str(it.item_id)
+			else:
+				# 手里已拿着东西（木材等）：站在食物旁就地吃
+				var def: Dictionary = Defs.ITEMS[it.item_id]
+				p.hunger = minf(100.0, p.hunger + float(def.get("nutrition", 20)))
+				if str(it.item_id) == "meal":
+					w.apply_mood_buff(p, "吃了顿好的", 8.0, 0.5)
+				else:
+					w.apply_mood_buff(p, "生食难咽", -3.0, 0.25)
+				w.take_from_item(it, 1)
+				if w.rng.randf() < 0.3:
+					w.push_event("%s 匆匆吃了一顿。" % p.display_name(), "info", false)
+				_abort(w, p)
+			return
+		if p.path.is_empty():
+			var dst: Vector2i = it.cell if w.pawn_can_enter(it.cell, p) else w.nearest_adjacent(it.cell, p.cell)
+			if dst == Vector2i(-1, -1):
+				_abort(w, p)
+				return
+			if not _goto(w, p, dst):
+				return
+		return
+	# 来自建筑（灶台）库存的食物
+	var b = w.entities.get(-tid)
+	if b == null or b.etype != "bld" or int(b.inv.get(str(p.job.item), 0)) <= 0:
+		_abort(w, p)
+		return
+	if w.is_adjacent(p.cell, b.cell) or p.cell == b.cell:
+		var item_id: String = str(p.job.item)
+		if p.carried.is_empty():
+			b.inv[item_id] = int(b.inv[item_id]) - 1
+			if int(b.inv[item_id]) <= 0:
+				b.inv.erase(item_id)
+			p.carried = [item_id, 1]
+			p.job.stage = "table"
+		else:
+			# 手里拿着东西：在灶台边站着吃
+			var def2: Dictionary = Defs.ITEMS[item_id]
+			p.hunger = minf(100.0, p.hunger + float(def2.get("nutrition", 20)))
+			if item_id == "meal":
+				w.apply_mood_buff(p, "吃了顿好的", 8.0, 0.5)
+			else:
+				w.apply_mood_buff(p, "生食难咽", -3.0, 0.25)
+			_abort(w, p)
+		return
+	if p.path.is_empty():
+		var dst2: Vector2i = w.nearest_adjacent(b.cell, p.cell)
+		if dst2 == Vector2i(-1, -1):
+			_abort(w, p)
+			return
+		if not _goto(w, p, dst2):
+			return
+
+## 端着饭找座位：去预约的餐桌；桌没了/满员/走不到就就地吃
+static func _eat_to_table(w, p) -> void:
+	# 手里的饭没了（被打掉等）：就地结束
+	if p.carried.is_empty():
+		p.job.stage = "eat"
+		return
+	# 袭击者/商人不讲究餐桌
+	if p.faction != 0:
+		p.job.stage = "eat"
+		return
+	var tbl = _valid_own_table(w, p)
+	if tbl == null:
+		tbl = _claim_table(w, p)
+	if tbl == null:
+		# 没桌可坐：就地站着吃（绝不会因此饿着）
+		p.job.stage = "eat"
+		return
+	var spot: Vector2i = w.nearest_adjacent(tbl.cell, p.cell)
+	if spot == Vector2i(-1, -1):
+		spot = w.find_nearby_passable(tbl.cell, 2)
+	if spot == Vector2i(-1, -1):
+		w.release_table_seat(p)
+		p.job.stage = "eat"
+		return
+	if (p.cell == spot or p.cell == tbl.cell) and p.path.is_empty():
+		p.job.stage = "eat"
+		return
+	if p.path.is_empty():
+		# 直接寻路：失败只放弃餐桌（就地吃），不中止用餐任务
+		var np: Array = w.find_path(p.cell, spot, p)
+		if np.is_empty():
+			w.release_table_seat(p)
+			p.job.stage = "eat"
+		else:
+			p.path = np
+
+## 开吃：消耗手里的一份，按环境结算心情
+static func _eat_consume(w, p) -> void:
+	if p.carried.is_empty():
+		_abort(w, p)
+		return
+	var item_id: String = str(p.carried[0])
+	var def: Dictionary = Defs.ITEMS.get(item_id, {})
+	p.hunger = minf(100.0, p.hunger + float(def.get("nutrition", 20)))
+	var at_table: bool = int(p.table_id) != 0 and w.entities.has(int(p.table_id))
+	if str(item_id) == "meal":
+		if at_table:
+			_table_social(w, p, w.entities[int(p.table_id)])
+			_apply_buff_refresh(w, p, "美餐一顿", 14.0, 0.6)
+			if w.rng.randf() < 0.3:
+				w.push_event("%s 在餐桌旁美餐了一顿。" % p.display_name(), "info", false)
+		else:
+			w.apply_mood_buff(p, "吃了顿好的", 8.0, 0.5)
+			if w.rng.randf() < 0.3:
+				w.push_event("%s 匆匆吃了一顿。" % p.display_name(), "info", false)
+	else:
+		w.apply_mood_buff(p, "生食难咽", -3.0, 0.25)
+		if w.rng.randf() < 0.2:
+			w.push_event("%s 凑合吃了点生的。" % p.display_name(), "info", false)
+	# 只吃一份：搬运途中的整堆口粮不会被一顿吃完
+	if int(p.carried[1]) > 1:
+		p.carried[1] = int(p.carried[1]) - 1
+	else:
+		p.carried = []
+	w.release_table_seat(p)
+	_abort(w, p)
+
+## 校验自己占用的餐桌（不存在/损坏/被除名 → 释放）
+static func _valid_own_table(w, p):
+	if int(p.table_id) == 0:
+		return null
+	var b = w.entities.get(int(p.table_id))
+	if b != null and b.etype == "bld" and b.state == "ok" 			and bool(Defs.BUILDINGS[b.def_id].get("dine", false)) 			and b.users.has(int(p.id)):
+		return b
+	w.release_table_seat(p)
+	return null
+
+## 预约一张有空位的餐桌（成功返回餐桌，失败返回 null）
+static func _claim_table(w, p):
+	var tbl = w.find_free_table(p.pos, 18.0)
+	if tbl != null:
+		tbl.users.append(int(p.id))
+		p.table_id = int(tbl.id)
+		return tbl
+	return null
+
+## 同名心情事件：叠加改为刷新时长（避免连吃两顿出现两份同名增益）
+static func _apply_buff_refresh(w, p, txt: String, val: float, days: float) -> void:
+	for b in p.mood_buffs:
+		if str(b.txt) == txt:
+			b.until = int(w.t) + int(w.DAY_TICKS * days)
+			return
+	w.apply_mood_buff(p, txt, val, days)
+
+# ---------------------------------------------------------------- 社交与消遣
+## 闲时决策：先顾娱乐（快空了才去），再找人攀谈。返回 true 表示已接下微任务。
+static func _try_rec_soc(w, p) -> bool:
+	# 快闷坏了：哪怕只有片刻空闲也要去消遣
+	if p.fun < 40.0 and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
+		var rb = _find_entertain(w, p)
+		if rb != null:
+			p.path.clear()
+			p.job = {"type": "recreate", "target": rb.id,
+				"kind": str(Defs.BUILDINGS[rb.def_id].get("entertain", "lute")),
+				"stage": "goto", "until": 0}
+			return true
+	# 寂寞了：找人唠唠（健谈的人阈值更高、更主动）
+	var soc_th := 70.0 if p.has_trait("chatty") else 55.0
+	if p.social < soc_th and int(p.get_meta("chat_cd", 0)) <= int(w.t):
+		var ct = _find_chat_target(w, p)
+		if ct != null:
+			p.path.clear()
+			p.job = {"type": "chat", "target": ct.id, "stage": "goto",
+				"until": int(w.t) + 160}
+			return true
+	# 有点闲：消遣解闷
+	if p.fun < 75.0 and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
+		var rb3 = _find_entertain(w, p)
+		if rb3 != null and w.rng.randf() < 0.5:
+			p.path.clear()
+			p.job = {"type": "recreate", "target": rb3.id,
+				"kind": str(Defs.BUILDINGS[rb3.def_id].get("entertain", "lute")),
+				"stage": "goto", "until": 0}
+			return true
+	return false
+
+## 最近的可用娱乐设施（骰子桌优先于单人琴乐架）
+static func _find_entertain(w, p):
+	var best = null
+	var bd := 1 << 30
+	for bid in w.bld_cell.values():
+		var e = w.entities.get(bid)
+		if e == null or e.state != "ok":
+			continue
+		var kind := str(Defs.BUILDINGS[e.def_id].get("entertain", ""))
+		if kind == "":
+			continue
+		var d2: int = int(p.pos.distance_squared_to(Vector2(e.cell) + Vector2(0.5, 0.5)))
+		# 骰子桌这类多人消遣的优先一些（隐性权重，鼓励凑热闹）
+		if kind == "dice":
+			d2 = int(d2 * 0.8)
+		if d2 < bd:
+			bd = d2
+			best = e
+	return best
+
+## 最近的交谈对象（活着、能行动、心态正常）
+static func _find_chat_target(w, p):
+	var best = null
+	var bd := 1 << 30
+	for pid in w.colonists:
+		var q = w.entities.get(pid)
+		if q == null or q.id == p.id or q.dead or q.downed or q.breaking:
+			continue
+		var d2: int = int(p.pos.distance_squared_to(q.pos))
+		if d2 < bd:
+			bd = d2
+			best = q
+	return best
+
+## 6 格内有没有挚友（「挚友相伴」心情加成）
+static func _best_friend_near(w, p) -> bool:
+	for pid in w.colonists:
+		if pid == p.id:
+			continue
+		var q = w.entities.get(pid)
+		if q == null or q.dead or q.downed:
+			continue
+		if p.rel_tier(q.id) == "best" and p.pos.distance_to(q.pos) <= 6.0:
+			return true
+	return false
+
+## 交谈：走向对方，靠近后站定聊一阵
+static func _do_chat(w, p) -> void:
+	var t = w.entities.get(int(p.job.get("target", 0)))
+	if t == null or t.dead or t.downed or t.etype != "pawn":
+		_abort(w, p)
+		return
+	var stage: String = str(p.job.get("stage", "goto"))
+	if stage == "goto":
+		if int(w.t) > int(p.job.get("until", 0)):
+			# 对方一直走动追不上：作罢
+			_abort(w, p)
+			return
+		if w.is_adjacent(p.cell, t.cell) or p.cell == t.cell:
+			p.job.stage = "talk"
+			p.job.until = int(w.t) + 40
+			return
+		if p.path.is_empty():
+			var dst: Vector2i = t.cell if w.pawn_can_enter(t.cell, p) else w.nearest_adjacent(t.cell, p.cell)
+			if dst == Vector2i(-1, -1) or not path_towards(w, p, dst):
+				p.set_meta("chat_cd", int(w.t) + int(w.DAY_TICKS * 0.2))
+				_abort(w, p)
+			return
+	# 交谈中：聊到点子上了结
+	if int(w.t) < int(p.job.get("until", 0)):
+		return
+	_chat_resolve(w, p, t)
+	_abort(w, p)
+
+## 交谈结算：社交恢复、交情增减、可能的相谈甚欢/拌嘴
+static func _chat_resolve(w, p, t) -> void:
+	p.set_meta("chat_cd", int(w.t) + int(w.DAY_TICKS * 0.4))
+	var gain: float = 20.0
+	if p.has_trait("chatty"):
+		gain *= 1.5
+	if p.has_trait("loner"):
+		gain *= 0.5
+	p.social = minf(100.0, p.social + gain)
+	t.social = minf(100.0, t.social + gain * 0.6)
+	var base: float = 2.0
+	if p.has_trait("kind") or t.has_trait("kind"):
+		base += 1.0
+	if p.has_trait("loner") or t.has_trait("loner"):
+		base *= 0.5
+	var rel: float = p.rel_of(t.id)
+	if rel < Defs.REL_RIVAL and w.rng.randf() < 0.25:
+		# 交情本就不好：话不投机半句多
+		_rel_both(w, p, t, -4.0)
+		w.apply_mood_buff(p, "与人不快", -3.0, 0.4)
+		w.apply_mood_buff(t, "与人不快", -3.0, 0.4)
+		if w.rng.randf() < 0.4:
+			w.push_event("%s 和 %s 拌了几句嘴。" % [p.display_name(), t.display_name()], "info", false)
+		return
+	_rel_both(w, p, t, base)
+	if rel >= 60.0 and w.rng.randf() < 0.2:
+		_rel_both(w, p, t, 4.0)
+		w.apply_mood_buff(p, "相谈甚欢", 5.0, 0.4)
+		w.apply_mood_buff(t, "相谈甚欢", 5.0, 0.4)
+		w.push_event("%s 与 %s 相谈甚欢。" % [p.display_name(), t.display_name()], "info", false)
+	elif w.rng.randf() < 0.25:
+		w.push_event("%s 与 %s 聊了一会儿。" % [p.display_name(), t.display_name()], "info", false)
+
+## 消遣：骰子桌（群体，社交+娱乐）或琴乐架（单人，娱乐）
+static func _do_recreate(w, p) -> void:
+	var b = w.entities.get(int(p.job.get("target", 0)))
+	if b == null or b.etype != "bld" or b.state != "ok" \
+			or str(Defs.BUILDINGS[b.def_id].get("entertain", "")) != str(p.job.get("kind", "")):
+		_abort(w, p)
+		return
+	var stage: String = str(p.job.get("stage", "goto"))
+	if stage == "goto":
+		if w.is_adjacent(p.cell, b.cell) or p.cell == b.cell:
+			p.job.stage = "play"
+			p.job.until = int(w.t) + 60
+			return
+		if p.path.is_empty():
+			var dst: Vector2i = b.cell if w.pawn_can_enter(b.cell, p) else w.nearest_adjacent(b.cell, p.cell)
+			if dst == Vector2i(-1, -1) or not path_towards(w, p, dst):
+				# 走不到娱乐设施：冷却后不再反复尝试
+				p.set_meta("recreate_cd", int(w.t) + int(w.DAY_TICKS * 0.3))
+				_abort(w, p)
+			return
+	# 玩耍中：缓慢恢复需求
+	var kind: String = str(p.job.get("kind", "lute"))
+	var fun_rate := 0.35
+	if kind == "dice":
+		fun_rate = 0.5
+	p.fun = minf(100.0, p.fun + fun_rate)
+	if kind == "dice":
+		p.social = minf(100.0, p.social + 0.15)
+	if int(w.t) < int(p.job.get("until", 0)):
+		return
+	# 玩尽兴了：计数并留冷却，别玩上瘾
+	p.set_meta("recreate_cd", int(w.t) + int(w.DAY_TICKS * 0.3))
+	w.stats["fun_n"] = int(w.stats.get("fun_n", 0)) + 1
+	if kind == "dice":
+		# 同桌消遣的伙伴们交情渐长
+		for pid in w.colonists:
+			var q = w.entities.get(pid)
+			if q != null and q != p and not q.dead \
+					and str(q.job.get("type", "")) == "recreate" \
+					and int(q.job.get("target", 0)) == int(b.id):
+				_rel_both(w, p, q, 1.0)
+	w.push_event("%s 玩得挺尽兴。" % p.display_name(), "info", false)
+	_abort(w, p)
+
+## 双向好感调整
+static func _rel_adjust(w, a, b, d: float) -> void:
+	if a == null or b == null or a.faction != 0 or b.faction != 0 or a.id == b.id or d == 0.0:
+		return
+	a.rels[b.id] = clampf(a.rel_of(b.id) + d, 0.0, 100.0)
+
+static func _rel_both(w, a, b, d: float) -> void:
+	_rel_adjust(w, a, b, d)
+	_rel_adjust(w, b, a, d)
+
+## 围火夜话：夜里靠在火堆旁恢复社交/娱乐，同场者交情拉近（每人每夜一次）
+static func _fire_social(w, p, fire) -> void:
+	if int(p.get_meta("fire_social_day", 0)) == w.day():
+		return
+	p.set_meta("fire_social_day", w.day())
+	p.fun = minf(100.0, p.fun + 8.0)
+	p.social = minf(100.0, p.social + 10.0)
+	for pid in w.colonists:
+		var q = w.entities.get(pid)
+		if q != null and q != p and not q.dead and q.pos.distance_to(fire.pos) <= 2.5:
+			_rel_both(w, p, q, 1.0)
+
+## 同桌用餐：共餐拉近交情，挚友同席心情大好
+static func _table_social(w, p, tbl) -> void:
+	for uid in tbl.users:
+		var q = w.entities.get(int(uid))
+		if q == null or q.id == p.id or q.dead:
+			continue
+		_rel_both(w, p, q, 1.0)
+		p.social = minf(100.0, p.social + 6.0)
+		q.social = minf(100.0, q.social + 6.0)
+		if p.rel_tier(q.id) == "best":
+			w.apply_mood_buff(p, "与挚友共餐", 4.0, 0.5)
+			w.apply_mood_buff(q, "与挚友共餐", 4.0, 0.5)
 
 static func _do_construct(w, p) -> void:
 	var b = w.entities.get(p.job.target)
@@ -478,11 +1146,13 @@ static func _do_construct(w, p) -> void:
 		_abort(w, p)
 		return
 	if p.job.get("stage", "goto") == "goto":
-		_approach(w, p, b.cell, "work", float(Defs.BUILDINGS[b.def_id].work))
+		# 站在相邻格施工（工作范围+1），不站上蓝图格，建成后无需再被弹出
+		_approach(w, p, b.cell, "work", float(Defs.BUILDINGS[b.def_id].work), true)
 		return
 	b.build_progress = minf(1.0, b.build_progress + _work_rate(w, p) * DT / maxf(0.1, float(p.job.need)))
 	if b.build_progress >= 1.0:
 		w.finish_construct(b)
+		w.finish_work(p, "construct")
 
 static func _do_deconstruct(w, p) -> void:
 	var b = w.entities.get(p.job.target)
@@ -505,6 +1175,7 @@ static func _do_chop(w, p) -> void:
 		return
 	if _progress(w, p):
 		w.finish_chop(tr)
+		w.finish_work(p, "plants")
 
 static func _do_mine(w, p) -> void:
 	var b = w.entities.get(p.job.target)
@@ -516,6 +1187,7 @@ static func _do_mine(w, p) -> void:
 		return
 	if _progress(w, p):
 		w.finish_mine(b)
+		w.finish_work(p, "construct")
 
 static func _do_sow(w, p) -> void:
 	var c: Vector2i = Vector2i(int(p.job.cell[0]), int(p.job.cell[1]))
@@ -545,6 +1217,7 @@ static func _do_harvest(w, p) -> void:
 	w.add_item(crop.yield_item, int(crop.yield_n), c)
 	w.farm_zones[c].sown = false
 	w.farm_zones[c].g = 0.0
+	w.finish_work(p, "plants")
 	_finish(w, p)
 
 static func _do_harvest_bush(w, p) -> void:
@@ -556,13 +1229,172 @@ static func _do_harvest_bush(w, p) -> void:
 	if p.job.get("stage", "goto") == "goto":
 		_approach(w, p, bush.cell, "work", 2.0)
 		return
-	if str(bush.item_id) == "_berry_bush":
-		w.add_item("berries", 8, bush.cell)
-	else:
-		w.add_item("herbs", 4, bush.cell)
+	w.add_item("berries" if str(bush.item_id) == "_berry_bush" else "herbs", 8 if str(bush.item_id) == "_berry_bush" else 4, bush.cell)
 	bush.has_berries = false
 	bush.regrow = 0.0
+	w.finish_work(p, "plants")
 	_finish(w, p)
+
+## 清除灌木：彻底挖掉（玩家不想让营地周围一直长着灌木丛）
+static func _do_clear_bush(w, p) -> void:
+	var bush = w.entities.get(p.job.target)
+	if bush == null or bush.etype != "item" \
+			or (bush.item_id != "_berry_bush" and bush.item_id != "_herb_bush") \
+			or not w.clear_bush_des.has(bush.cell):
+		_abort(w, p)
+		return
+	if p.job.get("stage", "goto") == "goto":
+		_approach(w, p, bush.cell, "work", 1.5)
+		return
+	w.clear_bush_des.erase(bush.cell)
+	w.remove_entity(bush)
+	w.finish_work(p, "plants")
+	_finish(w, p)
+
+## 驯化：背料→走近→喂食，循环至驯服（tame_feeds 次）
+static func _do_tame(w, p) -> void:
+	var a = w.entities.get(p.job.target)
+	if a == null or a.etype != "animal" or bool(a.domestic) or not w.tame_des.has(p.job.target):
+		_abort(w, p)
+		return
+	var goal: int = int(Defs.ANIMALS[a.species].get("tame_feeds", 3))
+	if int(a.tame_prog) >= goal:
+		w.finish_tame(a)
+		w.finish_work(p, "hunt")
+		_finish(w, p)
+		return
+	var stage: String = str(p.job.get("stage", "fetch"))
+	if stage == "fetch":
+		# 手里有足量饲料就直接去喂；拿着无关物资先放下
+		if not p.carried.is_empty() and int(p.carried[1]) >= 2 \
+				and str(p.carried[0]) in ["corn", "cassava", "berries"]:
+			p.job.stage = "goto"
+			return
+		if not p.carried.is_empty():
+			w.add_item(str(p.carried[0]), int(p.carried[1]), p.cell)
+			p.carried = []
+		var fid := 0
+		for fitem in ["corn", "cassava", "berries"]:
+			fid = w.find_item_source(str(fitem), p.pos, 2)
+			if fid != 0:
+				p.job.set("item", str(fitem))
+				break
+		if fid == 0:
+			_abort(w, p)
+			w.push_event("没有可供驯化的饲料（玉米/木薯/浆果）。", "info", false)
+			return
+		var src = w.entities.get(fid)
+		if p.cell == src.cell and p.path.is_empty():
+			if p.carried.is_empty():
+				var take: int = mini(int(src.count) - int(src.reserved), 4)
+				if take <= 0:
+					_abort(w, p)
+					return
+				p.carried = [str(src.item_id), take]
+				w.take_from_item(src, take)
+			p.job.stage = "goto"
+		elif p.path.is_empty():
+			var dst: Vector2i = src.cell if w.pawn_can_enter(src.cell, p) else w.nearest_adjacent(src.cell, p.cell)
+			if dst == Vector2i(-1, -1) or not _goto(w, p, dst):
+				return
+	elif stage == "goto":
+		var a2 = w.entities.get(p.job.target)
+		if a2 == null or a2.etype != "animal":
+			_abort(w, p)
+			return
+		# 走到动物相邻格（动物会走动，每轮重找）
+		var adj: Vector2i = w.nearest_adjacent(a2.cell, p.cell)
+		if adj == Vector2i(-1, -1):
+			_mark_nav_fail(w, p)
+			_abort(w, p)
+			return
+		if p.cell == adj and p.path.is_empty():
+			if p.carried.is_empty() or int(p.carried[1]) < 2:
+				p.job.stage = "fetch"
+				return
+			p.job.stage = "feed"
+			p.job.wt = 0.0
+			p.job.need = 2.0
+			return
+		if p.path.is_empty():
+			if not _goto(w, p, adj):
+				return
+	elif stage == "feed":
+		var a3 = w.entities.get(p.job.target)
+		if a3 == null or a3.etype != "animal":
+			_abort(w, p)
+			return
+		if p.cell != w.nearest_adjacent(a3.cell, p.cell) \
+				or p.carried.is_empty() or int(p.carried[1]) < 2:
+			p.job.stage = "goto"
+			return
+		# 喂一份：工作进度累计（不用 _progress，任务保持认领直到驯服）
+		p.job.wt += _work_rate(w, p) * DT
+		if float(p.job.wt) >= float(p.job.need):
+			p.carried[1] = int(p.carried[1]) - 2
+			if int(p.carried[1]) <= 0:
+				p.carried = []
+			a3.tame_prog = int(a3.tame_prog) + 1
+			p.job.wt = 0.0
+			p.job.stage = "goto"
+
+## 屠宰家畜：走近后动刀，原地留下兽尸
+static func _do_slaughter(w, p) -> void:
+	var a = w.entities.get(p.job.target)
+	if a == null or a.etype != "animal" or not bool(a.domestic) or not w.slaughter_des.has(p.job.target):
+		_abort(w, p)
+		return
+	var stage: String = str(p.job.get("stage", "goto"))
+	if stage == "goto":
+		var adj: Vector2i = w.nearest_adjacent(a.cell, p.cell)
+		if adj == Vector2i(-1, -1):
+			_mark_nav_fail(w, p)
+			_abort(w, p)
+			return
+		if p.cell == adj and p.path.is_empty():
+			p.job.stage = "work"
+			p.job.wt = 0.0
+			p.job.need = 2.0
+			return
+		if p.path.is_empty():
+			if not _goto(w, p, adj):
+				return
+		return
+	if p.cell != w.nearest_adjacent(a.cell, p.cell):
+		p.job.stage = "goto"
+		return
+	if _progress(w, p):
+		w.slaughter_animal(a)
+		w.finish_work(p, "cook")
+
+## 捕鱼：站到水边相邻陆地，下网一段时间收鱼（冷却由 world.fish_cd 控制）
+static func _do_fish(w, p) -> void:
+	var c: Vector2i = Vector2i(int(p.job.cell[0]), int(p.job.cell[1]))
+	if not w.fish_des.has(c) or w.terrain[w.idx(c)] != Defs.T_WATER:
+		_abort(w, p)
+		return
+	var stage: String = str(p.job.get("stage", "goto"))
+	if stage == "goto":
+		var shore: Vector2i = w.nearest_adjacent(c, p.cell)
+		if shore == Vector2i(-1, -1):
+			_mark_nav_fail(w, p)
+			_abort(w, p)
+			return
+		if p.cell == shore and p.path.is_empty():
+			p.job.stage = "work"
+			p.job.wt = 0.0
+			p.job.need = 6.0
+			return
+		if p.path.is_empty():
+			if not _goto(w, p, shore):
+				return
+		return
+	if w.nearest_adjacent(c, p.cell) != p.cell:
+		p.job.stage = "goto"
+		return
+	if _progress(w, p):
+		w.finish_fish(c, p.cell)
+		w.finish_work(p, "hunt")
 
 static func _do_cook(w, p) -> void:
 	var stove = w.entities.get(p.job.target)
@@ -587,7 +1419,6 @@ static func _do_cook(w, p) -> void:
 				if take <= 0:
 					_abort(w, p)
 					return
-				src.reserved += take
 				p.carried = [src.item_id, take]
 				w.take_from_item(src, take)
 			p.job.stage = "deliver"
@@ -597,7 +1428,8 @@ static func _do_cook(w, p) -> void:
 				if dst == Vector2i(-1, -1):
 					_abort(w, p)
 					return
-				path_towards(w, p, dst)
+				if not _goto(w, p, dst):
+					return
 	elif stage == "deliver":
 		if p.cell == stove.cell or w.is_adjacent(p.cell, stove.cell):
 			if not p.carried.is_empty():
@@ -610,7 +1442,8 @@ static func _do_cook(w, p) -> void:
 				if dst == Vector2i(-1, -1):
 					_abort(w, p)
 					return
-				path_towards(w, p, dst)
+				if not _goto(w, p, dst):
+					return
 	elif stage == "goto":
 		# 原料齐了：到灶台边开火
 		if w.is_adjacent(p.cell, stove.cell) or p.cell == stove.cell:
@@ -623,13 +1456,15 @@ static func _do_cook(w, p) -> void:
 				if dst2 == Vector2i(-1, -1):
 					_abort(w, p)
 					return
-				path_towards(w, p, dst2)
+				if not _goto(w, p, dst2):
+					return
 	else:
 		if _stove_raw_count(stove) < 5:
 			p.job.stage = "fetch"
 			return
 		if _progress(w, p):
 			w.finish_cook(stove)
+			w.finish_work(p, "cook")
 
 static func _stove_raw_count(stove) -> int:
 	var n := 0
@@ -668,7 +1503,8 @@ static func _do_butcher(w, p) -> void:
 				if dst == Vector2i(-1, -1):
 					_abort(w, p)
 					return
-				path_towards(w, p, dst)
+				if not _goto(w, p, dst):
+					return
 	elif stage == "deliver":
 		if w.is_adjacent(p.cell, stove.cell) or p.cell == stove.cell:
 			if not p.carried.is_empty():
@@ -681,7 +1517,8 @@ static func _do_butcher(w, p) -> void:
 				if dst2 == Vector2i(-1, -1):
 					_abort(w, p)
 					return
-				path_towards(w, p, dst2)
+				if not _goto(w, p, dst2):
+					return
 	elif stage == "goto":
 		if w.is_adjacent(p.cell, stove.cell) or p.cell == stove.cell:
 			p.job.stage = "work"
@@ -693,10 +1530,12 @@ static func _do_butcher(w, p) -> void:
 				if dst3 == Vector2i(-1, -1):
 					_abort(w, p)
 					return
-				path_towards(w, p, dst3)
+				if not _goto(w, p, dst3):
+					return
 	else:
 		if _progress(w, p):
 			w.finish_butcher(stove)
+			w.finish_work(p, "cook")
 
 static func _do_haul_bp(w, p) -> void:
 	var b = w.entities.get(p.job.target)
@@ -731,7 +1570,6 @@ static func _do_haul_bp(w, p) -> void:
 				if take <= 0:
 					_abort(w, p)
 					return
-				src.reserved += take
 				p.carried = [item, take]
 				w.take_from_item(src, take)
 				p.job.stage = "deliver"
@@ -740,8 +1578,12 @@ static func _do_haul_bp(w, p) -> void:
 				if dst == Vector2i(-1, -1):
 					_abort(w, p)
 					return
-				path_towards(w, p, dst)
+				if not _goto(w, p, dst):
+					return
 	else:
+		if p.carried.is_empty():
+			_abort(w, p)
+			return
 		if p.cell == b.cell or w.is_adjacent(p.cell, b.cell):
 			var put: int = mini(int(p.carried[1]), still_need)
 			b.delivered[item] = int(b.delivered.get(item, 0)) + put
@@ -753,21 +1595,30 @@ static func _do_haul_bp(w, p) -> void:
 			if p.path.is_empty():
 				var dst2: Vector2i = b.cell if w.pawn_can_enter(b.cell, p) else w.nearest_adjacent(b.cell, p.cell)
 				if dst2 == Vector2i(-1, -1):
+					w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+					p.carried = []
 					_abort(w, p)
 					return
-				path_towards(w, p, dst2)
+				if not _goto(w, p, dst2):
+					return
 
 static func _do_haul(w, p) -> void:
 	var it = w.entities.get(p.job.target)
-	if it == null or it.etype != "item":
-		if not p.carried.is_empty():
-			w.add_item(p.carried[0], int(p.carried[1]), p.cell)
-			p.carried = []
-		_abort(w, p)
-		return
 	var stage: String = p.job.get("stage", "fetch")
+	if it == null or it.etype != "item":
+		# 整堆取走后目标实体已被移除：只要已取货在途（deliver+dest 已定）就照常送达；
+		# 否则视为目标丢失，放下手头货物中止
+		if not (not p.carried.is_empty() and stage == "deliver" and p.job.has("dest")):
+			if not p.carried.is_empty():
+				w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+				p.carried = []
+			_abort(w, p)
+			return
+		it = null
 	if stage == "fetch":
-		if p.cell == it.cell and p.path.is_empty():
+		# 目标格被树/蓝图/墙占住时，允许从相邻格拾取，避免在旁边永远站着
+		var at_src: bool = p.cell == it.cell or (not w.pawn_can_enter(it.cell, p) and w.is_adjacent(p.cell, it.cell))
+		if at_src and p.path.is_empty():
 			if not p.carried.is_empty():
 				w.add_item(p.carried[0], int(p.carried[1]), p.cell)
 				p.carried = []
@@ -793,11 +1644,16 @@ static func _do_haul(w, p) -> void:
 			if dst == Vector2i(-1, -1):
 				_abort(w, p)
 				return
-			path_towards(w, p, dst)
+			if not _goto(w, p, dst):
+				return
 	else:
 		var dest: Vector2i = Vector2i(int(p.job.dest[0]), int(p.job.dest[1]))
+		if p.carried.is_empty():
+			_abort(w, p)
+			return
 		if p.cell == dest or w.is_adjacent(p.cell, dest):
-			w.add_item(p.carried[0], int(p.carried[1]), dest)
+			# 入库投放不做相邻同类合并，确保货物落在储物区内
+			w.add_item(p.carried[0], int(p.carried[1]), dest, false)
 			p.carried = []
 			_abort(w, p)
 		else:
@@ -808,7 +1664,8 @@ static func _do_haul(w, p) -> void:
 					p.carried = []
 					_abort(w, p)
 					return
-				path_towards(w, p, dst2)
+				if not _goto(w, p, dst2):
+					return
 
 static func _do_hunt(w, p) -> void:
 	var a = w.entities.get(p.job.target)
@@ -820,20 +1677,39 @@ static func _do_hunt(w, p) -> void:
 		_abort(w, p)
 		return
 	var dist: float = p.pos.distance_to(a.pos)
-	if dist <= float(ws.range) - 0.5 and w.los_clear_v(p.pos, a.pos):
+	if dist <= eff_range(w, p) - 0.5 and w.los_clear_v(p.pos, a.pos):
 		p.path.clear()
 		try_attack(w, p, a)
-	else:
-		p.think_cd -= DT
-		if p.think_cd <= 0.0 and p.path.is_empty():
-			p.think_cd = 1.0
-			path_towards(w, p, a.cell)
-			if p.path.is_empty():
-				var near: Vector2i = w.nearest_adjacent(a.cell, p.cell)
-				if near != Vector2i(-1, -1):
-					path_towards(w, p, near)
-				else:
-					_abort(w, p)
+		return
+	# 保持射程走位：瞄准点为「目标位置向自己回退 (射程-1.5)」处
+	p.think_cd -= DT
+	if p.think_cd <= 0.0 and p.path.is_empty():
+		p.think_cd = 1.0
+		var standoff := float(ws.range) - 1.5
+		var dirv: Vector2 = p.pos - a.pos
+		if dirv.length() < 0.5:
+			dirv = Vector2(1, 0)
+		var aim := Vector2(a.pos + dirv.normalized() * standoff)
+		var dst: Vector2i = w.clamp_cell(Vector2i(int(floor(aim.x)), int(floor(aim.y))))
+		dst = w.find_nearby_passable(dst, 4)
+		if dst == Vector2i(-1, -1):
+			dst = w.nearest_adjacent(a.cell, p.cell)
+		if dst == Vector2i(-1, -1):
+			_mark_nav_fail(w, p)
+			_abort(w, p)
+			return
+		if not _goto(w, p, dst):
+			return
+		if p.path.is_empty():
+			var near: Vector2i = w.nearest_adjacent(a.cell, p.cell)
+			if near != Vector2i(-1, -1) and near != p.cell:
+				if not _goto(w, p, near):
+					return
+			elif near == p.cell:
+				pass  # 已贴身：等冷却转好直接射
+			else:
+				_mark_nav_fail(w, p)
+				_abort(w, p)
 
 static func _do_rescue(w, p) -> void:
 	var t = w.entities.get(p.job.target)
@@ -860,9 +1736,20 @@ static func _do_rescue(w, p) -> void:
 			if dst == Vector2i(-1, -1):
 				_abort(w, p)
 				return
-			path_towards(w, p, dst)
+			if not _goto(w, p, dst):
+				return
 	elif stage == "tobed":
-		var bed = w.find_free_bed(p.cell)
+		var bed = null
+		# 优先送回伤者自己认领的床
+		var tpx = w.entities.get(int(p.job.get("target", 0)))
+		if tpx != null and int(tpx.bed_id) != 0 and w.entities.has(int(tpx.bed_id)):
+			var ob2 = w.entities[int(tpx.bed_id)]
+			if ob2.etype == "bld" and ob2.state == "ok" \
+					and bool(Defs.BUILDINGS[ob2.def_id].get("bed", false)) \
+					and (int(ob2.bed_user) == 0 or int(ob2.bed_user) == int(tpx.id)):
+				bed = ob2
+		if bed == null:
+			bed = w.find_free_bed(p.cell)
 		var dest: Vector2i = bed.cell if bed != null else w.home
 		if p.cell == dest or w.is_adjacent(p.cell, dest):
 			p.job.stage = "drop"
@@ -873,7 +1760,8 @@ static func _do_rescue(w, p) -> void:
 				if d2 == Vector2i(-1, -1):
 					_abort(w, p)
 					return
-				path_towards(w, p, d2)
+				if not _goto(w, p, d2):
+					return
 	else:
 		# 放下
 		var tp2 = w.entities.get(p.carrying_pawn)
@@ -882,6 +1770,8 @@ static func _do_rescue(w, p) -> void:
 			if int(p.job.get("bed", 0)) != 0 and w.entities.has(int(p.job.bed)):
 				var bed2 = w.entities[int(p.job.bed)]
 				bed2.bed_user = tp2.id
+				if int(bed2.bed_owner) == 0:
+					bed2.bed_owner = tp2.id  # 被抬上床也算认领
 				tp2.bed_id = bed2.id
 				tp2.cell = bed2.cell
 				tp2.pos = Vector2(bed2.cell) + Vector2(0.5, 0.5)
@@ -890,8 +1780,11 @@ static func _do_rescue(w, p) -> void:
 			else:
 				tp2.cell = p.cell
 				tp2.pos = p.pos
-			w.apply_mood_buff(tp2, "被队友救起", 6.0, 0.5)
-		_finish(w, p)
+				w.apply_mood_buff(tp2, "被队友救起", 6.0, 0.5)
+				# 患难见真情：被救者铭记恩情，救人者也欣慰
+				_rel_adjust(w, tp2, p, 5.0)
+				_rel_adjust(w, p, tp2, 2.0)
+			_finish(w, p)
 
 static func _do_tend(w, p) -> void:
 	var t = w.entities.get(p.job.target)
@@ -903,25 +1796,31 @@ static func _do_tend(w, p) -> void:
 		return
 	var stage: String = p.job.get("stage", "fetch")
 	if stage == "fetch":
+		# 优先带一株熬制的药剂（研究「外科术」后的选择），没有才带草药
 		if not p.carried.is_empty():
 			p.job.stage = "goto"
 			return
-		var hid: int = w.find_item_source("herbs", p.pos, 1)
+		var hid: int = w.find_item_source("medicine", p.pos, 1)
+		if hid == 0:
+			hid = w.find_item_source("herbs", p.pos, 1)
 		if hid == 0:
 			p.job.stage = "goto"
 			return
 		var src2 = w.entities.get(hid)
 		if p.cell == src2.cell and p.path.is_empty():
-			src2.reserved += 1
-			p.carried = ["herbs", 1]
+			p.carried = [str(src2.item_id), 1]
 			w.take_from_item(src2, 1)
 			p.job.stage = "goto"
-		elif p.path.is_empty():
+			return
+		if p.path.is_empty():
 			var dst: Vector2i = src2.cell if w.pawn_can_enter(src2.cell, p) else w.nearest_adjacent(src2.cell, p.cell)
 			if dst == Vector2i(-1, -1):
 				p.job.stage = "goto"
 				return
-			path_towards(w, p, dst)
+			if not path_towards(w, p, dst):
+				p.job.stage = "goto"
+				return
+		return
 	elif stage == "goto":
 		if w.is_adjacent(p.cell, t.cell) or p.cell == t.cell:
 			p.job.stage = "work"
@@ -932,13 +1831,21 @@ static func _do_tend(w, p) -> void:
 			if dst2 == Vector2i(-1, -1):
 				_abort(w, p)
 				return
-			path_towards(w, p, dst2)
+			if not _goto(w, p, dst2):
+				return
 	else:
 		if _progress(w, p):
-			var had_herb: bool = not p.carried.is_empty() and str(p.carried[0]) == "herbs"
-			if had_herb:
+			var kind := "none"
+			if not p.carried.is_empty() and str(p.carried[0]) == "herbs":
+				kind = "herbs"
+			elif not p.carried.is_empty() and str(p.carried[0]) == "medicine":
+				kind = "medicine"
+			if kind != "none":
 				p.carried = []
-			w.finish_tend(p, t, had_herb)
+			w.finish_tend(p, t, kind)
+			# 妙手回春：伤员感激，医者也欣慰
+			_rel_adjust(w, t, p, 2.0)
+			_rel_adjust(w, p, t, 1.0)
 
 static func _want_better_weapon(w, p) -> bool:
 	if p.breaking:
@@ -948,6 +1855,255 @@ static func _want_better_weapon(w, p) -> bool:
 	if cur_i < 0:
 		cur_i = 99
 	return best_i < cur_i
+
+static func _do_bury(w, p) -> void:
+	var grave = w.entities.get(int(p.job.get("grave", 0)))
+	var stage0: String = p.job.get("stage", "fetch")
+	# deliver 阶段尸体已被背起（实体已移除），只校验坟墓
+	if stage0 == "deliver":
+		if grave == null or grave.etype != "bld" or grave.state != "ok" or grave.used:
+			if not p.carried.is_empty() and str(p.carried[0]) == "corpse_human":
+				w.add_item("corpse_human", 1, p.cell)
+				p.carried = []
+			_abort(w, p)
+			return
+	else:
+		var corpse = w.entities.get(p.job.target)
+		if corpse == null or corpse.etype != "item" or str(corpse.item_id) != "corpse_human" \
+				or grave == null or grave.etype != "bld" or grave.state != "ok" or grave.used:
+			if not p.carried.is_empty() and str(p.carried[0]) == "corpse_human":
+				w.add_item("corpse_human", 1, p.cell)
+				p.carried = []
+			_abort(w, p)
+			return
+	var stage: String = stage0
+	if stage == "fetch":
+		var corpse = w.entities.get(p.job.target)
+		if not p.carried.is_empty():
+			if str(p.carried[0]) == "corpse_human":
+				p.job.stage = "deliver"
+			else:
+				w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+				p.carried = []
+			return
+		if p.cell == corpse.cell and p.path.is_empty():
+			p.carried = ["corpse_human", 1]
+			w.remove_entity(corpse)
+			p.job.stage = "deliver"
+			return
+		if p.path.is_empty():
+			var dst: Vector2i = corpse.cell if w.pawn_can_enter(corpse.cell, p) else w.nearest_adjacent(corpse.cell, p.cell)
+			if dst == Vector2i(-1, -1):
+				_abort(w, p)
+				return
+			if not _goto(w, p, dst):
+				return
+	elif stage == "deliver":
+		if w.is_adjacent(p.cell, grave.cell) or p.cell == grave.cell:
+			# 入葬
+			if not p.carried.is_empty() and str(p.carried[0]) == "corpse_human":
+				p.set_meta("bury_name", str(p.job.get("who", "逝者")))
+				w.finish_bury(p, null, grave)
+				p.carried = []
+			_abort(w, p)
+		else:
+			if p.path.is_empty():
+				var dst2: Vector2i = w.nearest_adjacent(grave.cell, p.cell)
+				if dst2 == Vector2i(-1, -1):
+					_abort(w, p)
+					return
+				if not _goto(w, p, dst2):
+					return
+
+static func _do_train(w, p) -> void:
+	var dummy = w.entities.get(p.job.target)
+	if dummy == null or dummy.etype != "bld" or dummy.state != "ok":
+		_abort(w, p)
+		return
+	var sk: String = str(p.job.get("sk", "melee"))
+	if p.job.get("stage", "goto") == "goto":
+		# 到桩边摆开架势就算开练（不强制贴身，免得抢同一个桩边站位）
+		var dst: Vector2i = dummy.cell
+		if not w.pawn_can_enter(dst, p):
+			dst = w.nearest_adjacent(dummy.cell, p.cell)
+			if dst == Vector2i(-1, -1):
+				dst = w.find_nearby_passable(dummy.cell, 2)
+			if dst == Vector2i(-1, -1):
+				_mark_nav_fail(w, p)
+				_abort(w, p)
+				return
+		if p.cell == dst and p.path.is_empty():
+			p.job.stage = "work"
+			p.job.wt = 0.0
+			p.job.need = 8.0
+			return
+		if p.path.is_empty():
+			_goto(w, p, dst)
+		return
+	p.set_meta("train_skill", sk)
+	if _progress(w, p):
+		w.finish_train(p, dummy)
+
+static func _do_research(w, p) -> void:
+	# 在制图研究台前伏案研究：每完成一段累积研究点
+	var tb = w.entities.get(p.job.target)
+	if tb == null or tb.etype != "bld":
+		_abort(w, p)
+		return
+	if p.job.get("stage", "goto") == "goto":
+		_approach(w, p, tb.cell, "work", 25.0, true)
+		return
+	if _progress(w, p):
+		w.add_research_points(25.0)
+		w.finish_work(p, "intellect")
+
+static func _do_craft(w, p) -> void:
+	# 工艺三段式：备料（逐种原料搬到台内）→ 到台边 → 施工产出（复用烹饪模式）
+	var b = w.entities.get(p.job.target)
+	if b == null or b.etype != "bld" or b.state != "ok":
+		_abort(w, p)
+		return
+	var rid: String = str(p.job.get("recipe", ""))
+	var r: Dictionary = Defs.RECIPES.get(rid, {})
+	if r.is_empty() or str(r["bld"]) != str(b.def_id):
+		_abort(w, p)
+		return
+	var stage: String = p.job.get("stage", "fetch")
+	if stage == "fetch":
+		var need_id := ""
+		for k in r["in"]:
+			var missing: int = int(r["in"][k]) - int(b.inv.get(k, 0))
+			if missing > 0:
+				need_id = k
+				break
+		if need_id == "":
+			p.job.stage = "goto"
+			return
+		if not p.carried.is_empty():
+			if str(p.carried[0]) == need_id:
+				p.job.stage = "deliver"
+				return
+			w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+			p.carried = []
+		var sid: int = w.find_item_source(need_id, p.pos, 40)
+		if sid == 0:
+			_abort(w, p)
+			return
+		var src = w.entities.get(sid)
+		if p.cell == src.cell and p.path.is_empty():
+			var take: int = mini(mini(int(src.count) - int(src.reserved),
+					int(r["in"][need_id]) - int(b.inv.get(need_id, 0))), 40)
+			if take <= 0:
+				_abort(w, p)
+				return
+			p.carried = [need_id, take]
+			w.take_from_item(src, take)
+			p.job.stage = "deliver"
+		elif p.path.is_empty():
+			var dst: Vector2i = src.cell if w.pawn_can_enter(src.cell, p) else w.nearest_adjacent(src.cell, p.cell)
+			if dst == Vector2i(-1, -1):
+				_abort(w, p)
+				return
+			if not _goto(w, p, dst):
+				return
+	elif stage == "deliver":
+		if p.cell == b.cell or w.is_adjacent(p.cell, b.cell):
+			if not p.carried.is_empty():
+				b.inv[str(p.carried[0])] = int(b.inv.get(str(p.carried[0]), 0)) + int(p.carried[1])
+				p.carried = []
+			p.job.stage = "fetch"
+		else:
+			if p.path.is_empty():
+				var dst2: Vector2i = w.nearest_adjacent(b.cell, p.cell)
+				if dst2 == Vector2i(-1, -1):
+					_abort(w, p)
+					return
+				if not _goto(w, p, dst2):
+					return
+	elif stage == "goto":
+		if w.is_adjacent(p.cell, b.cell) or p.cell == b.cell:
+			p.job.stage = "work"
+			p.job.wt = 0.0
+			p.job.need = float(r.work)
+		else:
+			if p.path.is_empty():
+				var dst3: Vector2i = w.nearest_adjacent(b.cell, p.cell)
+				if dst3 == Vector2i(-1, -1):
+					_abort(w, p)
+					return
+				if not _goto(w, p, dst3):
+					return
+	else:
+		# 开工前再验一次备料（中途被搬走则回去续料）
+		for k in r["in"]:
+			if int(b.inv.get(k, 0)) < int(r["in"][k]):
+				p.job.stage = "fetch"
+				return
+		if _progress(w, p):
+			w.finish_craft(b, rid)
+			w.finish_work(p, "construct")
+
+static func _do_haul_inv(w, p) -> void:
+	var s = w.entities.get(p.job.target)
+	if s == null or s.etype != "bld" or s.state != "ok" or int(s.inv.get(p.job.item, 0)) <= 0:
+		if not p.carried.is_empty():
+			w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+			p.carried = []
+		_abort(w, p)
+		return
+	var item: String = str(p.job.item)
+	var stage: String = p.job.get("stage", "fetch")
+	if stage == "fetch":
+		if not p.carried.is_empty():
+			if str(p.carried[0]) == item:
+				p.job.stage = "deliver"
+			else:
+				w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+				p.carried = []
+			return
+		if w.is_adjacent(p.cell, s.cell) or p.cell == s.cell:
+			var take: int = mini(int(s.inv[item]), 40)
+			s.inv[item] = int(s.inv[item]) - take
+			if int(s.inv[item]) <= 0:
+				s.inv.erase(item)
+			p.carried = [item, take]
+			p.job.stage = "deliver"
+			return
+		if p.path.is_empty():
+			var dst: Vector2i = w.nearest_adjacent(s.cell, p.cell)
+			if dst == Vector2i(-1, -1):
+				_abort(w, p)
+				return
+			if not _goto(w, p, dst):
+				return
+	else:
+		var dest: Vector2i = Vector2i(int(p.job.dest[0]), int(p.job.dest[1])) if p.job.has("dest") else Vector2i(-1, -1)
+		if dest == Vector2i(-1, -1) or not w.stock_zones.has(dest):
+			dest = w.find_stock_dest(item, int(p.carried[1]) if not p.carried.is_empty() else 1, p.cell)
+			if dest == Vector2i(-1, -1):
+				if not p.carried.is_empty():
+					w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+					p.carried = []
+				_abort(w, p)
+				return
+			p.job.dest = [dest.x, dest.y]
+		if p.cell == dest or w.is_adjacent(p.cell, dest):
+			if not p.carried.is_empty():
+				# 入库投放不做相邻同类合并，确保货物落在储物区内
+				w.add_item(p.carried[0], int(p.carried[1]), dest, false)
+				p.carried = []
+			_abort(w, p)
+		else:
+			if p.path.is_empty():
+				var dst2: Vector2i = dest if w.pawn_can_enter(dest, p) else w.nearest_adjacent(dest, p.cell)
+				if dst2 == Vector2i(-1, -1):
+					if not p.carried.is_empty():
+						w.add_item(p.carried[0], int(p.carried[1]), p.cell)
+						p.carried = []
+					_abort(w, p)
+					return
+				if not _goto(w, p, dst2):
+					return
 
 static func _do_idle(w, p) -> void:
 	pass
@@ -978,12 +2134,22 @@ static func _idle(w, p) -> void:
 	if p.idle_cd > 0.0 or not p.path.is_empty():
 		return
 	p.idle_cd = w.rng.randf_range(2.0, 6.0)
-	if p.faction == 0 and w.rng.randf() < 0.5:
-		# 倾向在家附近活动
-		var c: Vector2i = w.home + Vector2i(w.rng.randi_range(-5, 5), w.rng.randi_range(-5, 5))
-		if w.in_bounds(c) and w.pawn_can_enter(c, p):
-			path_towards(w, p, c)
-			return
+	# 夜里没活干的殖民者倾向围到篝火/灯火旁（心里踏实些，还能唠唠家常）
+	if p.faction == 0 and w.is_night() and w.rng.randf() < 0.55:
+		var fire = w.nearest_light_source(p.pos, 12.0)
+		if fire != null:
+			if p.pos.distance_to(fire.pos) <= 2.5:
+				_fire_social(w, p, fire)
+			var spot: Vector2i = w.approach_cell_towards(p.cell, fire.cell, 2)
+			if spot == Vector2i(-1, -1):
+				spot = w.find_nearby_passable(fire.cell, 2)
+			if spot != Vector2i(-1, -1) and spot != p.cell:
+				path_towards(w, p, spot)
+				return
+	var c: Vector2i = w.home + Vector2i(w.rng.randi_range(-5, 5), w.rng.randi_range(-5, 5))
+	if w.in_bounds(c) and w.pawn_can_enter(c, p):
+		path_towards(w, p, c)
+		return
 	var c2: Vector2i = p.cell + Vector2i(w.rng.randi_range(-4, 4), w.rng.randi_range(-4, 4))
 	if w.in_bounds(c2) and w.pawn_can_enter(c2, p):
 		path_towards(w, p, c2)
@@ -1040,10 +2206,15 @@ static func _raider_ai(w, p) -> void:
 			dst = t2.cell
 		var np: Array = w.find_path(p.cell, dst, p)
 		if np.is_empty():
+			# 目标不可达：沿直线找第一栋建筑撞开（门优先视作障碍）
 			var blocker = w.find_blocker_near(p.cell, t2.cell)
 			if blocker != null:
 				p.combat_target = blocker.id
 				return
+			# 直线上没有：放弃这个目标换下一个
+			p.combat_target = 0
+			p.leaving = true
+			return
 		p.path = np
 	# 接近后近战
 	if dist <= float(ws.range):

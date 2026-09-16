@@ -549,6 +549,129 @@ def _(img=None):
     d.polygon([(11, 16), (13, 20), (11, 23), (9, 20)], fill=FLAME)
     return img
 
+@reg('b_torch')
+def _(img=None):
+    """插在地上的火把。"""
+    img, d = new_img()
+    d.ellipse([10, 26, 22, 30], fill=CA('#000000', 45))
+    rect(d, 14, 12, 17, 27, WOOD_D)
+    rect(d, 14, 12, 15, 27, WOOD)
+    rect(d, 12, 9, 19, 13, C('#3a3020'))
+    d.polygon([(15, 2), (19, 8), (17, 12), (13, 12), (11, 8)], fill=FLAME)
+    d.polygon([(15, 4), (17, 8), (15, 11), (13, 8)], fill=FLAME_L)
+    px(d, 15, 7, FLAME_Y)
+    px(d, 12, 24, C('#5e4226')); px(d, 19, 26, C('#5e4226'))
+    return img
+
+@reg('b_grave')
+def _(img=None):
+    """石砌十字架坟墓。"""
+    img, d = new_img()
+    d.ellipse([5, 25, 27, 30], fill=CA('#000000', 55))
+    # 土堆
+    d.ellipse([8, 22, 24, 28], fill=DIRT_D)
+    d.ellipse([10, 21, 22, 26], fill=DIRT)
+    # 十字架
+    rect(d, 14, 6, 17, 24, STONE)
+    rect(d, 10, 10, 21, 13, STONE)
+    rect(d, 14, 6, 15, 24, STONE_L)
+    rect(d, 10, 10, 11, 13, STONE_L)
+    px(d, 14, 23, STONE_D); px(d, 16, 23, STONE_D)
+    # 小花
+    px(d, 9, 24, C('#c04a4a')); px(d, 23, 25, C('#e8c848'))
+    return img
+
+@reg('b_training')
+def _(img=None):
+    """木制训练桩（草人）。"""
+    img, d = new_img()
+    d.ellipse([9, 27, 23, 30], fill=CA('#000000', 50))
+    rect(d, 14, 8, 17, 28, WOOD_D)
+    rect(d, 14, 8, 15, 28, WOOD)
+    # 横臂
+    rect(d, 7, 12, 24, 14, WOOD)
+    rect(d, 7, 12, 24, 12, WOOD_L)
+    # 草头
+    d.ellipse([11, 2, 20, 11], fill=C('#c8b070'))
+    d.ellipse([13, 4, 18, 9], fill=C('#d8c488'))
+    px(d, 13, 5, C('#302418')); px(d, 17, 5, C('#302418'))
+    # 绑草裙
+    rect(d, 10, 15, 21, 21, C('#a89050'))
+    for x in range(11, 21, 2):
+        rect(d, x, 19, x, 23, C('#8f7838'))
+    return img
+
+@reg('b_table')
+def _(img=None):
+    """木餐桌：桌面+四腿+两碟炖菜。"""
+    img, d = new_img()
+    d.ellipse([4, 24, 28, 30], fill=CA('#000000', 50))
+    # 桌腿
+    rect(d, 6, 18, 8, 27, WOOD_D)
+    rect(d, 23, 18, 25, 27, WOOD_D)
+    # 桌面
+    rect(d, 3, 10, 28, 20, WOOD)
+    rect(d, 3, 10, 28, 12, WOOD_L)
+    rect(d, 3, 18, 28, 20, WOOD_D)
+    for y in (14, 16):
+        rect(d, 4, y, 27, y, WOOD_D)
+    # 餐碟
+    d.ellipse([7, 12, 13, 17], fill=C('#d8c8a0'))
+    d.ellipse([9, 13, 12, 16], fill=C('#c89040'))
+    d.ellipse([19, 12, 25, 17], fill=C('#d8c8a0'))
+    d.ellipse([21, 13, 24, 16], fill=C('#c89040'))
+    return img
+
+@reg('b_dice')
+def _(img=None):
+    """骰子桌：矮木桌+两枚骨色骰子（黑点）。"""
+    img, d = new_img()
+    d.ellipse([4, 24, 28, 30], fill=CA('#000000', 50))
+    # 矮桌腿
+    rect(d, 7, 20, 9, 26, WOOD_D)
+    rect(d, 22, 20, 24, 26, WOOD_D)
+    # 桌面
+    rect(d, 4, 13, 27, 21, WOOD)
+    rect(d, 4, 13, 27, 15, WOOD_L)
+    rect(d, 4, 19, 27, 21, WOOD_D)
+    # 木纹
+    for y in (17,):
+        rect(d, 5, y, 26, y, WOOD_D)
+    # 骰子一枚立着、一枚躺着
+    rect(d, 9, 9, 13, 13, C('#e8e0cc'))
+    for x, y in [(10, 10), (12, 12)]:
+        px(d, x, y, C('#302418'))
+    rect(d, 18, 15, 23, 20, C('#e8e0cc'))
+    px(d, 19, 16, C('#302418')); px(d, 21, 17, C('#302418')); px(d, 19, 18, C('#302418'))
+    px(d, 22, 16, C('#302418')); px(d, 21, 19, C('#302418'))
+    return img
+
+@reg('b_lute')
+def _(img=None):
+    """琴乐架：木架斜立一把琵琶（琴身+琴颈+弦）。"""
+    img, d = new_img()
+    d.ellipse([5, 26, 27, 30], fill=CA('#000000', 50))
+    # 木架（A 形）
+    rect(d, 6, 6, 8, 27, WOOD_D)
+    rect(d, 23, 6, 25, 27, WOOD_D)
+    rect(d, 6, 25, 25, 27, WOOD_D)
+    rect(d, 7, 6, 8, 27, WOOD)
+    rect(d, 23, 6, 24, 27, WOOD)
+    # 琴身（斜置的椭圆梨形）
+    d.ellipse([10, 14, 24, 25], fill=C('#a5742f'))
+    d.ellipse([12, 16, 22, 23], fill=C('#c89040'))
+    d.ellipse([10, 14, 24, 25], outline=C('#5e4226'))
+    # 音孔
+    d.ellipse([16, 18, 19, 21], fill=C('#302418'))
+    # 琴颈斜向上
+    d.line([(21, 15), (27, 7)], fill=C('#6f4c28'), width=2)
+    d.line([(21, 14), (27, 13)], fill=C('#8a6136'), width=1)
+    # 弦轴
+    px(d, 27, 12, C('#302418')); px(d, 26, 11, C('#302418'))
+    # 琴弦
+    d.line([(22, 16), (26, 13)], fill=C('#e8e0c8'), width=1)
+    return img
+
 @reg('frame_overlay')
 def _(img=None):
     """蓝图虚线框。"""
@@ -569,6 +692,36 @@ def _(img=None):
     for y in range(3, 32, 7):
         rect(d, 0, y, 31, y + 1, C('#5a3e24'))
         rect(d, 0, y + 2, 31, y + 2, C('#7d5c38'))
+    return img
+
+# ---------------------------------------------------------------- 五期素材：地板
+@reg('f_floor_wood')
+def _(img=None):
+    """木地板：横向木板拼接，钉眼点缀（浅色调，与墙体区分）。"""
+    img, d = new_img()
+    rect(d, 0, 0, 31, 31, C('#a8834e'))
+    for y in range(0, 32, 8):
+        rect(d, 0, y, 31, y + 7, C('#a8834e') if (y // 8) % 2 == 0 else C('#a07a44'))
+        rect(d, 0, y + 7, 31, y + 7, C('#7a5c34'))
+        # 板缝错位
+        rect(d, 10 if (y // 8) % 2 == 0 else 22, y, 10 if (y // 8) % 2 == 0 else 22, y + 6, C('#8a683c'))
+    speckle(d, R, [C('#b8955c'), C('#96713e')], 0, 0, 31, 31, 26)
+    for x, y in ((5, 3), (18, 11), (9, 19), (24, 27)):
+        px(d, x, y, C('#6e5230'))
+    return img
+
+@reg('f_floor_stone')
+def _(img=None):
+    """石板路：浅灰石板网格，与石墙区分（更亮更平）。"""
+    img, d = new_img()
+    rect(d, 0, 0, 31, 31, C('#a3a39a'))
+    for row, y in enumerate(range(0, 32, 8)):
+        off = 0 if row % 2 == 0 else 8
+        for x in range(off, 32, 16):
+            rect(d, x, y, x + 15, y + 7, C('#a3a39a') if (x + y) % 32 == 0 else C('#9c9c93'))
+            rect(d, x, y, x + 15, y, C('#b0b0a6'))
+            rect(d, x, y + 7, x + 15, y + 7, C('#7a7a72'))
+    speckle(d, R, [C('#8a8a80'), C('#b5b5ab')], 0, 0, 31, 31, 40)
     return img
 
 def _crop(stage, kind):
@@ -676,6 +829,460 @@ def _(img=None):
     d.polygon([(24, 8), (27, 5), (26, 10)], fill=STONE_L)
     d.polygon([(6, 26), (3, 29), (9, 28)], fill=C('#e8e0d0')
     )
+    return img
+
+# ---------------------------------------------------------------- 三期素材：科技系统
+IRON = C('#5f6a72'); IRON_L = C('#8a949c'); IRON_D = C('#42494f')
+LEATHER = C('#a8763e'); LEATHER_L = C('#c89858'); LEATHER_D = C('#8a5e2e')
+CLOTHW = C('#e8e2d4'); CLOTHW_D = C('#cfc8b8')
+
+@reg('b_research')
+def _(img=None):
+    """制图研究台：木桌+摊开的地图+羽毛笔+烛台。"""
+    img, d = new_img()
+    d.ellipse([3, 25, 29, 31], fill=CA('#000000', 50))
+    rect(d, 4, 12, 28, 26, WOOD_D)
+    rect(d, 2, 10, 30, 14, WOOD)
+    rect(d, 2, 10, 30, 11, WOOD_L)
+    rect(d, 6, 25, 8, 29, WOOD_D); rect(d, 24, 25, 26, 29, WOOD_D)
+    # 摊开的地图
+    d.polygon([(7, 12), (19, 10), (21, 20), (9, 22)], fill=C('#e8dcc0'))
+    d.polygon([(9, 13), (17, 12), (18, 18), (11, 19)], fill=C('#f0e8d0'))
+    for x, y in ((12, 15), (15, 17), (13, 18)):
+        px(d, x, y, C('#b07830'))
+    # 羽毛笔
+    for dx, dy in ((0, 0), (1, -1), (2, -2), (3, -3), (4, -4)):
+        px(d, 22 + dx, 9 + dy, C('#e8e8f0'))
+    px(d, 26, 4, C('#c8c8d8'))
+    # 烛台
+    rect(d, 24, 6, 26, 9, GOLD); px(d, 25, 4, FLAME_L); px(d, 25, 5, FLAME_Y)
+    return img
+
+@reg('b_door_stone')
+def _(img=None):
+    """石门：石砌窄框+亮木门板+金色门把（对齐木门风格，一眼读出“门”）。"""
+    img, d = new_img()
+    rect(d, 0, 0, 31, 31, STONE)
+    rect(d, 0, 0, 31, 1, STONE_L)
+    # 窄石框：砖缝勾出框缘，不全格填满石纹
+    rect(d, 3, 0, 4, 31, STONE_D)
+    rect(d, 27, 0, 28, 31, STONE_D)
+    rect(d, 0, 4, 31, 5, STONE_D)
+    rect(d, 0, 13, 2, 14, STONE_D)
+    rect(d, 29, 19, 31, 20, STONE_D)
+    speckle(d, R, [ROCKF_D], 0, 0, 3, 4, 4)
+    speckle(d, R, [ROCKF_D], 28, 6, 31, 30, 4)
+    # 亮木门板
+    rect(d, 5, 2, 26, 30, C('#a3824f'))
+    rect(d, 5, 2, 26, 3, C('#b8935c'))
+    rect(d, 8, 5, 23, 27, C('#8f6c3e'))
+    for y in range(7, 26, 6):
+        rect(d, 9, y, 22, y + 1, C('#6b4f2a'))
+    # 金色门把
+    d.ellipse([20, 15, 23, 18], fill=GOLD)
+    px(d, 21, 16, GOLD_L)
+    return img
+
+@reg('b_brazier')
+def _(img=None):
+    """石制火盆：三足鼎立+炭火+大团火苗（与篝火相当）。"""
+    img, d = new_img()
+    d.ellipse([5, 24, 27, 31], fill=CA('#000000', 55))
+    rect(d, 9, 12, 23, 16, STONE)
+    rect(d, 9, 12, 23, 13, STONE_L)
+    rect(d, 10, 16, 22, 18, STONE_D)
+    # 三足
+    rect(d, 10, 18, 12, 27, STONE_D)
+    rect(d, 15, 18, 17, 29, STONE_D)
+    rect(d, 20, 18, 22, 27, STONE_D)
+    # 炭火
+    for cx, cy in ((12, 13), (16, 12), (20, 14)):
+        d.ellipse([cx, cy, cx + 4, cy + 3], fill=C('#3a3020'))
+    px(d, 13, 14, FLAME); px(d, 20, 15, FLAME_L)
+    # 火苗（放大到与篝火相当：12宽×12高，三层）
+    d.polygon([(15, 1), (21, 9), (19, 13), (12, 13), (9, 9)], fill=FLAME)
+    d.polygon([(15, 4), (18, 10), (15, 13), (12, 10)], fill=FLAME_L)
+    d.polygon([(15, 7), (17, 10), (15, 13), (13, 10)], fill=FLAME_Y)
+    return img
+
+@reg('b_trap')
+def _(img=None):
+    """陷阱：深坑+翻开的浅色木盖板+亮金属尖刺（高对比，一眼可见）。"""
+    img, d = new_img()
+    # 深坑（比泥土深两档）
+    d.ellipse([5, 9, 27, 29], fill=DIRT_D)
+    d.ellipse([7, 11, 25, 27], fill=C('#3a2c1c'))
+    d.ellipse([9, 13, 23, 25], fill=C('#221812'))
+    # 翻开的浅色木盖板（右上斜搭）
+    d.polygon([(19, 3), (30, 7), (28, 16), (18, 12)], fill=C('#c8a470'))
+    d.polygon([(20, 5), (28, 8), (27, 13), (20, 11)], fill=C('#dcbc88'))
+    for x, y in ((22, 7), (25, 9), (23, 10), (26, 13), (21, 9)):
+        px(d, x, y, C('#a8865a'))
+    # 铰链
+    rect(d, 18, 11, 20, 13, IRON_D)
+    # 亮金属尖刺
+    for sx in (11, 15, 19):
+        d.polygon([(sx, 13), (sx + 2, 13), (sx + 1, 7)], fill=IRON_L)
+        d.polygon([(sx + 1, 13), (sx + 2, 13), (sx + 1, 9)], fill=C('#e8f0f8'))
+    # 边缘枯枝
+    rect(d, 4, 27, 9, 28, WOOD_D)
+    return img
+
+@reg('b_smoker')
+def _(img=None):
+    """熏制台：木架+挂钩熏肉+青烟。"""
+    img, d = new_img()
+    d.ellipse([4, 26, 28, 31], fill=CA('#000000', 50))
+    # 支架
+    rect(d, 5, 8, 7, 28, WOOD_D)
+    rect(d, 25, 8, 27, 28, WOOD_D)
+    rect(d, 4, 8, 28, 10, WOOD)
+    rect(d, 4, 8, 28, 9, WOOD_L)
+    # 熏炉底
+    rect(d, 10, 22, 22, 27, STONE_D)
+    rect(d, 11, 23, 21, 25, C('#302418'))
+    px(d, 13, 24, FLAME); px(d, 18, 24, FLAME_L)
+    # 悬挂熏肉
+    for x in (11, 16, 21):
+        rect(d, x, 11, x + 1, 13, C('#4a3524'))
+        d.ellipse([x - 1, 13, x + 3, 20], fill=C('#8a4a30'))
+        rect(d, x, 14, x + 1, 19, C('#9c5a38'))
+    # 青烟
+    for cx, cy in ((13, 3), (18, 2), (22, 4)):
+        d.ellipse([cx, cy, cx + 3, cy + 3], fill=CA('#c8c8c0', 130))
+    return img
+
+@reg('b_tannery')
+def _(img=None):
+    """制皮架：木框绷着兽皮+刮皮刀。"""
+    img, d = new_img()
+    d.ellipse([4, 26, 28, 31], fill=CA('#000000', 50))
+    # 立柱横梁
+    rect(d, 5, 6, 7, 28, WOOD_D)
+    rect(d, 24, 6, 26, 28, WOOD_D)
+    rect(d, 4, 5, 27, 8, WOOD)
+    rect(d, 4, 5, 27, 6, WOOD_L)
+    # 绷紧的兽皮
+    d.polygon([(8, 8), (23, 8), (25, 18), (16, 26), (6, 17)], fill=C('#b89060'))
+    d.polygon([(10, 11), (21, 11), (22, 17), (16, 22), (9, 16)], fill=C('#c8a470'))
+    # 绑绳
+    for x in (8, 16, 23):
+        px(d, x, 6, C('#8a6b2a')); px(d, x, 7, C('#8a6b2a'))
+    # 刮皮刀
+    rect(d, 27, 18, 29, 19, IRON_L)
+    rect(d, 28, 19, 29, 22, WOOD_D)
+    return img
+
+@reg('b_apothecary')
+def _(img=None):
+    """药剂台：小桌+研钵+药瓶+干草药。"""
+    img, d = new_img()
+    d.ellipse([3, 25, 29, 31], fill=CA('#000000', 50))
+    rect(d, 3, 12, 29, 26, WOOD_D)
+    rect(d, 2, 10, 30, 14, C('#a3825c'))
+    rect(d, 2, 10, 30, 11, C('#b8935c'))
+    rect(d, 6, 25, 8, 29, WOOD_D); rect(d, 24, 25, 26, 29, WOOD_D)
+    # 研钵
+    d.ellipse([6, 14, 14, 20], fill=C('#8f8f86'))
+    d.ellipse([8, 15, 12, 18], fill=C('#5f5f57'))
+    rect(d, 12, 10, 13, 14, WOOD_D)
+    # 药瓶
+    rect(d, 18, 12, 21, 19, C('#7a9a6a'))
+    rect(d, 19, 10, 20, 12, STONE_D)
+    rect(d, 23, 13, 25, 19, C('#a88a9a'))
+    px(d, 19, 14, C('#4a7a4a'))
+    # 干草束
+    for x in (10, 12, 14):
+        px(d, x, 8, C('#8fc264')); px(d, x, 9, C('#6da04a'))
+    return img
+
+@reg('b_forge')
+def _(img=None):
+    """锻炉：石砌炉膛+火焰+铁砧。"""
+    img, d = new_img()
+    d.ellipse([2, 26, 30, 31], fill=CA('#000000', 55))
+    # 炉体
+    rect(d, 3, 6, 17, 27, STONE_D)
+    rect(d, 3, 6, 17, 8, STONE)
+    rect(d, 5, 10, 15, 22, C('#302418'))
+    # 炉火
+    d.polygon([(10, 14), (14, 20), (12, 25), (7, 22), (6, 17)], fill=FLAME)
+    d.polygon([(10, 17), (12, 21), (10, 24), (8, 21)], fill=FLAME_L)
+    px(d, 10, 20, FLAME_Y)
+    # 烟囱
+    rect(d, 8, 2, 12, 6, STONE_D)
+    # 铁砧
+    rect(d, 21, 16, 28, 18, IRON)
+    rect(d, 22, 18, 27, 20, IRON_D)
+    rect(d, 23, 20, 26, 26, IRON_D)
+    rect(d, 21, 16, 24, 16, IRON_L)
+    # 铁块
+    d.ellipse([25, 12, 28, 15], fill=IRON_L)
+    return img
+
+@reg('b_watchtower')
+def _(img=None):
+    """瞭望塔：石基+木塔身+顶台栏杆+塔顶火盆（征召的殖民者可登塔）。"""
+    img, d = new_img()
+    d.ellipse([3, 26, 29, 31], fill=CA('#000000', 60))
+    # 石基
+    rect(d, 5, 22, 27, 29, STONE_D)
+    rect(d, 5, 22, 27, 23, STONE)
+    for x in (8, 14, 20, 26):
+        px(d, x, 25, STONE); px(d, x, 27, STONE)
+    # 塔身四柱
+    rect(d, 6, 4, 8, 22, WOOD_D)
+    rect(d, 24, 4, 26, 22, WOOD_D)
+    # 斜撑
+    d.line([(9, 21), (13, 15)], fill=WOOD_D, width=2)
+    d.line([(23, 21), (19, 15)], fill=WOOD_D, width=2)
+    # 中层横板
+    rect(d, 5, 14, 27, 17, WOOD)
+    rect(d, 5, 14, 27, 15, WOOD_L)
+    # 顶台
+    rect(d, 3, 8, 29, 11, WOOD_D)
+    rect(d, 3, 8, 29, 9, WOOD)
+    # 栏杆
+    for x in (3, 15, 27):
+        rect(d, x, 5, x + 2, 8, WOOD_D)
+    rect(d, 3, 6, 29, 7, WOOD_L)
+    # 塔顶火盆
+    rect(d, 13, 9, 19, 11, STONE_D)
+    d.polygon([(16, 1), (20, 6), (18, 10), (14, 10), (12, 5)], fill=FLAME)
+    d.polygon([(16, 4), (18, 8), (16, 10), (14, 8)], fill=FLAME_L)
+    px(d, 16, 7, FLAME_Y)
+    return img
+
+@reg('b_beacon')
+def _(img=None):
+    """帝国信标：石台柴堆+熊熊狼烟+金色鹰旗（终局建筑）。"""
+    img, d = new_img()
+    d.ellipse([2, 26, 30, 31], fill=CA('#000000', 60))
+    # 石台
+    rect(d, 3, 20, 29, 29, STONE_D)
+    rect(d, 3, 20, 29, 21, STONE)
+    rect(d, 6, 23, 26, 26, C('#3a3020'))
+    # 柴堆
+    rect(d, 8, 15, 24, 24, WOOD_D)
+    rect(d, 6, 16, 26, 18, WOOD)
+    for x in (9, 15, 21):
+        rect(d, x, 12, x + 2, 15, WOOD_D)
+    # 大火焰
+    d.polygon([(16, 0), (23, 8), (20, 13), (12, 13), (9, 7)], fill=FLAME)
+    d.polygon([(16, 4), (20, 10), (16, 13), (12, 10)], fill=FLAME_L)
+    d.polygon([(16, 8), (18, 12), (16, 13), (14, 12)], fill=FLAME_Y)
+    # 金色鹰旗
+    rect(d, 26, 1, 27, 19, WOOD_D)
+    d.polygon([(27, 2), (31, 4), (27, 8)], fill=GOLD)
+    px(d, 27, 3, GOLD_L)
+    # 火星
+    for x, y in ((7, 3), (25, 6), (12, 1)):
+        px(d, x, y, CA('#f8c860', 220))
+    return img
+
+@reg('it_smoked_meat')
+def _(img=None):
+    """熏肉：挂绳+三条长条深熏肉（与生肉块构图区分）。"""
+    img, d = new_img()
+    d.line([(5, 6), (26, 6)], fill=C('#8a6b2a'), width=2)
+    for i, x in enumerate((9, 15, 21)):
+        y0 = 9 + (i % 2) * 2
+        px(d, x + 1, y0 - 1, C('#a8863a'))
+        rect(d, x, y0, x + 3, y0 + 14, C('#7a3e28'))
+        rect(d, x, y0, x + 3, y0 + 1, C('#94462c'))
+        rect(d, x + 3, y0, x + 3, y0 + 14, C('#5e2e1e'))
+        px(d, x + 1, y0 + 5, C('#4a2418'))
+        px(d, x + 2, y0 + 10, C('#4a2418'))
+        px(d, x, y0 + 8, C('#8a5232'))
+    return img
+
+@reg('it_leather')
+def _(img=None):
+    img, d = new_img()
+    d.polygon([(9, 13), (23, 12), (26, 22), (17, 27), (8, 23)], fill=LEATHER)
+    d.polygon([(11, 15), (21, 14), (23, 21), (17, 24), (11, 20)], fill=LEATHER_L)
+    rect(d, 13, 21, 15, 25, LEATHER_D)
+    speckle(d, R, [LEATHER_D], 11, 14, 23, 24, 8)
+    return img
+
+@reg('it_cloth')
+def _(img=None):
+    img, d = new_img()
+    rect(d, 7, 14, 25, 25, CLOTHW)
+    rect(d, 7, 14, 25, 16, C('#f4f0e4'))
+    rect(d, 7, 23, 25, 25, CLOTHW_D)
+    for y in (17, 19, 21):
+        rect(d, 8, y, 24, y, CLOTHW_D)
+    rect(d, 6, 16, 8, 26, C('#b8a890'))
+    return img
+
+@reg('it_medicine')
+def _(img=None):
+    img, d = new_img()
+    rect(d, 11, 10, 20, 26, C('#7a9a6a'))
+    rect(d, 11, 10, 12, 26, C('#8fae7e'))
+    rect(d, 13, 7, 18, 10, STONE_D)
+    rect(d, 12, 16, 19, 18, C('#e8dcc0'))
+    px(d, 14, 18, C('#8a2020')); px(d, 16, 18, C('#8a2020'))
+    d.ellipse([10, 24, 22, 28], fill=CA('#000000', 40))
+    return img
+
+@reg('it_iron')
+def _(img=None):
+    img, d = new_img()
+    for cx, cy, r in ((13, 24, 4), (20, 25, 3), (17, 19, 3)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=IRON)
+    px(d, 12, 22, IRON_L); px(d, 18, 18, IRON_L); px(d, 21, 24, IRON_L)
+    px(d, 14, 25, IRON_D); px(d, 19, 26, IRON_D)
+    return img
+
+@reg('it_tobacco')
+def _(img=None):
+    img, d = new_img()
+    for i, y in enumerate((10, 15, 20)):
+        rect(d, 8 + i, y, 22 - i, y + 3, C('#7d8a40'))
+        rect(d, 8 + i, y, 9 + i, y + 3, C('#8f9c4e'))
+        rect(d, 7 + i, y + 1, 8 + i, y + 2, C('#6a7636'))
+    rect(d, 14, 6, 17, 26, C('#5a4a28'))
+    px(d, 12, 24, C('#a89454')); px(d, 20, 22, C('#a89454'))
+    return img
+
+def _weapon_crossbow():
+    img, d = new_img()
+    # 弓臂
+    rect(d, 4, 10, 6, 12, WOOD_D); px(d, 3, 9, WOOD)
+    rect(d, 25, 10, 27, 12, WOOD_D); px(d, 28, 9, WOOD)
+    rect(d, 5, 9, 26, 10, WOOD)
+    # 弦
+    d.line([(4, 11), (16, 16)], fill=C('#e8e0d0'))
+    d.line([(27, 11), (16, 16)], fill=C('#e8e0d0'))
+    # 箭
+    rect(d, 10, 14, 22, 15, WOOD_D)
+    px(d, 23, 14, STONE_L); px(d, 24, 14, STONE_L)
+    # 滑轨+扳机
+    rect(d, 14, 15, 17, 27, WOOD)
+    rect(d, 14, 15, 15, 27, WOOD_L)
+    rect(d, 13, 22, 18, 24, IRON_D)
+    return img
+
+@reg('w_crossbow')
+def _(img=None): return _weapon_crossbow()
+
+@reg('boulder_iron')
+def _(img=None):
+    """铁矿石巨石：更深底色+成片铁蓝斑纹+锈点（与普通巨石明显区分）。"""
+    img, d = new_img()
+    d.ellipse([5, 12, 27, 30], fill=C('#585850'))
+    d.ellipse([9, 8, 24, 24], fill=C('#6a6a60'))
+    speckle(d, R, [C('#4a4a42')], 6, 10, 26, 29, 40)
+    rect(d, 12, 16, 20, 17, C('#4a4a42'))
+    # 成片铁蓝斑纹（大块椭圆簇）
+    for cx, cy, r in ((12, 14, 3), (20, 12, 2), (17, 20, 3), (10, 20, 2), (22, 19, 2)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=IRON)
+    px(d, 12, 13, IRON_L); px(d, 18, 10, IRON_L)
+    px(d, 17, 20, IRON_L); px(d, 21, 18, IRON_L)
+    # 锈橙点缀
+    px(d, 14, 18, C('#a86a3a')); px(d, 19, 15, C('#a86a3a'))
+    return img
+
+def _crop_new(stage, kind):
+    img, d = new_img()
+    g0, g1, g2 = C('#6da04a'), C('#7cb356'), C('#8fc264')
+    if kind == 'tobacco':
+        if stage == 0:
+            for x in (11, 16, 21):
+                rect(d, x, 24, x, 27, g0); px(d, x, 23, g1)
+        elif stage == 1:
+            for x in (10, 16, 22):
+                rect(d, x - 1, 14, x + 1, 27, g0)
+                rect(d, x - 3, 15, x - 2, 18, g1)
+                rect(d, x + 2, 17, x + 3, 20, g1)
+                px(d, x, 13, g2)
+        else:
+            for x in (9, 16, 23):
+                rect(d, x - 1, 8, x + 1, 27, g0)
+                rect(d, x - 4, 10, x - 2, 16, C('#7d8a40'))
+                rect(d, x + 2, 12, x + 3, 18, C('#7d8a40'))
+                px(d, x, 6, C('#e8e0b0')); px(d, x, 7, C('#d8c890'))
+            rect(d, 15, 4, 17, 9, C('#8a6b3a'))
+    else:  # cotton
+        if stage == 0:
+            for x in (11, 16, 21):
+                rect(d, x, 24, x, 27, g0); px(d, x, 23, g1)
+        elif stage == 1:
+            for x in (10, 16, 22):
+                rect(d, x, 16, x + 1, 27, g0)
+                px(d, x - 1, 17, g1); px(d, x + 2, 19, g1)
+                px(d, x, 15, g2)
+        else:
+            for x in (9, 16, 23):
+                rect(d, x, 10, x + 1, 27, g0)
+                px(d, x - 2, 12, g1); px(d, x + 3, 14, g1)
+                d.ellipse([x - 2, 7, x + 3, 11], fill=CLOTHW)
+                px(d, x, 9, C('#c8c0a8'))
+    return img
+
+for s in range(3):
+    reg('crop_tobacco_%d' % s)(lambda img=None, s=s: _crop_new(s, 'tobacco'))
+    reg('crop_cotton_%d' % s)(lambda img=None, s=s: _crop_new(s, 'cotton'))
+
+# ---------------------------------------------------------------- 四期素材：季节/畜牧/渔猎
+@reg('turkey')
+def _(img=None):
+    """火鸡：褐色圆身+尾羽扇形+红肉垂，俯视风格与鹿/猪一致。"""
+    img, d = new_img()
+    d.ellipse([8, 21, 24, 28], fill=CA('#000000', 50))
+    # 尾羽（扇形，右后方）
+    for i, c in enumerate((C('#8a5a3a'), C('#a8724a'), C('#8a5a3a'), C('#a8724a'))):
+        d.ellipse([16 + i * 2, 8 + i, 24 + i * 2, 16 + i], fill=c)
+    d.ellipse([19, 10, 26, 15], fill=C('#b8834f'))
+    # 身体
+    d.ellipse([7, 12, 21, 24], fill=C('#7a5236'))
+    rect(d, 7, 12, 21, 15, C('#8a6042'))
+    px(d, 12, 18, C('#5e3c26')); px(d, 15, 20, C('#5e3c26'))
+    # 头颈（前方伸出）
+    d.ellipse([4, 10, 10, 16], fill=C('#6b4630'))
+    rect(d, 3, 13, 8, 18, C('#6b4630'))
+    d.ellipse([2, 12, 6, 17], fill=C('#c8606a'))
+    px(d, 4, 14, C('#301818'))
+    # 腿
+    rect(d, 10, 24, 11, 28, C('#c89040')); rect(d, 16, 24, 17, 28, C('#c89040'))
+    return img
+
+@reg('it_fish')
+def _(img=None):
+    img, d = new_img()
+    d.ellipse([8, 18, 22, 26], fill=C('#6f9aa8'))
+    rect(d, 8, 18, 22, 20, C('#8fb4c0'))
+    d.polygon([(22, 22), (28, 17), (28, 27)], fill=C('#5e8896'))
+    px(d, 11, 21, C('#201818')); px(d, 12, 21, C('#e8e8f0'))
+    px(d, 14, 22, C('#5e8896')); px(d, 17, 23, C('#5e8896'))
+    rect(d, 14, 18, 16, 19, C('#4a6a76'))
+    return img
+
+@reg('it_egg')
+def _(img=None):
+    img, d = new_img()
+    d.ellipse([4, 22, 28, 30], fill=CA('#000000', 40))
+    d.ellipse([11, 12, 20, 27], fill=C('#e8dcc0'))
+    d.ellipse([12, 13, 17, 20], fill=C('#f4ecd8'))
+    px(d, 17, 22, C('#d8c8a0')); px(d, 14, 24, C('#d8c8a0')); px(d, 18, 25, C('#d8c8a0'))
+    return img
+
+@reg('fx_fire')
+def _(img=None):
+    """燃烧树覆盖层：三层火舌+内焰+飘火星（半透明外围便于叠在树上）。"""
+    img, d = new_img()
+    d.polygon([(16, 1), (24, 12), (20, 18), (12, 18), (8, 12)], fill=CA('#e87020', 210))
+    d.polygon([(16, 5), (21, 13), (16, 17), (11, 13)], fill=CA('#f8a030', 230))
+    d.polygon([(16, 9), (18, 14), (16, 16), (14, 14)], fill=CA('#f8e8a0', 240))
+    # 底部炭圈
+    d.ellipse([8, 20, 24, 28], fill=CA('#3a2418', 170))
+    for x, y in ((11, 24), (16, 23), (20, 25), (13, 26)):
+        px(d, x, y, CA('#f8c860', 200))
+    # 飘火星
+    for x, y in ((8, 4), (25, 7), (20, 2), (6, 9), (27, 3)):
+        px(d, x, y, CA('#f8c860', 200))
     return img
 
 # ---------------------------------------------------------------- assemble

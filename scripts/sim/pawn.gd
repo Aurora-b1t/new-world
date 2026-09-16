@@ -13,6 +13,9 @@ var max_hp := 100.0
 var hp := 100.0
 var hunger := 100.0
 var sleep := 100.0
+var social := 70.0        # 社交需求 0..100（交谈/共餐/围火恢复）
+var fun := 70.0           # 娱乐需求 0..100（消遣活动恢复）
+var rels := {}            # 其他殖民者 id -> 好感度 0..100（初始 50）
 var weapon := ""            # item id，""=徒手
 var carried := []           # [] 或 [item_id, count]
 var path: Array = []        # Array[Vector2i]
@@ -20,6 +23,7 @@ var drafted := false
 var sleeping := false
 var downed := false
 var bed_id := 0
+var table_id := 0         # 正在用餐的餐桌实体 id（0=无）
 var job := {}               # 当前任务
 var attack_cd := 0.0
 var think_cd := 0.0
@@ -55,6 +59,17 @@ func display_name() -> String:
 func has_trait(tr: String) -> bool:
 	return traits.has(tr)
 
+func rel_of(pid: int) -> float:
+	return float(rels.get(pid, 50.0))
+
+func rel_tier(pid: int) -> String:
+	var v := rel_of(pid)
+	if v >= Defs.REL_BEST:
+		return "best"
+	if v <= Defs.REL_RIVAL:
+		return "rival"
+	return ""
+
 func skill(s: String) -> int:
 	return int(skills.get(s, 0))
 
@@ -70,11 +85,15 @@ func _skill_of(job_kind: String) -> String:
 	match job_kind:
 		"construct", "deconstruct", "mine":
 			return "construct"
-		"chop", "sow", "harvest", "harvest_bush":
+		"chop", "sow", "harvest", "harvest_bush", "harvest_herb":
 			return "plants"
-		"cook", "butcher":
+		"cook", "butcher", "slaughter":
 			return "cook"
-		"hunt", "ranged":
+		"craft":
+			return "construct"
+		"research":
+			return "intellect"
+		"hunt", "ranged", "train", "tame", "fish":
 			return "shooting"
 		"melee":
 			return "melee"
@@ -105,6 +124,9 @@ func net_dict() -> Dictionary:
 	d["mx"] = int(max_hp)
 	d["hu"] = int(hunger)
 	d["sl"] = int(sleep)
+	if faction == 0:
+		d["so"] = int(social)
+		d["fn"] = int(fun)
 	d["wp"] = weapon
 	d["dr"] = 1 if drafted else 0
 	d["ds"] = 1 if downed else 0
@@ -113,6 +135,8 @@ func net_dict() -> Dictionary:
 	d["sk"] = skills
 	d["pr4"] = priorities
 	d["md"] = int(mood)
+	if bed_id != 0:
+		d["bd"] = bed_id
 	if breaking:
 		d["bk"] = 1
 	if carrying_pawn != 0:
@@ -122,6 +146,11 @@ func net_dict() -> Dictionary:
 		for b in mood_buffs:
 			mb.append([b.txt, int(b.val), int(b.until)])
 		d["mb"] = mb
+	if faction == 0 and not rels.is_empty():
+		var rl := {}
+		for pid in rels:
+			rl[str(pid)] = int(rels[pid])
+		d["rl"] = rl
 	if not carried.is_empty():
 		d["ca"] = carried
 	var jl := ""
@@ -130,7 +159,10 @@ func net_dict() -> Dictionary:
 	elif downed:
 		jl = "倒地"
 	elif not job.is_empty():
-		jl = Defs.JOB_LABELS.get(job.get("type", ""), "忙碌")
+		var jt: String = str(job.get("type", ""))
+		if jt == "craft":
+			jt = "craft_" + str(job.get("recipe", ""))
+		jl = Defs.JOB_LABELS.get(jt, "忙碌")
 	d["jb"] = jl
 	return d
 
@@ -142,6 +174,7 @@ func to_dict() -> Dictionary:
 		"md": mood, "mb": mood_buffs.duplicate(true), "bk": breaking,
 		"bk2": break_until, "cp": carrying_pawn, "td": tended_until,
 		"hp": hp, "mx": max_hp, "hu": hunger, "sl": sleep,
+		"so": social, "fn": fun, "rl": rels.duplicate(true),
 		"wp": weapon, "ca": carried, "dr": drafted, "sg": sleeping,
-		"dn": downed, "bd": bed_id, "pos": [pos.x, pos.y],
+		"dn": downed, "bd": bed_id, "tb": table_id, "pos": [pos.x, pos.y],
 	}

@@ -9,6 +9,9 @@ var deconstruct := false       # 拆除标记
 var inv := {}                  # 灶台库存 item_id -> count
 var build_progress := 0.0      # 0..1 施工进度
 var bed_user := 0              # 睡在这张床上的 pawn id
+var bed_owner := 0             # 认领这张床的 pawn id（每床一人）
+var used := false              # 坟墓是否已占用
+var users: Array = []          # 餐桌餐位：正在此用餐的 pawn id 列表
 
 func setup_bld(p_id: int, p_def: String, p_cell: Vector2i) -> void:
 	setup(p_id, "bld")
@@ -42,6 +45,12 @@ func net_dict() -> Dictionary:
 		for k in delivered:
 			dl.append([k, delivered[k]])
 		d["dl"] = dl
+	if bool(used):
+		d["us"] = 1
+	if bool(bed_owner):
+		d["ow"] = bed_owner
+	if not users.is_empty():
+		d["tu"] = users.duplicate()
 	return d
 
 func to_dict() -> Dictionary:
@@ -49,6 +58,8 @@ func to_dict() -> Dictionary:
 		"et": "bld", "id": id, "cell": [cell.x, cell.y], "df": def_id,
 		"state": state, "hp": hp, "pr": build_progress,
 		"dc": deconstruct, "inv": inv, "dl": delivered,
+		"bu": bed_user, "ow": bed_owner, "us": 1 if bool(used) else 0,
+		"users": users.duplicate(),
 	}
 
 static func from_dict(d: Dictionary) -> Object:
@@ -60,4 +71,8 @@ static func from_dict(d: Dictionary) -> Object:
 	e.deconstruct = bool(d.get("dc", false))
 	e.inv = d.get("inv", {}).duplicate()
 	e.delivered = d.get("dl", {}).duplicate()
+	e.bed_user = int(d.get("bu", 0))
+	e.bed_owner = int(d.get("ow", 0))
+	e.used = int(d.get("us", 0)) == 1
+	e.users = d.get("users", []).duplicate()
 	return e

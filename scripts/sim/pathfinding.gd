@@ -46,7 +46,7 @@ static func _hpop(heap: Array) -> Vector2i:
 	return top
 
 ## pass_fn: Callable(cell: Vector2i) -> bool
-static func find_path(w, from: Vector2i, to: Vector2i, pass_fn: Callable, max_iter := 6000) -> Array:
+static func find_path(w, from: Vector2i, to: Vector2i, pass_fn: Callable, max_iter := 9000) -> Array:
 	if from == to:
 		return []
 	if not w.in_bounds(from) or not w.in_bounds(to):

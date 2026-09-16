@@ -8,17 +8,27 @@ static func tick(w, a) -> void:
 		return
 	if a.attack_cd > 0.0:
 		a.attack_cd -= DT
-	match a.temper:
-		"predator":
-			_predator(w, a)
-		"retaliate":
-			_wanderer(w, a)
-		_:
-			_skittish(w, a)
+	if a.domestic:
+		_domestic(w, a)
+	else:
+		match a.temper:
+			"predator":
+				_predator(w, a)
+			"retaliate":
+				_wanderer(w, a)
+			_:
+				_skittish(w, a)
 	_move(w, a)
 
+## 家畜：温顺待在围栏附近（无围栏时以营地为中心），不逃离、不伤人
+static func _domestic(w, a) -> void:
+	a.state = "wander"
+	_wander_pen(w, a)
+
 static func _nearest_threat(w, a) -> Object:
-	# 4.5格内的殖民者视为威胁
+	# 4.5格内的殖民者视为威胁；家畜与驯化中的动物已经习惯人，不再视为威胁
+	if a.domestic or w.tame_des.has(a.id):
+		return null
 	var best: Object = null
 	var bd := 4.5
 	for pid in w.colonists:
@@ -60,11 +70,12 @@ static func _wanderer(w, a) -> void:
 	# 野猪：受击时反击追击攻击者
 	if a.hp < a.max_hp and a.target_id != 0:
 		var t = w.entities.get(a.target_id)
-		if t == null or t.get("dead") or t.pos.distance_to(a.pos) > 14.0:
+		if t == null or t.get("dead") or (t.etype == "pawn" and t.downed) or t.pos.distance_to(a.pos) > 14.0:
 			a.target_id = 0
 		elif t != null:
 			var dist: float = a.pos.distance_to(t.pos)
 			if dist <= 1.6:
+				a.state = "chase"
 				if a.attack_cd <= 0.0:
 					a.attack_cd = 1.1
 					w.apply_damage(t, 8.0 * w.rng.randf_range(0.85, 1.15), a)
@@ -83,11 +94,14 @@ static func _predator(w, a) -> void:
 		if a.state != "leave":
 			a.state = "leave"
 			a.order_cell = w.nearest_edge_cell(a.cell)
-		if a.cell == a.order_cell:
+		if a.cell == a.order_cell or (a.order_cell.x < 0):
 			w.remove_entity(a)
 			return
 		if a.path.is_empty():
 			a.path = w.find_path_animal(a.cell, a.order_cell)
+			if a.path.is_empty():
+				w.remove_entity(a)
+				return
 		return
 	var thr = _nearest_threat(w, a)
 	if thr != null:
@@ -118,6 +132,20 @@ static func _wander(w, a) -> void:
 	if spot != Vector2i(-1, -1):
 		a.path = w.find_path_animal(a.cell, spot)
 
+## 家畜游走：以 pen（无则以营地）为中心 ±4 格
+static func _wander_pen(w, a) -> void:
+	a.wander_cd -= DT
+	if a.wander_cd > 0.0 or not a.path.is_empty():
+		return
+	a.wander_cd = w.rng.randf_range(2.0, 6.0)
+	var anchor: Vector2i = a.pen if a.pen != Vector2i(-1, -1) else w.home
+	var c: Vector2i = anchor + Vector2i(w.rng.randi_range(-4, 4), w.rng.randi_range(-4, 4))
+	c = w.clamp_cell(c)
+	var spot: Vector2i = w.find_nearby_passable(c, 3)
+	if spot != Vector2i(-1, -1) \
+			and Vector2(spot).distance_to(Vector2(anchor)) < 7.0:
+		a.path = w.find_path_animal(a.cell, spot)
+
 static func _move(w, a) -> void:
 	if a.path.is_empty():
 		if a.state == "flee" or a.state == "chase":
@@ -142,6 +170,9 @@ static func _move(w, a) -> void:
 			a.cell = nxt
 			a.path.pop_front()
 			step -= d
+			w.check_trap(a)
+			if a.hp <= 0.0:
+				return
 		else:
 			a.pos += to.normalized() * step
 			step = 0.0

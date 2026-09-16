@@ -1,0 +1,125 @@
+extends Node
+## AppSettings — 自动加载单例：游戏设置（画面/镜头/音效/自动存档/界面）。
+## 持久化到 user://settings.json；运行时通过 changed 信号通知各处应用。
+
+signal changed(key: String)
+
+const PATH := "user://settings.json"
+
+var display_fullscreen := false
+var display_vsync := true
+var camera_pan_speed := 1.0        # 0.6 ~ 2.0
+var camera_smooth_zoom := true
+var audio_master := 0.8            # 0.0 ~ 1.0
+var audio_ui := true               # 界面音效开关
+var autosave_enabled := true
+var autosave_days := 1             # 每 N 天自动存档
+var ui_no_anim := false            # 减少界面动效
+var ui_show_fps := false
+
+func _ready() -> void:
+	load_settings()
+	apply_display()
+	apply_audio()
+
+# ---------------------------------------------------------------- 读取/保存
+func load_settings() -> void:
+	if not FileAccess.file_exists(PATH):
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var d: Dictionary = parsed
+	display_fullscreen = bool(d.get("fullscreen", display_fullscreen))
+	display_vsync = bool(d.get("vsync", display_vsync))
+	camera_pan_speed = clampf(float(d.get("pan_speed", camera_pan_speed)), 0.4, 2.5)
+	camera_smooth_zoom = bool(d.get("smooth_zoom", camera_smooth_zoom))
+	audio_master = clampf(float(d.get("master_volume", audio_master)), 0.0, 1.0)
+	audio_ui = bool(d.get("ui_sfx", audio_ui))
+	autosave_enabled = bool(d.get("autosave", autosave_enabled))
+	autosave_days = clampi(int(d.get("autosave_days", autosave_days)), 1, 5)
+	ui_no_anim = bool(d.get("ui_no_anim", ui_no_anim))
+	ui_show_fps = bool(d.get("show_fps", ui_show_fps))
+
+func save_settings() -> void:
+	var f := FileAccess.open(PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({
+		"fullscreen": display_fullscreen, "vsync": display_vsync,
+		"pan_speed": camera_pan_speed, "smooth_zoom": camera_smooth_zoom,
+		"master_volume": audio_master, "ui_sfx": audio_ui,
+		"autosave": autosave_enabled, "autosave_days": autosave_days,
+		"ui_no_anim": ui_no_anim, "show_fps": ui_show_fps,
+	}, "  "))
+	f.close()
+
+# ---------------------------------------------------------------- 应用
+func set_fullscreen(on: bool) -> void:
+	display_fullscreen = on
+	apply_display()
+	save_settings()
+	changed.emit("fullscreen")
+
+func set_vsync(on: bool) -> void:
+	display_vsync = on
+	apply_display()
+	save_settings()
+	changed.emit("vsync")
+
+func set_master_volume(v: float) -> void:
+	audio_master = clampf(v, 0.0, 1.0)
+	apply_audio()
+	save_settings()
+	changed.emit("master_volume")
+
+func set_ui_sfx(on: bool) -> void:
+	audio_ui = on
+	save_settings()
+	changed.emit("ui_sfx")
+
+func set_pan_speed(v: float) -> void:
+	camera_pan_speed = clampf(v, 0.4, 2.5)
+	save_settings()
+	changed.emit("pan_speed")
+
+func set_smooth_zoom(on: bool) -> void:
+	camera_smooth_zoom = on
+	save_settings()
+	changed.emit("smooth_zoom")
+
+func set_autosave(on: bool) -> void:
+	autosave_enabled = on
+	save_settings()
+	changed.emit("autosave")
+
+func set_autosave_days(n: int) -> void:
+	autosave_days = clampi(n, 1, 5)
+	save_settings()
+	changed.emit("autosave_days")
+
+func set_ui_no_anim(on: bool) -> void:
+	ui_no_anim = on
+	save_settings()
+	changed.emit("ui_no_anim")
+
+func set_show_fps(on: bool) -> void:
+	ui_show_fps = on
+	save_settings()
+	changed.emit("show_fps")
+
+func apply_display() -> void:
+	var win := get_window()
+	if win != null:
+		if display_fullscreen:
+			win.mode = Window.MODE_FULLSCREEN
+		else:
+			win.mode = Window.MODE_WINDOWED
+	DisplayServer.window_set_vsync_mode(
+			DisplayServer.VSYNC_ENABLED if display_vsync else DisplayServer.VSYNC_DISABLED)
+
+func apply_audio() -> void:
+	var idx := AudioServer.get_bus_index("Master")
+	if idx >= 0:
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(0.0001, audio_master)))
+		AudioServer.set_bus_mute(idx, audio_master <= 0.001)

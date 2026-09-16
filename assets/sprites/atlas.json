@@ -195,64 +195,208 @@
   0,
   3
  ],
- "frame_overlay": [
+ "b_torch": [
   1,
   3
  ],
- "f_soil": [
+ "b_grave": [
   2,
   3
  ],
- "crop_corn_0": [
+ "b_training": [
   3,
   3
  ],
- "crop_cassava_0": [
+ "b_table": [
   4,
   3
  ],
- "crop_corn_1": [
+ "b_dice": [
   5,
   3
  ],
- "crop_cassava_1": [
+ "b_lute": [
   6,
   3
  ],
- "crop_corn_2": [
+ "frame_overlay": [
   7,
   3
  ],
- "crop_cassava_2": [
+ "f_soil": [
   8,
   3
  ],
- "fx_flash": [
+ "f_floor_wood": [
   9,
   3
  ],
- "herb_bush": [
+ "f_floor_stone": [
   10,
   3
  ],
- "herb_bush_empty": [
+ "crop_corn_0": [
   11,
   3
  ],
- "it_herbs": [
+ "crop_cassava_0": [
   12,
   3
  ],
- "pawn_trader_0": [
+ "crop_corn_1": [
   13,
   3
  ],
- "pawn_trader_1": [
+ "crop_cassava_1": [
   14,
   3
  ],
- "fx_arrow": [
+ "crop_corn_2": [
   15,
   3
+ ],
+ "crop_cassava_2": [
+  0,
+  4
+ ],
+ "fx_flash": [
+  1,
+  4
+ ],
+ "herb_bush": [
+  2,
+  4
+ ],
+ "herb_bush_empty": [
+  3,
+  4
+ ],
+ "it_herbs": [
+  4,
+  4
+ ],
+ "pawn_trader_0": [
+  5,
+  4
+ ],
+ "pawn_trader_1": [
+  6,
+  4
+ ],
+ "fx_arrow": [
+  7,
+  4
+ ],
+ "b_research": [
+  8,
+  4
+ ],
+ "b_door_stone": [
+  9,
+  4
+ ],
+ "b_brazier": [
+  10,
+  4
+ ],
+ "b_trap": [
+  11,
+  4
+ ],
+ "b_smoker": [
+  12,
+  4
+ ],
+ "b_tannery": [
+  13,
+  4
+ ],
+ "b_apothecary": [
+  14,
+  4
+ ],
+ "b_forge": [
+  15,
+  4
+ ],
+ "b_watchtower": [
+  0,
+  5
+ ],
+ "b_beacon": [
+  1,
+  5
+ ],
+ "it_smoked_meat": [
+  2,
+  5
+ ],
+ "it_leather": [
+  3,
+  5
+ ],
+ "it_cloth": [
+  4,
+  5
+ ],
+ "it_medicine": [
+  5,
+  5
+ ],
+ "it_iron": [
+  6,
+  5
+ ],
+ "it_tobacco": [
+  7,
+  5
+ ],
+ "w_crossbow": [
+  8,
+  5
+ ],
+ "boulder_iron": [
+  9,
+  5
+ ],
+ "crop_tobacco_0": [
+  10,
+  5
+ ],
+ "crop_cotton_0": [
+  11,
+  5
+ ],
+ "crop_tobacco_1": [
+  12,
+  5
+ ],
+ "crop_cotton_1": [
+  13,
+  5
+ ],
+ "crop_tobacco_2": [
+  14,
+  5
+ ],
+ "crop_cotton_2": [
+  15,
+  5
+ ],
+ "turkey": [
+  0,
+  6
+ ],
+ "it_fish": [
+  1,
+  6
+ ],
+ "it_egg": [
+  2,
+  6
+ ],
+ "fx_fire": [
+  3,
+  6
  ]
 }

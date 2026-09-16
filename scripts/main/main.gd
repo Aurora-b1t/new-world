@@ -1,5 +1,6 @@
 extends Node
 ## Main — 应用入口：管理 主菜单/开场/选人/游戏/结算 各界面切换。
+## UI 重制版：ESC 菜单升级（保存/存档管理/设置），结算界面与横幅统一新视觉。
 
 const TU := preload("res://scripts/ui/theme_util.gd")
 const MainMenu := preload("res://scripts/ui/main_menu.gd")
@@ -7,6 +8,8 @@ const Intro := preload("res://scripts/ui/intro.gd")
 const CharSelect := preload("res://scripts/ui/char_select.gd")
 const GameView := preload("res://scripts/render/game_view.gd")
 const HUD := preload("res://scripts/ui/hud.gd")
+const SettingsWindow := preload("res://scripts/ui/settings_window.gd")
+const SavesWindow := preload("res://scripts/ui/saves_window.gd")
 
 var ui_layer: CanvasLayer
 var menu: Control
@@ -16,6 +19,11 @@ var game_view = null
 var hud = null
 var over_overlay: Control = null
 var esc_menu: Control = null
+var esc_panel: PanelContainer = null
+var win_banner: Control = null
+var win_card: PanelContainer = null
+var settings_win = null
+var saves_win = null
 
 func _ready() -> void:
 	get_window().theme = TU.build()
@@ -39,6 +47,8 @@ func _ready() -> void:
 		Session.start_new(rng.randi(), picked))
 	Session.game_started.connect(_on_game_started)
 	Session.colony_over.connect(_on_colony_over)
+	Session.colony_win.connect(_on_colony_win)
+	Session.win_reached.connect(_on_win_reached)
 	Session.back_to_menu.connect(_show_menu)
 	Net.server_gone.connect(func(reason: String) -> void:
 		_show_menu()
@@ -75,7 +85,6 @@ func _shot_driver(dir: String) -> void:
 	_show_select()
 	await _wait(0.3)
 	await _snap(dir + "/04_select.png")
-	print("menu.size=", menu.size, " select.size=", select.size, " menu_center=", str(menu.get_child(2).size))
 	# 开局（选4人）
 	var picked: Array = Session.candidates.slice(0, 4)
 	Session.start_new(20260913, picked)
@@ -99,11 +108,11 @@ func _shot_driver(dir: String) -> void:
 	await _wait(0.3)
 	await _snap(dir + "/08_priority.png")
 	hud.toggle_priority()
-	# 建造菜单
-	hud.build_popup.popup(Rect2i(Vector2i(560, 600), Vector2i(10, 10)))
+	# 建造菜单（浮层向上展开，摆在屏幕中部偏上避免底边裁切）
+	hud._toggle_popup(hud.build_popup, null)
 	await _wait(0.3)
 	await _snap(dir + "/09_build_menu.png")
-	hud.build_popup.hide()
+	hud.build_popup.visible = false
 	# 战斗：刷3名袭击者在殖民者附近
 	var gen = load("res://scripts/sim/pawn_gen.gd")
 	for i in 3:
@@ -136,7 +145,7 @@ func _shot_driver(dir: String) -> void:
 	if some_animal != null:
 		game_view.selection = []
 		var sp: Vector2 = game_view.get_canvas_transform() * (some_animal.rpos * 32.0)
-		hud.open_context(some_animal, sp)
+		hud.open_context(some_animal, sp, some_animal.cell)
 		await _wait(0.3)
 		await _snap(dir + "/15_context_menu.png")
 		hud.context.close()
@@ -152,22 +161,61 @@ func _shot_driver(dir: String) -> void:
 		await _wait(0.4)
 		await _snap(dir + "/16_trade.png")
 		hud.trade_win.visible = false
+		hud.trade_win.card.visible = false
 	# 帮助浮层
 	hud.help_overlay.toggle()
 	await _wait(0.3)
 	await _snap(dir + "/17_help.png")
 	hud.help_overlay.toggle()
+	# ESC 菜单（含设置入口）与设置窗口
+	_toggle_esc()
+	await _wait(0.3)
+	await _snap(dir + "/18_esc_menu.png")
+	_toggle_esc()
+	settings_win.open_centered()
+	await _wait(0.3)
+	await _snap(dir + "/19_settings.png")
+	settings_win.close_win()
+	# 存档管理窗口
+	saves_win.open_game_mode()
+	await _wait(0.3)
+	await _snap(dir + "/20_saves.png")
+	saves_win.close_win()
 	# 下雨
 	Session.world.weather = "rain"
 	Session.world.weather_until = Session.world.t + 999999
 	Session.world.push_event("下起了雨。作物生长加速，但人心有些沉闷。", "info")
 	await _wait(0.6)
-	await _snap(dir + "/18_rain.png")
-	Session.save_game(true)
+	await _snap(dir + "/21_rain.png")
+	Session.world.weather = "clear"
+	Session.world.weather_until = Session.world.t + 999999
+	# 火盆夜景：火盆(light=2)与火把(light=1)分开摆放，光圈大小差异目检
+	var bz: Vector2i = Session.world.find_nearby_passable(Session.world.home + Vector2i(3, 3), 2)
+	if bz != Vector2i(-1, -1):
+		Session.world.spawn_building("brazier", bz, true)
+		print("shot brazier at ", bz)
+	var tk: Vector2i = Session.world.find_nearby_passable(Session.world.home + Vector2i(-4, 2), 2)
+	if tk != Vector2i(-1, -1):
+		Session.world.spawn_building("torch", tk, true)
+		print("shot torch at ", tk)
+	Session.world.t = (Session.world.t / 2400) * 2400 + 2200  # 22:00
+	game_view.center_on(Session.world.home)
+	await _wait(0.8)
+	await _snap(dir + "/22_brazier_night.png")
+	# 陷阱遮挡：尸体（y_sort 实体）躺在陷阱格上半部，应画在坑口之上
+	var tr: Vector2i = Session.world.find_nearby_passable(Session.world.home + Vector2i(-1, 0), 2)
+	if tr != Vector2i(-1, -1):
+		Session.world.spawn_building("trap", tr, true)
+		Session.world.spawn_item("corpse_human", 1, tr)
+	game_view.center_on(tr if tr != Vector2i(-1, -1) else Session.world.home)
+	await _wait(0.5)
+	await _snap(dir + "/23_trap.png")
+	Session.quick_save()
 	print("save exists=", Session.has_save())
 	print("SHOT driver done")
 	get_tree().quit()
 
+# ---------------------------------------------------------------- 界面切换
 func _show_screen(s: Control) -> void:
 	for x in [menu, intro, select]:
 		x.visible = x == s
@@ -202,6 +250,12 @@ func _enter_game() -> void:
 		hud = HUD.new()
 		hud.main = self
 		ui_layer.add_child(hud)
+	if settings_win == null:
+		settings_win = SettingsWindow.new()
+		ui_layer.add_child(settings_win)
+	if saves_win == null:
+		saves_win = SavesWindow.new()
+		ui_layer.add_child(saves_win)
 	_show_screen(null)
 	# 世界就绪后镜头定位到营地
 	if Session.world != null:
@@ -213,31 +267,122 @@ func _on_colony_over() -> void:
 	over_overlay = _build_over_overlay()
 	ui_layer.add_child(over_overlay)
 
-func _build_over_overlay() -> Control:
+func _on_colony_win() -> void:
+	if over_overlay != null:
+		return
+	_close_win_banner()
+	over_overlay = _build_win_overlay()
+	ui_layer.add_child(over_overlay)
+
+## 帝国抵达：进入自由沙盒。非阻断横幅，可继续经营或随时撤离
+func _on_win_reached() -> void:
+	if win_banner != null or over_overlay != null:
+		return
+	win_banner = _build_win_banner()
+	ui_layer.add_child(win_banner)
+
+func _close_win_banner() -> void:
+	if win_banner != null:
+		win_banner.queue_free()
+		win_banner = null
+
+# ---------------------------------------------------------------- 结算浮层
+func _build_win_banner() -> Control:
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(center)
+	var panel := PanelContainer.new()
+	var sb := TU._panel_style(TU.COL_BG_SOLID, TU.COL_ACCENT, TU.R_PANEL, 20)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	center.add_child(panel)
+	var box := TU.vbox(12)
+	panel.add_child(box)
+	var gold := Color(0.95, 0.80, 0.35)
+	box.add_child(TU.title("帝  国  已  至", 26, gold))
+	box.add_child(TU.label("狼烟引来帝国的远征军——归途已开。\n你可以继续经营这片新大陆，也可以随时启程回国。", 15, TU.COL_TEXT))
+	box.add_child(TU.primary_btn("继续经营", func() -> void:
+		_close_win_banner(), Vector2(240, 42)))
+	box.add_child(TU.btn("启程回国（结算通关）", func() -> void:
+		Session.request_command({"op": "depart"}), Vector2(240, 42)))
+	layer.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(layer, "modulate:a", 1.0, 0.35)
+	return layer
+
+func _dim_layer() -> Array:
 	var layer := Control.new()
 	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.66)
+	dim.color = Color(0.02, 0.03, 0.015, 0.72)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
+	return [layer, center]
+
+func _days() -> int:
+	return Session.world.day() if Session.world != null else 0
+
+func _stats_line() -> String:
+	var w = Session.world
+	var stats: Dictionary = w.stats if w != null else {}
+	var slain: int = int(stats.get("raiders_slain", 0))
+	var techs: int = w.research_done.size() if w != null else 0
+	var folks: int = w.colonists.size() if w != null else 0
+	return "坚持了 %d 天 ｜ 击退袭击者 %d 名 ｜ 研究 %d 项技艺 ｜ 幸存 %d 人" % [_days(), slain, techs, folks]
+
+func _build_over_overlay() -> Control:
+	var pair := _dim_layer()
+	var layer: Control = pair[0]
+	var center: Control = pair[1]
+	var box := TU.vbox(18)
 	center.add_child(box)
-	var days: int = Session.world.day() if Session.world != null else 0
-	var t1 := TU.label("殖 民 地 陷 落", 46, TU.COL_DANGER)
+	var t1 := TU.title("殖  民  地  陷  落", 46, TU.COL_DANGER)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t1)
-	var t2 := TU.label("远征队在美洲腹地坚持了 %d 天。\n他们的故事就此落幕……" % days, 18, TU.COL_TEXT)
+	var t2 := TU.label("远征队在美洲腹地坚持了 %d 天。\n他们的故事就此落幕……" % _days(), 18, TU.COL_TEXT)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t2)
 	box.add_child(TU.btn("回到主菜单", func() -> void:
 		Session.reset_to_menu(), Vector2(220, 44)))
+	box.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_interval(0.05)
+	tw.tween_property(box, "modulate:a", 1.0, 0.4)
+	return layer
+
+func _build_win_overlay() -> Control:
+	var pair := _dim_layer()
+	var layer: Control = pair[0]
+	var center: Control = pair[1]
+	var box := TU.vbox(16)
+	center.add_child(box)
+	var gold := Color(0.95, 0.80, 0.35)
+	var t1 := TU.title("归  途  已  开", 46, gold)
+	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(t1)
+	var t2 := TU.label("狼烟升起，鹰旗终于向东而来。\n帝国远征军找到了这座灯塔般的营地——\n远征队带着幸存者踏上归途。", 18, TU.COL_TEXT)
+	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(t2)
+	var t3 := TU.title(_stats_line(), 15, TU.COL_ACCENT)
+	t3.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(t3)
+	box.add_child(TU.primary_btn("回到主菜单", func() -> void:
+		Session.reset_to_menu(), Vector2(220, 44)))
+	box.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_interval(0.05)
+	tw.tween_property(box, "modulate:a", 1.0, 0.4)
 	return layer
 
 func _close_overlays() -> void:
+	_close_win_banner()
 	if over_overlay != null:
 		over_overlay.queue_free()
 		over_overlay = null
@@ -245,50 +390,79 @@ func _close_overlays() -> void:
 		esc_menu.queue_free()
 		esc_menu = null
 
+# ---------------------------------------------------------------- ESC 菜单
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if Session.world == null:
 			return
 		if esc_menu != null:
-			esc_menu.queue_free()
-			esc_menu = null
+			_toggle_esc()
 		else:
-			esc_menu = _build_esc_menu()
-			ui_layer.add_child(esc_menu)
+			_toggle_esc()
+		get_viewport().set_input_as_handled()
+
+func _toggle_esc() -> void:
+	if esc_menu != null:
+		esc_menu.queue_free()
+		esc_menu = null
+		return
+	esc_menu = _build_esc_menu()
+	ui_layer.add_child(esc_menu)
+	TU.appear(esc_panel, 0.14, Vector2(0, 10))
 
 func _build_esc_menu() -> Control:
 	var layer := Control.new()
 	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.5)
+	dim.color = Color(0, 0, 0, 0.55)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dim)
 	dim.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed:
-			layer.queue_free()
-			if esc_menu == layer:
-				esc_menu = null)
+			_toggle_esc())
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
 	var panel := PanelContainer.new()
+	var sb := TU._panel_style(TU.COL_BG_SOLID, TU.COL_ACCENT_DARK, TU.R_PANEL, 22)
+	panel.add_theme_stylebox_override("panel", sb)
 	center.add_child(panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	esc_panel = panel
+	var box := TU.vbox(8)
 	panel.add_child(box)
-	box.add_child(TU.label("—— 暂停菜单 ——", 18, TU.COL_ACCENT))
-	box.add_child(TU.btn("返回游戏", func() -> void:
-		layer.queue_free()
-		esc_menu = null, Vector2(240, 40)))
+	var trow := TU.hbox(8)
+	box.add_child(trow)
+	var ttl := TU.title("—— 暂停 ——", 19)
+	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trow.add_child(ttl)
+	trow.add_child(TU.icon_btn("✕", func() -> void: _toggle_esc(), Vector2(30, 30), "关闭"))
+	box.add_child(TU.primary_btn("返回游戏", func() -> void:
+		_toggle_esc(), Vector2(260, 42)))
 	if Session.world != null and Session.world.is_authority:
-		box.add_child(TU.btn("保存游戏", func() -> void:
-			Session.save_game()
-			layer.queue_free()
-			esc_menu = null, Vector2(240, 40)))
-	var info := TU.label("在线：%s" % ", ".join(Net.players.values()) if Net.active else "单人模式", 13, TU.COL_TEXT_DIM)
+		box.add_child(TU.btn("保存游戏（快捷槽）", func() -> void:
+			Session.quick_save()
+			_toggle_esc(), Vector2(260, 40)))
+		# 自由沙盒中：随时可启程回国结算
+		if Session.world.won and not Session.world.over:
+			box.add_child(TU.btn("启程回国（结算通关）", func() -> void:
+				Session.request_command({"op": "depart"}), Vector2(260, 40)))
+	var info_txt := "游戏模式 · 单人（存档保存在本机）"
+	if Net.active:
+		info_txt = "游戏模式 · 联机（在线：%s）" % ", ".join(Net.players.values())
+	if Session.world != null and not Session.world.is_authority:
+		info_txt += "（副总督视角，存档由总督负责）"
+	var info := TU.label(info_txt, 12, TU.COL_TEXT_DIM)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
+	box.add_child(TU.btn("存档管理……", func() -> void:
+		_toggle_esc()
+		saves_win.open_game_mode(), Vector2(260, 40)))
+	box.add_child(TU.btn("设  置……", func() -> void:
+		_toggle_esc()
+		settings_win.open_centered(), Vector2(260, 40)))
 	box.add_child(TU.btn("退出到主菜单", func() -> void:
 		if Session.world != null and Session.world.is_authority:
-			Session.save_game(true)
-		Session.reset_to_menu(), Vector2(240, 40)))
+			Session.save_game(Session.SLOT_AUTO, true)
+		Session.reset_to_menu(), Vector2(260, 40)))
 	return layer

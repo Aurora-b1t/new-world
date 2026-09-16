@@ -19,38 +19,47 @@ const TERRAIN_TILES := {
 }
 
 # ---------------- 工作类型 ----------------
-const WORKS := ["construct", "plants", "cook", "haul", "hunt", "medical"]
+const WORKS := ["construct", "plants", "cook", "craft", "haul", "hunt", "medical", "research"]
 const WORK_NAMES := {
-	"construct": "建造", "plants": "种植", "cook": "烹饪",
-	"haul": "搬运", "hunt": "狩猎", "medical": "医疗",
+	"construct": "建造", "plants": "种植", "cook": "烹饪", "craft": "工艺",
+	"haul": "搬运", "hunt": "狩猎", "medical": "医疗", "research": "研究",
 }
 
 # ---------------- 技能 ----------------
-const SKILLS := ["shooting", "melee", "construct", "plants", "cook"]
+const SKILLS := ["shooting", "melee", "construct", "plants", "cook", "intellect"]
 const SKILL_NAMES := {
 	"shooting": "射击", "melee": "近战", "construct": "建造",
-	"plants": "种植", "cook": "烹饪",
+	"plants": "种植", "cook": "烹饪", "intellect": "博学",
 }
 
 # ---------------- 物品 ----------------
 const ITEMS := {
-	"wood": {"name": "木材", "stack": 60, "cat": "mat"},
-	"stone": {"name": "石块", "stack": 60, "cat": "mat"},
-	"berries": {"name": "浆果", "stack": 40, "cat": "food", "nutrition": 30},
-	"corn": {"name": "玉米", "stack": 40, "cat": "food", "nutrition": 35},
-	"cassava": {"name": "木薯", "stack": 40, "cat": "food", "nutrition": 35},
-	"raw_meat": {"name": "生肉", "stack": 40, "cat": "food", "nutrition": 30},
-	"meal": {"name": "炖菜", "stack": 20, "cat": "meal", "nutrition": 75},
-	"hide": {"name": "兽皮", "stack": 40, "cat": "mat"},
-	"gold": {"name": "黄金", "stack": 40, "cat": "luxury"},
-	"herbs": {"name": "草药", "stack": 30, "cat": "medicine"},
-	"club": {"name": "木棒", "stack": 5, "cat": "weapon", "weapon": "club"},
-	"spear": {"name": "长矛", "stack": 5, "cat": "weapon", "weapon": "spear"},
-	"sword": {"name": "铁剑", "stack": 5, "cat": "weapon", "weapon": "sword"},
-	"arquebus": {"name": "火绳枪", "stack": 5, "cat": "weapon", "weapon": "arquebus"},
-	"blowpipe": {"name": "吹箭筒", "stack": 5, "cat": "weapon", "weapon": "blowpipe"},
-	"corpse_animal": {"name": "兽尸", "stack": 1, "cat": "corpse", "meat": 35, "hides": 1},
-	"corpse_human": {"name": "尸体", "stack": 1, "cat": "corpse", "human": true},
+	"wood": {"name": "木材", "stack": 60, "cat": "mat", "desc": "最常用的建材，砍树获得"},
+	"stone": {"name": "石块", "stack": 60, "cat": "mat", "desc": "开采巨石获得，可砌更坚固的墙"},
+	"berries": {"name": "浆果", "stack": 40, "cat": "food", "nutrition": 30, "desc": "野外采集的野果"},
+	"corn": {"name": "玉米", "stack": 40, "cat": "food", "nutrition": 35, "desc": "农田主打作物，可烹饪"},
+	"cassava": {"name": "木薯", "stack": 40, "cat": "food", "nutrition": 35, "desc": "成熟较快的块茎作物"},
+	"raw_meat": {"name": "生肉", "stack": 40, "cat": "food", "nutrition": 30, "desc": "狩猎所得，建议炖煮后食用"},
+	"meal": {"name": "炖菜", "stack": 20, "cat": "meal", "nutrition": 75, "desc": "热腾腾的炖菜，吃完心情大好"},
+	"hide": {"name": "兽皮", "stack": 40, "cat": "mat", "desc": "屠宰野兽获得，部落商人很想要"},
+	"gold": {"name": "黄金", "stack": 40, "cat": "luxury", "desc": "稀有矿物，可换购火绳枪"},
+	"herbs": {"name": "草药", "stack": 30, "cat": "medicine", "desc": "治疗伤员的必需品"},
+	"club": {"name": "木棒", "stack": 5, "cat": "weapon", "weapon": "club", "desc": "简陋的近战武器"},
+	"spear": {"name": "长矛", "stack": 5, "cat": "weapon", "weapon": "spear", "desc": "比木棒强些的近战武器"},
+	"sword": {"name": "铁剑", "stack": 5, "cat": "weapon", "weapon": "sword", "desc": "可靠的近战利器"},
+	"arquebus": {"name": "火绳枪", "stack": 5, "cat": "weapon", "weapon": "arquebus", "desc": "威力巨大的远程武器"},
+	"blowpipe": {"name": "吹箭筒", "stack": 5, "cat": "weapon", "weapon": "blowpipe", "desc": "袭击者常用的远程武器"},
+	"corpse_animal": {"name": "兽尸", "stack": 1, "cat": "corpse", "meat": 35, "hides": 1, "desc": "搬至灶台可屠宰"},
+	"corpse_human": {"name": "尸体", "stack": 1, "cat": "corpse", "human": true, "desc": "逝者应入土为安（右键安葬）"},
+	"smoked_meat": {"name": "熏肉", "stack": 40, "cat": "food", "nutrition": 60, "desc": "熏制过的肉，更耐存放，吃着也香"},
+	"leather": {"name": "皮革", "stack": 40, "cat": "mat", "desc": "鞣制过的兽皮，可缝制衣物"},
+	"cloth": {"name": "布匹", "stack": 40, "cat": "mat", "desc": "棉田收成织成的布匹，可做绷带与衣物"},
+	"medicine": {"name": "药剂", "stack": 20, "cat": "medicine", "desc": "熬制的伤药，疗效远胜生草药"},
+	"iron": {"name": "铁矿石", "stack": 40, "cat": "mat", "desc": "锻炉的原料，开采铁矿脉获得"},
+	"tobacco": {"name": "烟叶", "stack": 40, "cat": "luxury", "desc": "高价经济作物，部落商人抢着要"},
+	"crossbow": {"name": "弩", "stack": 5, "cat": "weapon", "weapon": "crossbow", "desc": "中距远程武器，精准可靠"},
+	"fish": {"name": "生鱼", "stack": 40, "cat": "food", "nutrition": 30, "desc": "池塘捕来的鱼，炖煮后更香"},
+	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
 }
 
 const SPRITE_OF_ITEM := {
@@ -58,8 +67,21 @@ const SPRITE_OF_ITEM := {
 	"corn": "it_corn", "cassava": "it_cassava", "raw_meat": "it_raw_meat",
 	"meal": "it_meal", "hide": "it_hide", "gold": "it_gold", "herbs": "it_herbs",
 	"club": "w_club", "spear": "w_spear", "sword": "w_sword",
-	"arquebus": "w_arquebus", "blowpipe": "w_blowpipe",
+	"arquebus": "w_arquebus", "blowpipe": "w_blowpipe", "crossbow": "w_crossbow",
 	"corpse_animal": "corpse_animal", "corpse_human": "corpse_human",
+	"smoked_meat": "it_smoked_meat", "leather": "it_leather", "cloth": "it_cloth",
+	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
+	"fish": "it_fish", "egg": "it_egg",
+}
+
+# ---------------- 植被（世界物件，可点选查看） ----------------
+const FLORA := {
+	"_tree": {"name": "树木", "desc": "标记伐木后可获得木材"},
+	"_boulder": {"name": "巨石", "desc": "标记采石后可获得石块"},
+	"_boulder_gold": {"name": "金矿脉", "desc": "开采后可获得黄金"},
+	"_boulder_iron": {"name": "铁矿脉", "desc": "开采后可获得铁矿石（需研究铁器）"},
+	"_berry_bush": {"name": "浆果灌木", "desc": "结果时派人采集浆果（指令菜单或右键指派）；不想保留也可右键清除"},
+	"_herb_bush": {"name": "草药灌木", "desc": "结果时派人采集草药，供医疗使用；不想保留也可右键清除"},
 }
 
 # ---------------- 武器 ----------------
@@ -68,6 +90,7 @@ const WEAPONS := {
 	"spear": {"name": "长矛", "dmg": 11, "range": 1.6, "cd": 1.1, "ranged": false, "acc": 1.0},
 	"sword": {"name": "铁剑", "dmg": 15, "range": 1.6, "cd": 0.9, "ranged": false, "acc": 1.0},
 	"blowpipe": {"name": "吹箭筒", "dmg": 7, "range": 7.0, "cd": 1.6, "ranged": true, "acc": 0.65},
+	"crossbow": {"name": "弩", "dmg": 14, "range": 8.0, "cd": 2.0, "ranged": true, "acc": 0.78},
 	"arquebus": {"name": "火绳枪", "dmg": 24, "range": 9.0, "cd": 3.4, "ranged": true, "acc": 0.70},
 }
 const UNARMED := {"name": "拳头", "dmg": 4, "range": 1.4, "cd": 1.2, "ranged": false, "acc": 1.0}
@@ -78,29 +101,140 @@ const BUILDINGS := {
 	"wall_stone": {"name": "石墙", "cost": {"stone": 5}, "hp": 320, "passable": false, "sight": true, "work": 6.0},
 	"door_wood": {"name": "木门", "cost": {"wood": 4}, "hp": 110, "passable": false, "sight": true, "door": true, "work": 4.0},
 	"bed": {"name": "床铺", "cost": {"wood": 6}, "hp": 60, "passable": true, "sight": false, "bed": true, "work": 3.5},
-	"campfire": {"name": "篝火", "cost": {"wood": 4}, "hp": 40, "passable": true, "sight": false, "cook": 1.0, "work": 2.5},
-	"stove": {"name": "灶台", "cost": {"wood": 8, "stone": 4}, "hp": 80, "passable": false, "sight": false, "cook": 1.6, "work": 6.0},
+	"campfire": {"name": "篝火", "cost": {"wood": 4}, "hp": 40, "passable": true, "sight": false, "cook": 1.0, "light": 1, "work": 2.5},
+	"stove": {"name": "灶台", "cost": {"wood": 8, "stone": 4}, "hp": 80, "passable": false, "sight": false, "cook": 1.6, "light": 1, "work": 6.0},
+	"torch": {"name": "火把", "cost": {"wood": 2}, "hp": 30, "passable": true, "sight": false, "light": 1, "work": 1.2},
+	"table": {"name": "餐桌", "cost": {"wood": 5}, "hp": 50, "passable": true, "sight": false, "dine": true, "seats": 2, "work": 3.0},
+	"grave": {"name": "坟墓", "cost": {"stone": 3}, "hp": 120, "passable": false, "sight": false, "grave": true, "work": 2.0},
+	"training_dummy": {"name": "训练桩", "cost": {"wood": 8}, "hp": 70, "passable": false, "sight": false, "train": true, "work": 3.0},
+	"research_table": {"name": "制图研究台", "cost": {"wood": 12, "stone": 4}, "hp": 90, "passable": false, "sight": false, "research": true, "work": 8.0},
+	"door_stone": {"name": "石门", "cost": {"stone": 6}, "hp": 260, "passable": false, "sight": true, "door": true, "work": 7.0, "tech": "b_masonry"},
+	"brazier": {"name": "火盆", "cost": {"stone": 4, "wood": 2}, "hp": 60, "passable": true, "sight": false, "light": 2, "work": 3.0, "tech": "b_light"},
+	"trap": {"name": "陷阱", "cost": {"wood": 4, "stone": 2}, "hp": 40, "passable": true, "sight": false, "trap": true, "work": 2.5, "tech": "b_trap"},
+	"smoker": {"name": "熏制台", "cost": {"wood": 10, "stone": 2}, "hp": 80, "passable": false, "sight": false, "craft": "smoke", "light": 1, "work": 7.0, "tech": "s_smoke"},
+	"tannery": {"name": "制皮架", "cost": {"wood": 8}, "hp": 60, "passable": false, "sight": false, "craft": "tan", "work": 5.0, "tech": "s_tan"},
+	"apothecary": {"name": "药剂台", "cost": {"wood": 8, "stone": 2}, "hp": 70, "passable": false, "sight": false, "craft": "apothecary", "work": 6.0, "tech": "m_apoth"},
+	"forge": {"name": "锻炉", "cost": {"stone": 10, "wood": 6}, "hp": 120, "passable": false, "sight": false, "craft": "forge", "light": 1, "work": 9.0, "tech": "i_forge"},
+	"floor_wood": {"name": "木地板", "cost": {"wood": 1}, "hp": 40, "passable": true, "sight": false, "floor": true, "work": 0.6},
+	"floor_stone": {"name": "石板路", "cost": {"stone": 1}, "hp": 80, "passable": true, "sight": false, "floor": true, "work": 0.8},
+	"watchtower": {"name": "瞭望塔", "cost": {"stone": 8, "wood": 6}, "hp": 320, "passable": true, "sight": false, "light": 2, "tower": true, "work": 9.0, "tech": "b_tower"},
+	"dice_table": {"name": "骰子桌", "cost": {"wood": 6}, "hp": 60, "passable": true, "sight": false, "entertain": "dice", "work": 3.5},
+	"lute": {"name": "琴乐架", "cost": {"wood": 3}, "hp": 50, "passable": true, "sight": false, "entertain": "lute", "work": 2.5},
+	"beacon": {"name": "帝国信标", "cost": {"wood": 20, "stone": 15, "gold": 12, "cloth": 5}, "hp": 260, "passable": false, "sight": false, "light": 3, "beacon": true, "work": 14.0, "tech": "x_camp"},
 }
-const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "bed", "campfire", "stove"]
+const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "watchtower", "floor_wood", "floor_stone", "beacon"]
 
 const SPRITE_OF_BUILDING := {
 	"wall_wood": "b_wall_wood", "wall_stone": "b_wall_stone", "door_wood": "b_door",
-	"bed": "b_bed", "campfire": "b_campfire", "stove": "b_stove",
+	"bed": "b_bed", "campfire": "b_campfire", "stove": "b_stove", "table": "b_table",
+	"torch": "b_torch", "grave": "b_grave", "training_dummy": "b_training",
+	"research_table": "b_research", "door_stone": "b_door_stone", "brazier": "b_brazier",
+	"trap": "b_trap", "smoker": "b_smoker", "tannery": "b_tannery",
+	"apothecary": "b_apothecary", "forge": "b_forge",
+	"floor_wood": "f_floor_wood", "floor_stone": "f_floor_stone",
+	"watchtower": "b_watchtower", "beacon": "b_beacon",
+	"dice_table": "b_dice", "lute": "b_lute",
 }
+
+# 配方：带 craft 键的建筑可执行的加工（殖民者备齐原料→送到建筑→施工产出）
+const RECIPES := {
+	"smoke": {"bld": "smoker", "name": "熏肉", "in": {"raw_meat": 3, "wood": 1}, "out": {"smoked_meat": 2}, "work": 5.0},
+	"tan": {"bld": "tannery", "name": "鞣皮", "in": {"hide": 2}, "out": {"leather": 1}, "work": 3.0},
+	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {},
+		"mood": ["穿上新衣", 6.0, 1.0], "work": 5.0},
+	"apothecary": {"bld": "apothecary", "name": "熬药", "in": {"herbs": 2, "cloth": 1}, "out": {"medicine": 1}, "work": 5.0},
+	"forge_sword": {"bld": "forge", "name": "锻剑", "in": {"iron": 2, "wood": 1}, "out": {"sword": 1}, "work": 8.0},
+	"forge_crossbow": {"bld": "forge", "name": "制弩", "in": {"wood": 2, "leather": 1}, "out": {"crossbow": 1}, "work": 8.0},
+	"forge_arquebus": {"bld": "forge", "name": "锻枪", "in": {"iron": 3, "wood": 2}, "out": {"arquebus": 1}, "work": 10.0},
+}
+const RECIPE_TECH := {
+	"smoke": "s_smoke", "tan": "s_tan", "clothes": "s_tan",
+	"apothecary": "m_apoth", "forge_sword": "i_forge", "forge_crossbow": "i_forge",
+	"forge_arquebus": "i_powder",
+}
+
+# 心情事件文案
+const BURIED_MOOD := "逝者安息"          # 完成安葬的全员增益
+const UNBURIED_MOOD := "尸骸未葬"        # 营地附近存在人类尸体的持续减益
 
 # ---------------- 作物 ----------------
 const CROPS := {
 	"corn": {"name": "玉米", "days": 3.0, "yield_item": "corn", "yield_n": 6, "work": 3.0},
 	"cassava": {"name": "木薯", "days": 2.4, "yield_item": "cassava", "yield_n": 5, "work": 2.5},
+	"tobacco": {"name": "烟草", "days": 3.5, "yield_item": "tobacco", "yield_n": 6, "work": 3.0, "tech": "f_tobacco"},
+	"cotton": {"name": "棉花", "days": 3.0, "yield_item": "cloth", "yield_n": 4, "work": 2.5, "tech": "f_cotton"},
+}
+
+# ---------------- 科技（研究台解锁树） ----------------
+const RESEARCH_BRANCHES := {
+	"survival": "生存", "build": "营建", "farm": "农耕",
+	"med": "医道", "iron": "冶金", "exp": "远征",
+}
+const RESEARCH := {
+	"s_smoke": {"name": "熏制技艺", "branch": "survival", "cost": 100.0, "req": [],
+		"desc": "解锁熏制台：生肉熏成熏肉，更耐存放、吃着也香"},
+	"s_tan": {"name": "制皮术", "branch": "survival", "cost": 120.0, "req": ["s_smoke"],
+		"desc": "解锁制皮架：兽皮鞣成皮革，还可缝制新衣鼓舞士气"},
+	"s_fish": {"name": "捕鱼", "branch": "survival", "cost": 80.0, "req": [],
+		"desc": "在池塘边结网捕鱼，圈定水面即可获得稳定的渔获"},
+	"b_light": {"name": "火盆", "branch": "build", "cost": 100.0, "req": [],
+		"desc": "解锁火盆：比火把更亮的营火，卧室与道路更安稳"},
+	"b_masonry": {"name": "石作工艺", "branch": "build", "cost": 150.0, "req": [],
+		"desc": "解锁石门：比木门坚固得多"},
+	"b_trap": {"name": "陷阱", "branch": "build", "cost": 120.0, "req": [],
+		"desc": "解锁陷阱：野兽与袭击者踩中即受伤，一次性消耗"},
+	"b_tower": {"name": "瞭望塔", "branch": "build", "cost": 200.0, "req": ["b_masonry"],
+		"desc": "解锁瞭望塔：征召的殖民者站上塔顶，远程射程大幅延伸"},
+	"f_tobacco": {"name": "烟草", "branch": "farm", "cost": 150.0, "req": [],
+		"desc": "解锁烟草田：高价经济作物，商人抢着要"},
+	"f_cotton": {"name": "棉花", "branch": "farm", "cost": 150.0, "req": ["f_tobacco"],
+		"desc": "解锁棉田：收获布匹，是绷带与衣物的原料"},
+	"f_irrig": {"name": "灌溉", "branch": "farm", "cost": 180.0, "req": [],
+		"desc": "临近水源的农田生长加快 25%"},
+	"m_apoth": {"name": "药剂学", "branch": "med", "cost": 160.0, "req": [],
+		"desc": "解锁药剂台：草药与布匹熬制药剂，疗效远胜草药"},
+	"m_surgery": {"name": "外科术", "branch": "med", "cost": 250.0, "req": ["m_apoth"],
+		"desc": "医师优先用「药剂」治疗（疗效远胜草药），卧床伤员恢复更快"},
+	"i_iron": {"name": "铁器", "branch": "iron", "cost": 180.0, "req": [],
+		"desc": "在矿脉中辨认出铁矿：可开采铁矿石"},
+	"i_forge": {"name": "锻炉", "branch": "iron", "cost": 220.0, "req": ["i_iron"],
+		"desc": "解锁锻炉：铁矿石锻造铁剑；皮革木料制成弩"},
+	"i_powder": {"name": "火药", "branch": "iron", "cost": 300.0, "req": ["i_forge"],
+		"desc": "解锁锻枪配方：铁矿石锻造火绳枪，火力自给"},
+	"x_map": {"name": "制图学", "branch": "exp", "cost": 150.0, "req": [],
+		"desc": "绘制内陆地图：帝国斥候的传闻带来更多情报（+研究点）"},
+	"x_diplo": {"name": "部落外交", "branch": "exp", "cost": 200.0, "req": ["x_map"],
+		"desc": "与部落缔结盟约：商人到访更频繁、停留时间翻倍"},
+	"x_camp": {"name": "远征营地", "branch": "exp", "cost": 350.0, "req": ["x_map", "x_diplo"],
+		"desc": "终局科技：解锁「帝国信标」——燃起狼烟让帝国找到这里，踏上归途（通关）"},
 }
 
 # ---------------- 动物 ----------------
 const ANIMALS := {
-	"deer": {"name": "鹿", "hp": 45, "speed": 3.8, "temper": "flee", "meat": 35, "hides": 1, "hunt_work": 1.0},
-	"boar": {"name": "野猪", "hp": 60, "speed": 3.0, "temper": "retaliate", "dmg": 8, "meat": 40, "hides": 1, "hunt_work": 1.0},
+	"deer": {"name": "鹿", "hp": 45, "speed": 3.8, "temper": "flee", "meat": 35, "hides": 1, "hunt_work": 1.0, "tame_feeds": 3},
+	"boar": {"name": "野猪", "hp": 60, "speed": 3.0, "temper": "retaliate", "dmg": 8, "meat": 40, "hides": 1, "hunt_work": 1.0, "tame_feeds": 4},
 	"jaguar": {"name": "美洲豹", "hp": 90, "speed": 3.6, "temper": "predator", "dmg": 12, "meat": 25, "hides": 2, "hunt_work": 1.2},
+	"turkey": {"name": "火鸡", "hp": 25, "speed": 3.4, "temper": "flee", "meat": 15, "hides": 0, "hunt_work": 0.8, "tame_feeds": 2},
 }
-const ANIMAL_SPRITES := {"deer": "deer", "boar": "boar", "jaguar": "jaguar"}
+const ANIMAL_SPRITES := {"deer": "deer", "boar": "boar", "jaguar": "jaguar", "turkey": "turkey"}
+# 家畜周期产出（驯化并成年后）：火鸡下蛋、鹿产皮；野猪无周期产出（繁殖最快）
+const ANIMAL_OUTPUT := {
+	"turkey": {"item": "egg", "n": 1, "days": 1.5},
+	"deer": {"item": "hide", "n": 1, "days": 4.0},
+}
+# 家畜繁殖间隔（天数）
+const ANIMAL_BREED_DAYS := {"turkey": 1.5, "deer": 3.0, "boar": 3.5}
+
+# ---------------- 季节（旱季/雨季/风暴季 轮转，天气在其上二层） ----------------
+const SEASON_ORDER := ["dry", "wet", "storm"]
+const SEASONS := {
+	"dry": {"name": "旱季", "icon": "☀", "days": 6, "growth": 0.75, "raid_gap": 1.0, "rain": 0.0008,
+		"color": Color(0.92, 0.72, 0.3)},
+	"wet": {"name": "雨季", "icon": "🌧", "days": 6, "growth": 1.15, "raid_gap": 1.6, "rain": 0.012,
+		"color": Color(0.45, 0.72, 0.95)},
+	"storm": {"name": "风暴季", "icon": "⛈", "days": 4, "growth": 1.0, "raid_gap": 0.75, "rain": 0.010,
+		"raid_bonus": 2, "color": Color(0.68, 0.6, 0.95)},
+}
 
 # ---------------- 特性 ----------------
 const TRAITS := {
@@ -109,6 +243,10 @@ const TRAITS := {
 	"lazy": {"name": "懒惰", "desc": "工作速度 -10%"},
 	"shooter": {"name": "神枪手", "desc": "远程命中 +15%"},
 	"swift": {"name": "疾行者", "desc": "移动速度 +12%"},
+	"sanguine": {"name": "乐观", "desc": "心情基线 +5，不易精神崩溃"},
+	"chatty": {"name": "健谈", "desc": "闲谈效果 +50%，更爱找人攀谈"},
+	"loner": {"name": "独行侠", "desc": "社交需求衰减减半，但闲谈增益减半"},
+	"kind": {"name": "温厚", "desc": "闲谈与共餐时双方交情加成"},
 }
 
 # ---------------- 姓名 ----------------
@@ -128,14 +266,29 @@ const FEMALE_TITLES := ["厨娘", "护士", "侍女", "织工", "随军商贩"]
 const JOB_LABELS := {
 	"eat": "用餐", "equip": "取装备", "construct": "建造中", "haul_bp": "运送建材", "deconstruct": "拆除中",
 	"chop": "伐木", "mine": "采石", "sow": "播种", "harvest": "收割", "harvest_bush": "采集浆果",
+	"harvest_herb": "采集草药", "clear_bush": "清除灌木",
 	"cook": "烹饪", "butcher": "屠宰", "haul": "搬运", "hunt": "狩猎", "idle": "闲逛",
 	"rescue": "救援队友", "tend": "治疗伤员", "breakdown": "精神崩溃……",
+	"bury": "安葬逝者", "train": "操练武艺", "haul_inv": "整理库存",
+	"tame": "驯化动物", "slaughter": "屠宰家畜", "fish": "捕鱼",
+	"research": "研究中", "craft_smoke": "熏制", "craft_tan": "鞣皮",
+	"craft_clothes": "缝制衣物", "craft_apothecary": "熬制药剂",
+	"craft_forge_sword": "锻剑", "craft_forge_crossbow": "制弩",
+	"craft_forge_arquebus": "锻枪",
+	"chat": "与人交谈", "recreate": "消遣中",
 }
 
-# ---------------- 心情 ----------------
+# ---------------- 心情与社交 ----------------
 const MOOD_BASELINE := 50.0
+# 社交关系档位阈值（好感度 0..100，初始 50）
+const REL_BEST := 75.0      # ≥ 此值：挚友
+const REL_RIVAL := 25.0     # ≤ 此值：不和
+# 心情事件文案（社交）
+const REL_BEST_MOOD := "挚友相伴"
+const REL_DEAD_MOOD := "挚友离世"
+const REL_RIVAL_DEAD_MOOD := "宿敌毙命"
 # 武器偏好（越靠前越好）
-const WEAPON_PREF := ["arquebus", "sword", "spear", "blowpipe", "club"]
+const WEAPON_PREF := ["arquebus", "crossbow", "sword", "spear", "blowpipe", "club"]
 
 # ---------------- 开局 ----------------
 const START_ITEMS := {"wood": 70, "stone": 30, "berries": 25, "meal": 12, "arquebus": 2, "sword": 2, "spear": 1}

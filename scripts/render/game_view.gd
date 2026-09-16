@@ -5,11 +5,12 @@ const TILE := 32
 const TU := preload("res://scripts/ui/theme_util.gd")
 const ENode := preload("res://scripts/render/entity_node.gd")
 
-enum Mode { NONE, BUILD, ZONE_STOCK, ZONE_FARM, CHOP, MINE, HUNT, DECON, CANCEL }
+enum Mode { NONE, BUILD, ZONE_STOCK, ZONE_FARM, CHOP, MINE, HUNT, DECON, CANCEL, FORAGE, PASTURE, FISH }
 
 var atlas_tex: Texture2D
 var atlas_map: Dictionary = {}          # name -> Rect2
 var tile_layer: TileMapLayer
+var floor_layer: Node2D = null
 var zone_layer: Node2D
 var entity_layer: Node2D
 var fx_layer: Node2D
@@ -40,7 +41,7 @@ func _ready() -> void:
 		atlas_map[k] = Rect2(float(data[k][0]) * TILE, float(data[k][1]) * TILE, TILE, TILE)
 	light_tex = GradientTexture2D.new()
 	var g := Gradient.new()
-	g.colors = PackedColorArray([Color(1.0, 0.85, 0.55, 0.85), Color(1.0, 0.8, 0.4, 0.0)])
+	g.colors = PackedColorArray([Color(1.0, 0.85, 0.55, 0.5), Color(1.0, 0.8, 0.4, 0.0)])
 	g.offsets = PackedFloat32Array([0.0, 1.0])
 	light_tex.gradient = g
 	light_tex.fill = GradientTexture2D.FILL_RADIAL
@@ -60,6 +61,9 @@ func rebuild() -> void:
 	if w == null:
 		return
 	_build_tilemap(w)
+	floor_layer = FloorLayer.new()
+	floor_layer.view = self
+	add_child(floor_layer)
 	zone_layer = ZoneLayer.new()
 	zone_layer.view = self
 	add_child(zone_layer)
@@ -115,18 +119,13 @@ func _build_tilemap(w) -> void:
 	var src := TileSetAtlasSource.new()
 	src.texture = atlas_tex
 	src.texture_region_size = Vector2i(TILE, TILE)
-	var water_a: Array = Defs.TERRAIN_TILES[Defs.T_WATER]
-	var skip_next := false
 	for terr in Defs.TERRAIN_TILES:
-		for i in Defs.TERRAIN_TILES[terr].size():
-			var nm: String = Defs.TERRAIN_TILES[terr][i]
+		for nm in Defs.TERRAIN_TILES[terr]:
+			# 每个图块（含水动画两帧）都必须建 tile，否则铺格时引用不到 → 灰块
 			if not atlas_map.has(nm):
 				continue
 			var rc: Rect2 = atlas_map[nm]
 			var co := Vector2i(int(rc.position.x / TILE), int(rc.position.y / TILE))
-			# 水面第二帧作为动画帧，不单独建tile
-			if terr == Defs.T_WATER and i == 1:
-				continue
 			src.create_tile(co)
 	ts.add_source(src, 0)
 	tile_layer.tile_set = ts
@@ -155,6 +154,8 @@ func _process(delta: float) -> void:
 	_sync_entities(w, delta)
 	_apply_fx(delta)
 	_update_night(w)
+	if floor_layer != null:
+		floor_layer.queue_redraw()
 	if zone_layer != null:
 		zone_layer.queue_redraw()
 	if cursor_layer != null:
@@ -184,11 +185,26 @@ func _camera_input(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		pan.x += 1
 	if pan != Vector2.ZERO:
-		camera.position += pan.normalized() * 620.0 / camera.zoom.x * delta
+		var spd := 620.0 * clampf(AppSettings.camera_pan_speed, 0.4, 2.5)
+		camera.position += pan.normalized() * spd / camera.zoom.x * delta
 	var w = Session.world
-	var half := get_viewport_rect().size / (camera.zoom.x * 2.0)
 	camera.position.x = clampf(camera.position.x, -100, w.size.x * TILE + 100)
 	camera.position.y = clampf(camera.position.y, -100, w.size.y * TILE + 100)
+
+## 平滑滚轮缩放（可在设置中关闭）
+func _zoom_step(factor: float) -> void:
+	var target := (camera.zoom * factor).clamp(Vector2(0.6, 0.6), Vector2(3.0, 3.0))
+	if not AppSettings.camera_smooth_zoom:
+		camera.zoom = target
+		return
+	if has_meta("zoom_tw"):
+		var old = get_meta("zoom_tw")
+		if old is Tween and (old as Tween).is_valid():
+			(old as Tween).kill()
+	var tw := create_tween()
+	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(camera, "zoom", target, 0.12)
+	set_meta("zoom_tw", tw)
 
 func _unhandled_input(event: InputEvent) -> void:
 	var w = Session.world
@@ -197,10 +213,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			camera.zoom = (camera.zoom * 1.12).clamp(Vector2(0.6, 0.6), Vector2(3.0, 3.0))
+			_zoom_step(1.12)
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			camera.zoom = (camera.zoom / 1.12).clamp(Vector2(0.6, 0.6), Vector2(3.0, 3.0))
+			_zoom_step(1.0 / 1.12)
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
 			dragging = mb.pressed
@@ -250,15 +266,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			Session.request_command({"op": "speed", "v": 3})
 		elif k == KEY_D:
 			_toggle_draft()
+		elif k == KEY_C or k == KEY_P:
+			var hud2 = get_tree().root.get_node_or_null("Main").hud
+			if hud2 != null:
+				hud2.toggle_priority()
+			get_viewport().set_input_as_handled()
 		elif k == KEY_H:
 			var hud2 = get_tree().root.get_node_or_null("Main").hud
 			if hud2 != null:
 				hud2.help_overlay.toggle()
-			get_viewport().set_input_as_handled()
-		elif k == KEY_P:
-			var hud3 = get_tree().root.get_node_or_null("Main").hud
-			if hud3 != null:
-				hud3.toggle_priority()
 			get_viewport().set_input_as_handled()
 		elif k == KEY_ESCAPE and mode != Mode.NONE:
 			mode = Mode.NONE
@@ -292,14 +308,25 @@ func _paint_at(w, cell: Vector2i) -> void:
 			Session.request_command({"op": "chop", "cells": [[cell.x, cell.y]], "on": true})
 		Mode.MINE:
 			Session.request_command({"op": "mine", "cells": [[cell.x, cell.y]], "on": true})
+		Mode.FORAGE:
+			Session.request_command({"op": "forage", "cells": [[cell.x, cell.y]], "on": true})
+		Mode.PASTURE:
+			Session.request_command({"op": "zone_pasture", "cells": [[cell.x, cell.y]], "on": true})
+		Mode.FISH:
+			# 捕鱼点画在水面格上（水不可通行，pawn 会站到岸边）
+			Session.request_command({"op": "fish", "cells": [[cell.x, cell.y]], "on": true})
 		Mode.DECON:
 			if w.bld_cell.has(cell):
 				Session.request_command({"op": "decon", "ids": [w.bld_cell[cell]], "on": true})
 		Mode.CANCEL:
 			Session.request_command({"op": "chop", "cells": [[cell.x, cell.y]], "on": false})
 			Session.request_command({"op": "mine", "cells": [[cell.x, cell.y]], "on": false})
+			Session.request_command({"op": "forage", "cells": [[cell.x, cell.y]], "on": false})
+			Session.request_command({"op": "clear_bush", "cells": [[cell.x, cell.y]], "on": false})
 			Session.request_command({"op": "zone_stock", "cells": [[cell.x, cell.y]], "on": false})
 			Session.request_command({"op": "zone_farm", "cells": [[cell.x, cell.y]], "on": false, "crop": "corn"})
+			Session.request_command({"op": "zone_pasture", "cells": [[cell.x, cell.y]], "on": false})
+			Session.request_command({"op": "fish", "cells": [[cell.x, cell.y]], "on": false})
 			if w.bld_cell.has(cell):
 				Session.request_command({"op": "decon", "ids": [w.bld_cell[cell]], "on": false})
 		Mode.HUNT:
@@ -333,7 +360,7 @@ func _right_click(w) -> void:
 		return
 	# 其他情况：右键上下文菜单
 	if hud != null:
-		hud.open_context(target, screen_pos)
+		hud.open_context(target, screen_pos, cell)
 
 func _toggle_draft() -> void:
 	var w = Session.world
@@ -363,24 +390,41 @@ func _click_select(w, screen_pos: Vector2) -> void:
 	hud_refresh_selection()
 
 func _pick_entity_at(w, cell: Vector2i):
+	# 人物/动物按视觉位置（可能处于两格之间）判定，建筑/物品按格子判定；
+	# 同类候选取离点击点最近者（两个殖民者重叠时点到谁就选谁）
 	var best = null
 	var best_pri := -1
+	var best_d := 1e18
+	var click_px: Vector2 = Vector2(cell) * TILE + Vector2(TILE * 0.5, TILE * 0.5)
 	for e in w.entities.values():
 		var pri := -1
+		var radial := false
 		if e.etype == "pawn":
 			pri = 4
+			radial = true
 		elif e.etype == "animal":
 			pri = 3
+			radial = true
 		elif e.etype == "bld":
 			pri = 2
-		elif e.etype == "item" and not e.item_id.begins_with("_"):
-			pri = 1
+		elif e.etype == "item":
+			pri = 0 if e.item_id.begins_with("_") else 1
 		if pri < 0:
 			continue
-		if e.cell == cell:
-			if pri > best_pri:
-				best_pri = pri
-				best = e
+		var hit := false
+		var d := 0.0
+		if radial:
+			var c: Vector2 = Vector2(e.rpos.x * TILE, e.rpos.y * TILE)
+			d = c.distance_to(click_px)
+			hit = d <= TILE * 0.72
+		else:
+			hit = e.cell == cell
+		if not hit:
+			continue
+		if pri > best_pri or (pri == best_pri and d < best_d):
+			best_pri = pri
+			best_d = d
+			best = e
 	return best
 
 func box_select(rect: Rect2) -> void:
@@ -460,21 +504,45 @@ func _update_night(w) -> void:
 		dark = (hour - 17.0) / 3.0
 	elif hour < 7.0:
 		dark = 1.0 - (hour - 5.0) / 2.0
-	var col := Color(1, 1, 1).lerp(Color(0.5, 0.56, 0.75), dark * 0.8)
+	# 夜色更深更蓝：让火光光圈在夜里清晰可读
+	var col := Color(1, 1, 1).lerp(Color(0.42, 0.47, 0.68), dark * 0.9)
 	night.color = col
 
 # ---------------------------------------------------------------- 自绘层
+## 地板图层：压在瓦片之上、实体之下（地板是贴地装饰）
+class FloorLayer extends Node2D:
+	var view
+	var _fl_logged := false
+	func _draw() -> void:
+		var w = Session.world
+		if w == null:
+			return
+		var _flcount := 0
+		for e in w.entities.values():
+			if e.etype != "bld" \
+					or not bool(Defs.BUILDINGS[e.def_id].get("floor", false)):
+				continue
+			var rc: Rect2 = view.atlas_map.get(
+					Defs.SPRITE_OF_BUILDING.get(e.def_id, ""), Rect2())
+			var col := Color(1, 1, 1, 0.5) if e.state == "bp" else Color(1, 1, 1, 1)
+			draw_texture_rect_region(view.atlas_tex,
+					Rect2(Vector2(e.cell) * view.TILE, Vector2(view.TILE, view.TILE)), rc, col)
+			_flcount += 1
+		if _flcount > 0 and not _fl_logged:
+			_fl_logged = true
+			print("DBG FloorLayer drew ", _flcount, " floors")
+
 class ZoneLayer extends Node2D:
 	var view
 	func _draw() -> void:
 		var w = Session.world
 		if w == null:
 			return
-		# 储物区
+		# 储物区（青蓝色，与农田/标记色区分）
 		for c in w.stock_zones:
 			var r := Rect2(Vector2(c) * TILE, Vector2(TILE, TILE))
-			draw_rect(r, Color(0.95, 0.85, 0.3, 0.13), true)
-			draw_rect(r, Color(0.95, 0.85, 0.3, 0.4), false, 1.0)
+			draw_rect(r, Color(0.30, 0.62, 0.90, 0.14), true)
+			draw_rect(r, Color(0.42, 0.68, 0.92, 0.42), false, 1.0)
 		# 农田：土壤+作物
 		for c in w.farm_zones:
 			var z: Dictionary = w.farm_zones[c]
@@ -488,15 +556,35 @@ class ZoneLayer extends Node2D:
 					stage = 2
 				elif g > 0.35:
 					stage = 1
-				var cn: String = ("crop_corn_%d" if z.crop == "corn" else "crop_cassava_%d") % stage
+				var cn: String = "crop_%s_%d" % [str(z.crop), stage]
 				var rc2: Rect2 = view.atlas_map.get(cn, Rect2())
 				draw_texture_rect_region(view.atlas_tex, Rect2(pos, Vector2(TILE, TILE)), rc2)
 			draw_rect(Rect2(pos, Vector2(TILE, TILE)), Color(0.5, 0.85, 0.4, 0.28), false, 1.0)
-		# 伐木/采石标记
+		# 围栏区：土黄底纹+四角栅栏桩
+		for c in w.pasture_zones:
+			var pp := Vector2(c) * TILE
+			draw_rect(Rect2(pp + Vector2(1, 1), Vector2(30, 30)), Color(0.55, 0.40, 0.22, 0.13), true)
+			draw_rect(Rect2(pp, Vector2(TILE, TILE)), Color(0.55, 0.40, 0.22, 0.45), false, 1.0)
+			draw_rect(Rect2(pp + Vector2(3, 3), Vector2(4, 4)), Color(0.78, 0.62, 0.38))
+			draw_rect(Rect2(pp + Vector2(25, 3), Vector2(4, 4)), Color(0.78, 0.62, 0.38))
+			draw_rect(Rect2(pp + Vector2(3, 25), Vector2(4, 4)), Color(0.78, 0.62, 0.38))
+			draw_rect(Rect2(pp + Vector2(25, 25), Vector2(4, 4)), Color(0.78, 0.62, 0.38))
+		# 捕鱼点：蓝色角标
+		for c in w.fish_des:
+			_mark(c, Color(0.35, 0.75, 0.95))
+		# 野火：燃烧树覆盖层+橙色警报框
+		for c in w.fires:
+			var fp := Vector2(c) * TILE
+			var rc3: Rect2 = view.atlas_map.get("fx_fire", Rect2())
+			draw_texture_rect_region(view.atlas_tex, Rect2(fp, Vector2(TILE, TILE)), rc3)
+			draw_rect(Rect2(fp, Vector2(TILE, TILE)), Color(0.95, 0.4, 0.1, 0.55), false, 1.5)
+		# 伐木/采石/采集标记
 		for c in w.chop_des:
 			_mark(c, Color(0.95, 0.62, 0.2))
 		for c in w.mine_des:
 			_mark(c, Color(0.75, 0.78, 0.85))
+		for c in w.forage_des:
+			_mark(c, Color(0.45, 0.9, 0.55))
 		# 拆除标记
 		for id in w.decon_des:
 			var b = w.entities.get(id)
@@ -555,7 +643,7 @@ class CursorLayer extends Node2D:
 			var ok := true
 			var col := Color(1, 1, 1, 0.55)
 			if view.mode == view.Mode.BUILD:
-				ok = w.can_build_at(cell)
+				ok = w.can_build_at(cell, view.mode_def)
 				col = Color(0.4, 0.95, 0.4, 0.6) if ok else Color(0.95, 0.3, 0.3, 0.6)
 				var rc: Rect2 = view.atlas_map.get(Defs.SPRITE_OF_BUILDING.get(view.mode_def, ""), Rect2())
 				draw_texture_rect_region(view.atlas_tex, Rect2(pos, Vector2(TILE, TILE)), rc, Color(1, 1, 1, 0.55))

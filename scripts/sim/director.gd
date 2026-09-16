@@ -1,5 +1,6 @@
 extends RefCounted
-## 事件导演：袭击节奏与小事件（幸存者/补给/美洲豹）。
+## 事件导演：季节轮转、天气、袭击节奏与小事件（幸存者/补给/美洲豹）。
+## 两层状态：季节（w.season，旱季/雨季/风暴季）之上叠加天气（w.weather，晴/雨）。
 
 const RAIDER_NAMES := ["库鲁阿", "塔波卡", "亚雅奇", "莫罗科", "纳伊拉", "特奥亚", "库瓦坎", "奇马尔",
 	"奥梅托奇", "赞特尔", "伊策利", "亚瓦特尔"]
@@ -10,19 +11,36 @@ static func tick(w) -> void:
 		d["raid_at"] = int(w.DAY_TICKS * 1.6)
 		d["event_at"] = int(w.DAY_TICKS * 1.0)
 		d["last_raid"] = 0
+	# 季节推进（旱季→雨季→风暴季→循环）
+	if w.t >= int(w.season_until):
+		_advance_season(w)
 	if w.t >= int(d.raid_at):
 		spawn_raid(w)
 		var day_f: float = float(w.day())
-		var gap := clampf(2.8 - day_f * 0.14, 1.3, 2.8)
+		var gap := clampf(2.8 - day_f * 0.14, 1.3, 2.8) * float(Defs.SEASONS[w.season].raid_gap)
 		d.raid_at = w.t + int(w.DAY_TICKS * gap + w.rng.randf_range(-0.3, 0.4) * w.DAY_TICKS)
-	# 天气
+	# 天气（降雨概率与时长随季节变化）
 	if w.weather == "rain" and w.t >= w.weather_until:
 		w.weather = "clear"
 		w.push_event("雨停了。", "info", false)
-	elif w.weather == "clear" and w.rng.randf() < 0.004:
+	elif w.weather == "clear" and w.rng.randf() < float(Defs.SEASONS[w.season].rain):
 		w.weather = "rain"
-		w.weather_until = w.t + int(w.DAY_TICKS * w.rng.randf_range(0.4, 1.0))
+		var rmin := 0.5
+		var rmax := 1.0
+		match w.season:
+			"dry":
+				rmin = 0.3
+				rmax = 0.6
+			"wet":
+				rmin = 0.6
+				rmax = 1.2
+		w.weather_until = w.t + int(w.DAY_TICKS * w.rng.randf_range(rmin, rmax))
 		w.push_event("下起了雨。作物生长加速，但人心有些沉闷。", "info")
+	# 旱季野火（晴天才有火情）与风暴季倒树
+	if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.02:
+		_wildfire(w)
+	if w.season == "storm" and w.rng.randf() < 0.015:
+		_storm_fall(w)
 	if w.t >= int(d.event_at):
 		minor_event(w)
 		d.event_at = w.t + int(w.DAY_TICKS * w.rng.randf_range(1.4, 2.6))
@@ -31,6 +49,52 @@ static func tick(w) -> void:
 		w.push_event("袭击被击退了！", "info")
 		w.apply_mood_all("击退了袭击", 8.0, 1.0)
 	d.last_raid = alive
+
+static func _advance_season(w) -> void:
+	var i: int = Defs.SEASON_ORDER.find(w.season)
+	if i < 0:
+		i = -1
+	var next: String = Defs.SEASON_ORDER[(i + 1) % Defs.SEASON_ORDER.size()]
+	w.season = next
+	w.season_until = w.t + int(w.DAY_TICKS * float(Defs.SEASONS[next].days))
+	match next:
+		"wet":
+			w.push_event("雨季来了。作物生长加速，袭击者也被雨水困在林中。", "info")
+		"storm":
+			w.push_event("风暴季来了。狂风折木、雷雨交加，袭击者愈发凶猛！", "danger")
+		"dry":
+			w.push_event("旱季来了。作物生长放缓，注意野外火情，临水灌溉的农田不受影响。", "info")
+
+## 旱季野火：点燃一株距营地 8~25 格的树（火势在 world._tick_fires 中蔓延）
+static func _wildfire(w) -> void:
+	var trees: Array = []
+	for cell_map in w.item_index.values():
+		if cell_map.has("_tree"):
+			var e = cell_map["_tree"]
+			var dist: float = Vector2(e.cell).distance_to(Vector2(w.home))
+			if dist > 8.0 and dist < 25.0:
+				trees.append(e)
+	if trees.is_empty():
+		return
+	var tr = trees[w.rng.randi_range(0, trees.size() - 1)]
+	if w.fires.has(tr.cell):
+		return
+	w.fires[tr.cell] = int(w.DAY_TICKS * 0.8)
+	w.push_event("远处有树木起火，野火正在蔓延！", "danger", false)
+
+## 风暴季倒树：随机一株树被狂风折断，掉落木材
+static func _storm_fall(w) -> void:
+	var trees: Array = []
+	for cell_map in w.item_index.values():
+		if cell_map.has("_tree"):
+			trees.append(cell_map["_tree"])
+	if trees.is_empty():
+		return
+	var tr = trees[w.rng.randi_range(0, trees.size() - 1)]
+	w.push_fx({"k": "hit", "a": tr.pos})
+	w.add_item("wood", 6, tr.cell)
+	w.remove_entity(tr)
+	w.push_event("狂风折断了一株大树。", "info", false)
 
 static func _random_edge(w) -> Vector2i:
 	var probe := Vector2i(w.rng.randi_range(4, w.size.x - 5), w.rng.randi_range(4, w.size.y - 5))
@@ -50,9 +114,16 @@ static func _dir_text(w, c: Vector2i) -> String:
 		return ys
 	return ys + xs
 
-static func spawn_raid(w) -> void:
+## 袭击规模：随天数与殖民地财富增长；风暴季在风暴掩护下更猛
+static func _raid_size(w) -> int:
 	var day: int = w.day()
 	var n: int = clampi(1 + int(day * 0.55) + w.wealth() / 280, 1, 8)
+	if w.season == "storm":
+		n += int(Defs.SEASONS["storm"].raid_bonus)
+	return clampi(n, 1, 10)
+
+static func spawn_raid(w) -> void:
+	var n: int = _raid_size(w)
 	var base: Vector2i = _random_edge(w)
 	if base == Vector2i(-1, -1):
 		return
@@ -62,21 +133,43 @@ static func spawn_raid(w) -> void:
 			continue
 		var p = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, c, i)
 		w.entities[p.id] = p
-	w.push_event("第%d天 %s — %d名部落袭击者从%s方袭来！" % [w.day(), w.clock_text(), n, _dir_text(w, base)], "danger")
+	var suffix: String = "（风暴掩护下，来势汹汹！）" if w.season == "storm" else ""
+	w.push_event("第%d天 %s — %d名部落袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n, _dir_text(w, base), suffix], "danger")
 	w.apply_mood_all("袭击的恐惧", -8.0, 0.5)
 
 static func minor_event(w) -> void:
 	var r: float = w.rng.randf()
-	if r < 0.38 and w.colonists.size() < 9:
+	# 部落外交：商人更常到访（挤占遗落补给的份额）
+	var trader_cut := 0.62 if w.tech_done("x_diplo") else 0.54
+	if r < 0.34 and w.colonists.size() < 9:
 		_survivor(w)
-	elif r < 0.58:
+	elif r < 0.54 and not w.tech_done("x_diplo"):
 		_supply(w)
-	elif r < 0.72:
+	elif r < trader_cut:
 		_trader(w)
-	elif r < 0.86:
+	elif r < 0.80:
 		_imperial_scout(w)
+	elif r < 0.88:
+		_herd(w)
 	else:
 		_jaguar(w)
+
+## 兽群迁徙：补充野外动物（狩猎/驯化的野源）
+static func _herd(w) -> void:
+	var sp: String = ["deer", "boar", "turkey"][w.rng.randi_range(0, 2)]
+	var base: Vector2i = _random_edge(w)
+	if base == Vector2i(-1, -1):
+		return
+	var n: int = 1 + w.rng.randi_range(0, 1)
+	var spawned := 0
+	for i in n + 1:
+		var c: Vector2i = w.find_nearby_passable(base + Vector2i(w.rng.randi_range(-2, 2), w.rng.randi_range(-2, 2)), 3)
+		if c == Vector2i(-1, -1):
+			continue
+		w.spawn_animal(sp, c)
+		spawned += 1
+	if spawned > 0:
+		w.push_event("一群%s从%s方迁徙而来。" % [Defs.ANIMALS[sp].name, _dir_text(w, base)], "info", false)
 
 static func _trader(w) -> void:
 	var gen = load("res://scripts/sim/pawn_gen.gd")
@@ -87,18 +180,24 @@ static func _trader(w) -> void:
 	if c == Vector2i(-1, -1):
 		return
 	var p = gen.gen_trader(w.rng, w, c)
-	p.set_meta("leave_at", w.t + w.DAY_TICKS)
+	# 部落外交：盟约之后商人停留两天（默认一天）
+	p.set_meta("leave_at", w.t + w.DAY_TICKS * (2 if w.tech_done("x_diplo") else 1))
 	p.order_cell = w.find_nearby_passable(w.home + Vector2i(3, 0), 3)
 	if p.order_cell == Vector2i(-1, -1):
 		p.order_cell = w.home
 	w.entities[p.id] = p
-	w.push_event("一位部落商人带着货物来到了营地（右键他可进行交易，停留一天）。", "info")
+	w.push_event("一位部落商人带着货物来到了营地（右键他可进行交易，停留%s）。" %
+			("两天" if w.tech_done("x_diplo") else "一天"), "info")
 
 static func _imperial_scout(w) -> void:
 	w.push_event("远处的山脊上掠过一面鹰旗——那是内陆帝国的斥候。传说中的黄金之城，或许真的存在……", "info")
 	var c2: Vector2i = w.find_nearby_passable(Vector2i(w.home.x - 7, w.home.y + 4), 5)
 	if c2 != Vector2i(-1, -1):
 		w.add_item("gold", 3, c2)
+	# 研究过制图学：斥候留下更多情报（研究点）
+	if w.tech_done("x_map"):
+		w.add_research_points(30.0)
+		w.push_event("斥候留下了内陆的情报，研究进度 +30。", "info")
 
 static func _survivor(w) -> void:
 	var base: Vector2i = _random_edge(w)

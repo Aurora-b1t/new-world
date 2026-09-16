@@ -26,6 +26,8 @@ func sprite_name() -> String:
 		return "herb_bush" if has_berries else "herb_bush_empty"
 	if item_id == "_boulder":
 		return "boulder"
+	if item_id == "_boulder_iron":
+		return "boulder_iron"
 	if item_id == "_boulder_gold":
 		return "boulder_gold"
 	return Defs.SPRITE_OF_ITEM.get(item_id, "it_wood")

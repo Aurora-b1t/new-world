@@ -1,11 +1,16 @@
 extends Control
-## 主菜单：单人开局 / 创建联机 / 加入联机 / 继续 / 退出。
+## 主菜单：单人开局 / 继续 / 读取存档 / 创建联机 / 加入联机 / 设置 / 退出。
+## 全屏动态丛林夜色背景 + 居中主卡布局，所有弹窗带开合动画。
 
 signal start_intro
 signal start_load
 signal quit_game
 
 const TU := preload("res://scripts/ui/theme_util.gd")
+const SettingsWindow := preload("res://scripts/ui/settings_window.gd")
+const SavesWindow := preload("res://scripts/ui/saves_window.gd")
+
+const VERSION := "1.2"
 
 var host_panel: PanelContainer
 var join_panel: PanelContainer
@@ -15,47 +20,81 @@ var ip_edit: LineEdit
 var port_edit: LineEdit
 var join_port_edit: LineEdit
 var name_edit: LineEdit
+var settings_win = null
+var saves_win = null
+var continue_btn: Button
+var load_btn: Button
+var _menu_btns: Array = []
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.10, 0.06)
+	bg.color = Color(0.055, 0.075, 0.055)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	# 背景装饰：暗色丛林剪影
 	var deco := MenuDeco.new()
 	deco.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(deco)
+	# 标题区
+	var head := VBoxContainer.new()
+	head.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	head.offset_top = 64
+	head.add_theme_constant_override("separation", 4)
+	add_child(head)
+	var title := TU.label("新 世 界", 58, TU.COL_ACCENT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head.add_child(title)
+	var sub := TU.label("失落的远征 · 殖民地模拟", 17, TU.COL_TEXT_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_constant_override("shadow_offset_y", 1)
+	head.add_child(sub)
+	# 菜单卡（在标题下方区域居中：联机面板展开变高时上缘也不会盖住副标题）
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.offset_top = 180
 	add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	box.custom_minimum_size = Vector2(430, 0)
-	center.add_child(box)
-	var title := TU.label("新 世 界", 52, TU.COL_ACCENT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var sub := TU.label("失落的远征 · 殖民地模拟", 18, TU.COL_TEXT_DIM)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(sub)
-	box.add_child(HSeparator.new())
-	box.add_child(TU.btn("单人新开局", func() -> void: _single_start(), Vector2(0, 44)))
-	box.add_child(TU.btn("创建联机房间（总督）", func() -> void: _toggle_host(), Vector2(0, 44)))
-	box.add_child(TU.btn("加入联机（副总督）", func() -> void: _toggle_join(), Vector2(0, 44)))
-	box.add_child(TU.btn("继续上次游戏", func() -> void: _continue(), Vector2(0, 44)))
-	box.add_child(TU.btn("退出游戏", func() -> void: quit_game.emit(), Vector2(0, 44)))
+	var card := PanelContainer.new()
+	var sb := TU._panel_style(TU.COL_BG, TU.COL_BORDER, TU.R_PANEL, 22)
+	sb.content_margin_left = 26
+	sb.content_margin_right = 26
+	sb.content_margin_top = 20
+	sb.content_margin_bottom = 18
+	card.add_theme_stylebox_override("panel", sb)
+	center.add_child(card)
+	var box := TU.vbox(8)
+	box.custom_minimum_size = Vector2(360, 0)
+	card.add_child(box)
+	var b_start := _menu_btn("单人新开局", func() -> void: _single_start())
+	box.add_child(b_start)
+	_menu_btns.append(b_start)
+	continue_btn = _menu_btn("继续上次游戏", func() -> void: _continue())
+	box.add_child(continue_btn)
+	_menu_btns.append(continue_btn)
+	load_btn = _menu_btn("读取存档……", func() -> void: _open_saves())
+	box.add_child(load_btn)
+	_menu_btns.append(load_btn)
+	var b_host := _menu_btn("创建联机房间（总督）", func() -> void: _toggle_host())
+	box.add_child(b_host)
+	_menu_btns.append(b_host)
+	var b_join := _menu_btn("加入联机（副总督）", func() -> void: _toggle_join())
+	box.add_child(b_join)
+	_menu_btns.append(b_join)
+	var b_set := _menu_btn("设  置", func() -> void: _open_settings())
+	box.add_child(b_set)
+	_menu_btns.append(b_set)
+	var b_quit := _menu_btn("退出游戏", func() -> void: quit_game.emit())
+	box.add_child(b_quit)
+	_menu_btns.append(b_quit)
 	var tip := TU.label("与朋友共治同一殖民地：一人创建房间，其余人输入IP加入。\n最多支持1名总督与3名副总督同时在线。", 12, TU.COL_TEXT_DIM)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(tip)
 	# 建房面板
 	host_panel = _make_panel()
 	box.add_child(host_panel)
-	var hb := VBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
+	var hb := TU.vbox(6)
 	host_panel.add_child(hb)
 	hb.add_child(TU.label("—— 创建房间 ——", 15, TU.COL_ACCENT))
-	var row1 := HBoxContainer.new()
+	var row1 := TU.hbox(8)
 	hb.add_child(row1)
 	row1.add_child(TU.label("端口："))
 	var port := LineEdit.new()
@@ -63,18 +102,17 @@ func _ready() -> void:
 	port.custom_minimum_size = Vector2(110, 0)
 	row1.add_child(port)
 	port_edit = port
-	host_status = TU.label("", 13, TU.COL_TEXT_DIM)
+	host_status = TU.label("", 12, TU.COL_TEXT_DIM)
 	hb.add_child(host_status)
-	hb.add_child(TU.btn("创建房间并开始新开局", func() -> void: _do_host(), Vector2(0, 38)))
+	hb.add_child(TU.primary_btn("创建房间并开始新开局", func() -> void: _do_host(), Vector2(0, 38)))
 	host_panel.visible = false
 	# 加入面板
 	join_panel = _make_panel()
 	box.add_child(join_panel)
-	var jb := VBoxContainer.new()
-	jb.add_theme_constant_override("separation", 6)
+	var jb := TU.vbox(6)
 	join_panel.add_child(jb)
 	jb.add_child(TU.label("—— 加入房间 ——", 15, TU.COL_ACCENT))
-	var row2 := HBoxContainer.new()
+	var row2 := TU.hbox(8)
 	jb.add_child(row2)
 	row2.add_child(TU.label("主机IP："))
 	var ip := LineEdit.new()
@@ -82,7 +120,7 @@ func _ready() -> void:
 	ip.custom_minimum_size = Vector2(180, 0)
 	row2.add_child(ip)
 	ip_edit = ip
-	var row3 := HBoxContainer.new()
+	var row3 := TU.hbox(8)
 	jb.add_child(row3)
 	row3.add_child(TU.label("端口："))
 	var jp := LineEdit.new()
@@ -96,21 +134,61 @@ func _ready() -> void:
 	ne.custom_minimum_size = Vector2(110, 0)
 	row3.add_child(ne)
 	name_edit = ne
-	join_status = TU.label("", 13, TU.COL_TEXT_DIM)
+	join_status = TU.label("", 12, TU.COL_TEXT_DIM)
 	jb.add_child(join_status)
-	jb.add_child(TU.btn("连接", func() -> void: _do_join(), Vector2(0, 38)))
+	jb.add_child(TU.primary_btn("连  接", func() -> void: _do_join(), Vector2(0, 38)))
 	join_panel.visible = false
-	# 信号
+	# 弹窗（延迟实例化，均铺满在本层之上）
+	settings_win = SettingsWindow.new()
+	settings_win.visible = false
+	add_child(settings_win)
+	saves_win = SavesWindow.new()
+	saves_win.visible = false
+	add_child(saves_win)
+	# 版本与信号
+	var ver := TU.label("v" + VERSION, 12, Color(TU.COL_TEXT_DIM.r, TU.COL_TEXT_DIM.g, TU.COL_TEXT_DIM.b, 0.7))
+	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver.offset_left = -52
+	ver.offset_top = -26
+	add_child(ver)
 	Net.join_ok.connect(_on_join_ok)
 	Net.join_fail.connect(_on_join_fail)
+	visibility_changed.connect(_refresh_state)
+	TU.appear(card, 0.25, Vector2(0, 14))
+	_refresh_state()
 
+## 主菜单按钮：更高更宽，带悬停高亮
+func _menu_btn(text: String, cb: Callable) -> Button:
+	return TU.btn(text, cb, Vector2(0, 42))
+
+# ---------------------------------------------------------------- 显示/隐藏刷新
+func _refresh_state() -> void:
+	var latest: String = Session.latest_slot()
+	continue_btn.disabled = latest == ""
+	continue_btn.tooltip_text = "" if latest == "" else _latest_summary()
+	load_btn.disabled = latest == ""
+
+func _latest_summary() -> String:
+	var meta: Dictionary = Session.read_meta(Session.latest_slot())
+	if meta.is_empty():
+		return ""
+	var txt := ""
+	if meta.has("day"):
+		txt = "第%d天 %s" % [int(meta.day), str(meta.get("clock", ""))]
+		if meta.has("colonists"):
+			txt += " ｜ %d 名殖民者" % int(meta.colonists)
+	if meta.has("saved_at") and str(meta.saved_at) != "":
+		txt += "（" + str(meta.saved_at).replace("T", " ") + "）"
+	return txt
+
+## 联机信息小面板
 func _make_panel() -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = TU.COL_BG
-	sb.border_color = TU.COL_ACCENT_DARK
+	sb.border_color = TU.COL_BORDER
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(5)
+	sb.set_corner_radius_all(TU.R_BTN)
 	sb.content_margin_left = 12
 	sb.content_margin_right = 12
 	sb.content_margin_top = 8
@@ -118,6 +196,7 @@ func _make_panel() -> PanelContainer:
 	p.add_theme_stylebox_override("panel", sb)
 	return p
 
+# ---------------------------------------------------------------- 入口
 func _single_start() -> void:
 	if Net.active:
 		Net.leave()
@@ -127,7 +206,7 @@ func _single_start() -> void:
 func _toggle_host() -> void:
 	join_panel.visible = false
 	host_panel.visible = not host_panel.visible
-	host_status.text = "本机IP：" + "\n              ".join(_local_ips())
+	host_status.text = "本机IP：" + "、".join(_local_ips())
 
 func _toggle_join() -> void:
 	host_panel.visible = false
@@ -161,8 +240,17 @@ func _on_join_fail(reason: String) -> void:
 func _continue() -> void:
 	if Net.active:
 		Net.leave()
-	if Session.load_game():
+	var slot: String = Session.latest_slot()
+	if slot == "":
+		return
+	if Session.load_game(slot):
 		start_load.emit()
+
+func _open_settings() -> void:
+	settings_win.open_centered()
+
+func _open_saves() -> void:
+	saves_win.open_menu_mode()
 
 func _local_ips() -> Array:
 	var out: Array = []
@@ -174,36 +262,156 @@ func _local_ips() -> Array:
 		out.append("127.0.0.1")
 	return out
 
-## 简单丛林剪影装饰背景
+# ---------------------------------------------------------------- 动态背景
+## 丛林夜色：渐变天幕 + 闪烁群星 + 流云 + 山影树影 + 萤火 + 营火光晕
 class MenuDeco extends Control:
+	var _t := 0.0
+	var _acc := 0.0
+	var _stars: Array = []
+	var _fireflies: Array = []
+	var _clouds: Array = []
+
+	func _init() -> void:
+		var rnd := RandomNumberGenerator.new()
+		rnd.seed = 1527
+		for i in 90:
+			_stars.append({
+				"p": Vector2(rnd.randf_range(0, 1), rnd.randf_range(0, 0.62)),
+				"ph": rnd.randf_range(0, TAU),
+				"sp": rnd.randf_range(0.6, 2.2),
+				"s": rnd.randf_range(1.0, 2.4),
+			})
+		for i in 14:
+			_clouds_add(rnd)
+		for i in 26:
+			_fireflies.append({
+				"p": Vector2(rnd.randf_range(0, 1), rnd.randf_range(0.55, 0.95)),
+				"ph": rnd.randf_range(0, TAU),
+				"sp": rnd.randf_range(0.5, 1.4),
+				"r": rnd.randf_range(1.2, 2.6),
+				"dx": rnd.randf_range(-18, 18),
+				"dy": rnd.randf_range(-10, 10),
+			})
+
+	func _clouds_add(rnd: RandomNumberGenerator) -> void:
+		_clouds.append({
+			"y": rnd.randf_range(0.08, 0.5),
+			"sp": rnd.randf_range(0.006, 0.02),
+			"w": rnd.randf_range(0.16, 0.42),
+			"a": rnd.randf_range(0.04, 0.10),
+			"x": rnd.randf_range(0, 1),
+		})
+
+	func _process(delta: float) -> void:
+		_t += delta
+		_acc += delta
+		if _acc >= 1.0 / 24.0:
+			queue_redraw()
+			_acc = 0.0
+
 	func _draw() -> void:
 		var size := get_size()
-		# 渐变夜空
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.12, 0.10))
-		var rnd := RandomNumberGenerator.new()
-		rnd.seed = 7
-		# 远山
+		var h := size.y
+		# ── 天幕渐变（顶深蓝夜 → 地平线暗绿）
+		var grad := Gradient.new()
+		grad.colors = PackedColorArray([
+			Color(0.045, 0.058, 0.09), Color(0.075, 0.095, 0.075), Color(0.10, 0.115, 0.08)])
+		grad.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
+		_gv_rect(Rect2(Vector2.ZERO, size), grad)
+		# ── 星星（闪烁）
+		for s in _stars:
+			var tw: float = 0.45 + 0.55 * absf(sin(_t * float(s.sp) + float(s.ph)))
+			var sp: Vector2 = Vector2(float(s.p.x) * size.x, float(s.p.y) * h)
+			draw_rect(Rect2(sp, Vector2(float(s.s), float(s.s))), Color(1, 1, 0.92, tw * 0.75))
+		# ── 月亮
+		var moon := Vector2(size.x * 0.80, h * 0.16)
+		draw_circle(moon, 26, Color(0.93, 0.92, 0.80, 0.95))
+		draw_circle(moon + Vector2(9, -6), 22, Color(0.045, 0.058, 0.09, 1.0))
+		draw_circle(moon, 46, Color(1, 1, 0.9, 0.05))
+		# ── 流云
+		for c in _clouds:
+			var cx: float = fposmod(float(c.x) + _t * float(c.sp), 1.3) - 0.15
+			var cy := float(c.y) * h
+			var cw := float(c.w) * size.x
+			draw_rect(Rect2(Vector2(cx * size.x - cw * 0.5, cy), Vector2(cw, 10)),
+					Color(0.85, 0.88, 0.9, float(c.a)))
+			draw_rect(Rect2(Vector2(cx * size.x - cw * 0.28, cy - 8), Vector2(cw * 0.6, 10)),
+					Color(0.85, 0.88, 0.9, float(c.a) * 0.7))
+		# ── 远山
+		_layer_hills(h * 0.70, 46.0, Color(0.062, 0.078, 0.06), 97)
+		_layer_hills(h * 0.76, 30.0, Color(0.052, 0.066, 0.05), 131)
+		# ── 地面
+		draw_rect(Rect2(0, h * 0.80, size.x, h * 0.2), Color(0.045, 0.058, 0.044))
+		# ── 树影两层
+		_layer_trees(h * 0.80, 150.0, 90.0, Color(0.035, 0.048, 0.036), 7)
+		_layer_trees(h * 0.86, 220.0, 130.0, Color(0.028, 0.038, 0.030), 19)
+		# ── 营火光晕（底部中央，呼吸感）
+		var fire := Vector2(size.x * 0.5, h * 0.865)
+		var glow := 0.16 + 0.05 * sin(_t * 2.2)
+		draw_circle(fire, 90, Color(0.95, 0.62, 0.25, glow * 0.5))
+		draw_circle(fire, 46, Color(0.98, 0.72, 0.3, glow))
+		draw_circle(fire, 14, Color(1.0, 0.85, 0.45, 0.85))
+		# 火堆柴（两根近似平行的木柴，避免交叉形似 ✕ 关闭符号）
+		draw_line(fire + Vector2(-18, 7), fire + Vector2(18, 3), Color(0.16, 0.10, 0.05), 3.0)
+		draw_line(fire + Vector2(-16, 12), fire + Vector2(20, 9), Color(0.13, 0.085, 0.045), 3.0)
+		# ── 萤火虫
+		for f in _fireflies:
+			var ph: float = _t * float(f.sp) + float(f.ph)
+			var fp := Vector2(
+				(float(f.p.x) + sin(ph * 0.7) * float(f.dx) / size.x * 8.0) * size.x,
+				float(f.p.y) * h + cos(ph) * float(f.dy))
+			var fa: float = maxf(0.0, sin(ph * 1.7)) * 0.8
+			draw_circle(fp, float(f.r), Color(0.95, 0.9, 0.45, fa))
+			draw_circle(fp, float(f.r) * 3.0, Color(0.9, 0.85, 0.4, fa * 0.16))
+		# ── 暗角
+		_vignette(size)
+
+	func _layer_hills(y: float, amp: float, col: Color, seedv: int) -> void:
 		var pts := PackedVector2Array()
-		pts.append(Vector2(0, size.y))
-		var y := size.y * 0.72
+		var rnd := RandomNumberGenerator.new()
+		rnd.seed = seedv
+		pts.append(Vector2(0, get_size().y))
 		var x := 0.0
-		while x < size.x:
-			y = clampf(y + rnd.randf_range(-26, 26), size.y * 0.55, size.y * 0.85)
-			pts.append(Vector2(x, y))
-			x += 60.0
-		pts.append(Vector2(size.x, size.y))
-		draw_colored_polygon(pts, Color(0.07, 0.09, 0.07))
-		# 树剪影
-		x = 20.0
-		while x < size.x:
-			var th := rnd.randf_range(60, 150)
-			var ty := size.y * 0.82 + rnd.randf_range(-30, 30)
-			draw_rect(Rect2(x - 3, ty - th * 0.3, 6, th * 0.35), Color(0.05, 0.065, 0.05))
-			draw_circle(Vector2(x, ty - th * 0.38), th * 0.26, Color(0.05, 0.065, 0.05))
-			draw_circle(Vector2(x - th * 0.14, ty - th * 0.28), th * 0.18, Color(0.05, 0.065, 0.05))
-			draw_circle(Vector2(x + th * 0.14, ty - th * 0.28), th * 0.18, Color(0.05, 0.065, 0.05))
-			x += rnd.randf_range(50, 110)
-		# 星星
-		for i in 40:
-			var sp := Vector2(rnd.randf_range(0, size.x), rnd.randf_range(0, size.y * 0.4))
-			draw_rect(Rect2(sp, Vector2(2, 2)), Color(1, 1, 0.9, rnd.randf_range(0.2, 0.6)))
+		var yy := y
+		while x < get_size().x + 60:
+			yy = y + sin(x * 0.008 + float(seedv)) * amp * 0.4 + rnd.randf_range(-amp, amp) * 0.28
+			pts.append(Vector2(x, yy))
+			x += 56.0
+		pts.append(Vector2(get_size().x, get_size().y))
+		draw_colored_polygon(pts, col)
+
+	func _layer_trees(base: float, th: float, step: float, col: Color, seedv: int) -> void:
+		var rnd := RandomNumberGenerator.new()
+		rnd.seed = seedv
+		var x := rnd.randf_range(0, 30)
+		while x < get_size().x:
+			var hh := th * rnd.randf_range(0.5, 1.0)
+			var cy := base + rnd.randf_range(-6, 10)
+			draw_rect(Rect2(x - 2.5, cy - hh * 0.34, 5, hh * 0.36), col)
+			draw_circle(Vector2(x, cy - hh * 0.42), hh * 0.26, col)
+			draw_circle(Vector2(x - hh * 0.15, cy - hh * 0.30), hh * 0.19, col)
+			draw_circle(Vector2(x + hh * 0.15, cy - hh * 0.30), hh * 0.19, col)
+			x += step * rnd.randf_range(0.55, 1.35)
+
+	func _vignette(size: Vector2) -> void:
+		var pts := PackedVector2Array()
+		var cols := PackedColorArray()
+		pts.append(Vector2(0, 0)); cols.append(Color(0, 0, 0, 0.5))
+		pts.append(Vector2(size.x, 0)); cols.append(Color(0, 0, 0, 0.5))
+		pts.append(Vector2(size.x, size.y * 0.55)); cols.append(Color(0, 0, 0, 0.05))
+		pts.append(Vector2(0, size.y * 0.55)); cols.append(Color(0, 0, 0, 0.05))
+		draw_polygon(pts, cols)
+
+	func _gv_rect(r: Rect2, grad: Gradient) -> void:
+		var n := 24
+		for i in n:
+			var t0 := float(i) / float(n)
+			var t1 := float(i + 1) / float(n)
+			var c0 := grad.sample(t0)
+			var c1 := grad.sample(t1)
+			var pts := PackedVector2Array([
+				Vector2(r.position.x, r.position.y + r.size.y * t0),
+				Vector2(r.position.x + r.size.x, r.position.y + r.size.y * t0),
+				Vector2(r.position.x + r.size.x, r.position.y + r.size.y * t1),
+				Vector2(r.position.x, r.position.y + r.size.y * t1)])
+			draw_colored_polygon(pts, c0.lerp(c1, 0.5))

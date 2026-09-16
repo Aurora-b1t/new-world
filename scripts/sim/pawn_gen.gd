@@ -26,6 +26,9 @@ static func gen_data(rng: RandomNumberGenerator, governor := false) -> Dictionar
 	if governor:
 		skills["melee"] = mini(10, int(skills["melee"]) + 1)
 		skills["shooting"] = mini(10, int(skills["shooting"]) + 1)
+	# 文职出身的人博学更好（保证研究有人能干）
+	if title in ["随军教士", "医师", "译者", "护士", "织工", "侍从"]:
+		skills["intellect"] = maxi(int(skills["intellect"]), 5)
 	var traits: Array = []
 	var tn := 0
 	if rng.randf() < 0.62:
@@ -56,6 +59,8 @@ static func from_data(data: Dictionary, faction: int, w, cell: Vector2i):
 	p.hp = p.max_hp
 	p.hunger = w.rng.randf_range(55.0, 80.0)
 	p.sleep = w.rng.randf_range(55.0, 85.0)
+	p.social = w.rng.randf_range(50.0, 85.0)
+	p.fun = w.rng.randf_range(50.0, 85.0)
 	for work in Defs.WORKS:
 		p.priorities[work] = 2
 	p.mood = w.rng.randf_range(55.0, 70.0)
@@ -117,6 +122,11 @@ static func from_dict(d: Dictionary):
 	p.hp = float(d.get("hp", p.max_hp))
 	p.hunger = float(d.get("hu", 100.0))
 	p.sleep = float(d.get("sl", 100.0))
+	p.social = float(d.get("so", 70.0))
+	p.fun = float(d.get("fn", 70.0))
+	if d.has("rl"):
+		for pid in d.rl:
+			p.rels[int(pid)] = float(d.rl[pid])
 	p.weapon = d.get("wp", "")
 	if d.has("ca"):
 		p.carried = d.ca
@@ -124,6 +134,7 @@ static func from_dict(d: Dictionary):
 	p.sleeping = bool(d.get("sg", false))
 	p.downed = bool(d.get("dn", false))
 	p.bed_id = int(d.get("bd", 0))
+	p.table_id = int(d.get("tb", 0))
 	p.priorities = d.get("pri", {}).duplicate()
 	p.mood = float(d.get("md", 60.0))
 	p.breaking = bool(d.get("bk", false))
