@@ -87,12 +87,16 @@ func gen_candidates(n: int) -> Array:
 		out.append(gen.gen_data(rng, i == 0))
 	return out
 
-func start_new(seed_v: int, picked: Array) -> void:
+func start_new(seed_v: int, picked: Array, p_biome := "rainforest", p_difficulty := 1) -> void:
 	var W = load("res://scripts/sim/world.gd")
 	_drop_world()
 	world = W.new()
 	world.is_authority = true
 	world.on_event = _on_world_event
+	# 自定义开局：生物群系 + 难度剧本（Phase 3）
+	world.biome = str(p_biome)
+	world.difficulty = clampi(int(p_difficulty), 0, 2)
+	world.ending_id = ""
 	world.generate(seed_v)
 	var gen = load("res://scripts/sim/pawn_gen.gd")
 	var rng := RandomNumberGenerator.new()

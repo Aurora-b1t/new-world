@@ -43,10 +43,10 @@ func _ready() -> void:
 	menu.start_load.connect(func() -> void: pass)
 	menu.quit_game.connect(func() -> void: get_tree().quit())
 	intro.proceed.connect(func() -> void: _show_select())
-	select.launch.connect(func(picked: Array) -> void:
+	select.launch.connect(func(picked: Array, biome: String, difficulty: int) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.randomize()
-		Session.start_new(rng.randi(), picked))
+		Session.start_new(rng.randi(), picked, biome, difficulty))
 	Session.game_started.connect(_on_game_started)
 	Session.colony_over.connect(_on_colony_over)
 	Session.colony_win.connect(_on_colony_win)
@@ -311,6 +311,8 @@ func _build_win_banner() -> Control:
 		_close_win_banner(), Vector2(240, 42)))
 	box.add_child(TU.btn("启程回国（结算通关）", func() -> void:
 		Session.request_command({"op": "depart"}), Vector2(240, 42)))
+	box.add_child(TU.btn("留下建立自由城邦（结局）", func() -> void:
+		Session.request_command({"op": "declare_free"}), Vector2(240, 42)))
 	layer.modulate.a = 0.0
 	var tw := create_tween()
 	tw.tween_property(layer, "modulate:a", 1.0, 0.35)
@@ -366,10 +368,23 @@ func _build_win_overlay() -> Control:
 	var box := TU.vbox(16)
 	center.add_child(box)
 	var gold := Color(0.95, 0.80, 0.35)
-	var t1 := TU.title("归  途  已  开", 46, gold)
+	var ending: String = str(Session.world.ending_id) if Session.world != null else "return"
+	var title_txt := "归  途  已  开"
+	var body_txt := "狼烟升起，鹰旗终于向东而来。\n帝国远征军找到了这座灯塔般的营地——\n远征队带着幸存者踏上归途。"
+	match ending:
+		"serpent":
+			title_txt = "羽  蛇  之  盟"
+			body_txt = "殖民者与羽蛇部族歃血为盟。\n你们不再是入侵者，而是雨林的一部分——\n祭司为这座营地刻下了新的图腾。"
+		"empire":
+			title_txt = "黄  金  之  臣"
+			body_txt = "内陆黄金帝国的使者带来了金箔与羽冠。\n殖民地宣誓归顺黄金之城，\n你们的传奇将被刻进帝国的石壁。"
+		"free_city":
+			title_txt = "自  由  之  城"
+			body_txt = "你们没有回国，也没有归顺任何帝国。\n殖民者在新大陆竖起自己的旗帜——\n自由之城从此出现在海图上。"
+	var t1 := TU.title(title_txt, 46, gold)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t1)
-	var t2 := TU.label("狼烟升起，鹰旗终于向东而来。\n帝国远征军找到了这座灯塔般的营地——\n远征队带着幸存者踏上归途。", 18, TU.COL_TEXT)
+	var t2 := TU.label(body_txt, 18, TU.COL_TEXT)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t2)
 	var t3 := TU.title(_stats_line(), 15, TU.COL_ACCENT)

@@ -46,6 +46,8 @@ func _initialize() -> void:
 	_test_raider_roles()
 	_test_factions()
 	_test_caravan()
+	_test_biomes_start()
+	_test_endings()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -1061,3 +1063,88 @@ func _test_caravan() -> void:
 	w.net_ack()
 	_check("远征：增量同步进行中远征", client.caravans.size() == 1
 		and int(client.caravans[0].get("members_n", 0)) == 2)
+
+# ---------------------------------------------------------------- Phase 3：生物群系与自定义开局
+func _test_biomes_start() -> void:
+	var W = load("res://scripts/sim/world.gd")
+	var stats := {}
+	for bid in ["rainforest", "highlands", "coast", "volcanic"]:
+		var w = W.new()
+		w.size = Vector2i(96, 96)
+		w.hazards = false
+		w.biome = str(bid)
+		w.difficulty = 1
+		w.generate(5000)
+		var water := 0
+		var rock := 0
+		for i in w.terrain.size():
+			if int(w.terrain[i]) == Defs.T_WATER:
+				water += 1
+			elif int(w.terrain[i]) == Defs.T_ROCK:
+				rock += 1
+		var trees: int = 0
+		for cell_map in w.item_index.values():
+			if cell_map.has("_tree"):
+				trees += 1
+		stats[bid] = {"water": water, "rock": rock, "trees": trees}
+	_check("群系：海岸水域多于高地",
+		int(stats.coast.water) > int(stats.highlands.water))
+	_check("群系：高地岩石多于海岸",
+		int(stats.highlands.rock) > int(stats.coast.rock))
+	_check("群系：雨林树木多于高地",
+		int(stats.rainforest.trees) > int(stats.highlands.trees))
+	# 群系特产与难度物资
+	var wv = W.new()
+	wv.size = Vector2i(96, 96)
+	wv.biome = "volcanic"
+	wv.difficulty = 1
+	wv.generate(5001)
+	var wr = W.new()
+	wr.size = Vector2i(96, 96)
+	wr.biome = "rainforest"
+	wr.difficulty = 1
+	wr.generate(5001)
+	_check("群系：火山灰原开局黄金更多", wv.count_item("gold") > wr.count_item("gold"))
+	var easy = W.new()
+	easy.size = Vector2i(96, 96)
+	easy.biome = "rainforest"
+	easy.difficulty = 0
+	easy.generate(5002)
+	var hard = W.new()
+	hard.size = Vector2i(96, 96)
+	hard.biome = "rainforest"
+	hard.difficulty = 2
+	hard.generate(5002)
+	var easy_food: int = easy.count_item("meal") + easy.count_item("berries")
+	var hard_food: int = hard.count_item("meal") + hard.count_item("berries")
+	_check("难度：平稳开局物资更多", easy_food > hard_food)
+	var Director = load("res://scripts/sim/director.gd")
+	_check("难度：铁血袭击规模更大", Director._raid_size(hard) > Director._raid_size(easy))
+	# 存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(wv.to_dict())
+	_check("群系：存档保留群系与难度", str(w2.biome) == "volcanic" and int(w2.difficulty) == 1)
+
+# ---------------------------------------------------------------- Phase 3：多结局
+func _test_endings() -> void:
+	var F = load("res://scripts/sim/factions.gd")
+	var w = _mk_world(7150)
+	w.won = true
+	F.add_rel(w, "serpent", 130.0)
+	w.exec_op({"op": "depart"})
+	_check("结局：羽蛇同盟", bool(w.over) and str(w.ending_id) == "serpent")
+	var w2 = _mk_world(7151)
+	w2.won = true
+	w2.exec_op({"op": "declare_free"})
+	_check("结局：自由之城", bool(w2.over) and str(w2.ending_id) == "free_city")
+	var w3 = _mk_world(7152)
+	w3.won = true
+	w3.exec_op({"op": "depart"})
+	_check("结局：默认归途", bool(w3.over) and str(w3.ending_id) == "return")
+	var w4 = _mk_world(7153)
+	w4.won = true
+	F.meet(w4, "empire")
+	F.add_rel(w4, "empire", 70.0)
+	w4.exec_op({"op": "depart"})
+	_check("结局：黄金之臣", bool(w4.over) and str(w4.ending_id) == "empire")
+	var w5 = load("res://scripts/sim/world.gd").from_dict(w4.to_dict())
+	_check("结局：存档保留结局标识", str(w5.ending_id) == "empire")

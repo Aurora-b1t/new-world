@@ -449,10 +449,27 @@ static func exec_op(w, cmd: Dictionary) -> void:
 		"speed":
 			w.speed = clampi(int(cmd.v), 0, 3)
 		"depart":
-			# 自由沙盒中启程回国：结算通关（仅信标点燃后可用）
+			# 自由沙盒中启程回国：按外交关系决定结局（仅信标点燃后可用）
 			if w.won and not w.over:
+				var ending := "return"
+				if Factions.met(w, "serpent") and Factions.rel(w, "serpent") >= 60.0:
+					ending = "serpent"
+				elif Factions.met(w, "empire") and Factions.rel(w, "empire") >= 60.0:
+					ending = "empire"
+				w.ending_id = ending
 				w.over = true
-				w.push_event("殖民者们收拾行装，随帝国的远征军踏上归途——这段传奇，将被人传颂。", "info")
+				if ending == "serpent":
+					w.push_event("殖民者与羽蛇部族结盟，决定留在雨林——羽蛇之盟。", "info")
+				elif ending == "empire":
+					w.push_event("驶向黄金帝国，向皇帝献上新大陆的版图——黄金之臣。", "info")
+				else:
+					w.push_event("殖民者们收拾行装，随帝国的远征军踏上归途——这段传奇，将被人传颂。", "info")
+		"declare_free":
+			# 新结局：留在新大陆建立独立城邦
+			if w.won and not w.over:
+				w.ending_id = "free_city"
+				w.over = true
+				w.push_event("殖民者升起自己的旗帜：自由之城宣告建立！", "info")
 		"equip_best":
 			var p5 = w.entities.get(int(cmd.pawn))
 			if p5 != null and p5.etype == "pawn" and p5.faction == 0:

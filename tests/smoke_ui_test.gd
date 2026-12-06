@@ -12,6 +12,21 @@ func _initialize() -> void:
 	var s = root.get_node("/root/Session")
 	var picked: Array = s.gen_candidates(4)
 	picked = picked.slice(0, 3)
+	# Phase 3 自定义开局：选人界面的群系/难度控件
+	var CharSelect = load("res://scripts/ui/char_select.gd")
+	var cs = CharSelect.new()
+	root.add_child(cs)
+	cs.populate()
+	await process_frame
+	var opts_ok: bool = cs.biome_opt != null and cs.biome_opt.item_count == 4 \
+		and cs.diff_opt != null and cs.diff_opt.item_count == 3
+	print("SMOKE_START_OPTS_OK ", opts_ok)
+	cs.queue_free()
+	await process_frame
+	if not opts_ok:
+		print("SMOKE_FAIL start options")
+		quit(1)
+		return
 	s.start_new(777, picked)
 	for i in 300:
 		await process_frame

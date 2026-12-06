@@ -98,6 +98,11 @@ var indexed_count := 0          # 已登记索引的实体数（用于检测外�
 var research_prog := {}     # tech id -> float
 var research_done: Array = []
 var research_target := ""
+## 生物群系与难度剧本（Phase 3 自定义开局）
+var biome := "rainforest"
+var difficulty := 1
+## 结局标识：return/empire/serpent/free_city
+var ending_id := ""
 ## 多派系外交（Phase 3）：派系 id -> 好感度 -100..100；是否已接触
 var faction_rel := {}
 var factions_met := {}
@@ -197,6 +202,8 @@ func generate(p_seed: int) -> void:
 	Factions.init(self)
 	rng.seed = p_seed
 	terrain.resize(size.x * size.y)
+	var bio: Dictionary = Defs.BIOMES.get(biome, Defs.BIOMES["rainforest"])
+	var diff: Dictionary = Defs.DIFFICULTIES.get(difficulty, Defs.DIFFICULTIES[1])
 	var moist := _noise_field(p_seed + 11, 9)
 	var dense := _noise_field(p_seed + 77, 5)
 	for y in size.y:
@@ -211,14 +218,21 @@ func generate(p_seed: int) -> void:
 			else:
 				terrain[i] = Defs.T_GRASS
 	home = Vector2i(size.x / 2, size.y / 2)
-	# 池塘（避开中心）
-	for pi in 5:
+	# 池塘（数量/大小随生物群系：海岸多水、高地少水）
+	var ponds: int = int(bio.water)
+	for pi in ponds:
 		var pc := Vector2i(rng.randi_range(8, size.x - 8), rng.randi_range(8, size.y - 8))
 		if Vector2(pc).distance_to(Vector2(home)) < 16:
 			continue
-		_blob(pc, rng.randi_range(4, 7), Defs.T_WATER)
-	# 岩壁山脊
-	for ri in 3:
+		var rad: int = rng.randi_range(4, 7)
+		if biome == "coast":
+			rad += 1
+		elif biome == "highlands":
+			rad = maxi(2, rad - 2)
+		_blob(pc, rad, Defs.T_WATER)
+	# 岩壁山脊（高地/火山岩壁更多）
+	var ridges: int = int(bio.ridge)
+	for ri in ridges:
 		var rc := Vector2i(rng.randi_range(6, size.x - 6), rng.randi_range(6, size.y - 6))
 		if Vector2(rc).distance_to(Vector2(home)) < 18:
 			continue
@@ -240,7 +254,13 @@ func generate(p_seed: int) -> void:
 				if terrain[i2] == Defs.T_WATER:
 					continue
 				terrain[i2] = Defs.T_DIRT if d < 5.0 else Defs.T_GRASS
-	# 植被（雨林：树木要密；营地近旁留出空地）
+	# 植被：各群系的树木/浆果/草药/矿脉密度不同
+	var tree_mul: float = float(bio.tree)
+	var berry_mul: float = float(bio.berry)
+	var herb_mul: float = float(bio.herb)
+	var rock_mul: float = float(bio.rock)
+	var iron_mul: float = float(bio.iron)
+	var gold_mul: float = float(bio.gold)
 	for y in size.y:
 		for x in size.x:
 			var c2 := Vector2i(x, y)
@@ -250,38 +270,44 @@ func generate(p_seed: int) -> void:
 				continue
 			var dist_home := Vector2(c2).distance_to(Vector2(home))
 			var m2: float = moist[y][x]
-			if ter == Defs.T_JUNGLE and m2 > 0.64 and rng.randf() < 0.55:
+			if ter == Defs.T_JUNGLE and m2 > 0.64 and rng.randf() < minf(0.9, 0.55 * tree_mul):
 				_spawn_flora("_tree", c2)
-			elif ter == Defs.T_JUNGLE and rng.randf() < 0.08:
+			elif ter == Defs.T_JUNGLE and rng.randf() < minf(0.5, 0.08 * tree_mul):
 				_spawn_flora("_tree", c2)
-			elif ter == Defs.T_GRASS and m2 > 0.5 and rng.randf() < 0.2 and dist_home > 6.0:
+			elif ter == Defs.T_GRASS and m2 > 0.5 and rng.randf() < minf(0.6, 0.2 * tree_mul) and dist_home > 6.0:
 				_spawn_flora("_tree", c2)
-			elif rng.randf() < 0.032 and dist_home > 5.0:
+			elif rng.randf() < 0.032 * berry_mul and dist_home > 5.0:
 				_spawn_flora("_berry_bush", c2)
-			elif rng.randf() < 0.02 and dist_home > 4.0:
+			elif rng.randf() < 0.02 * herb_mul and dist_home > 4.0:
 				_spawn_flora("_herb_bush", c2)
-			elif rng.randf() < 0.02 and dist_home > 7.0:
+			elif rng.randf() < 0.02 * rock_mul and dist_home > 7.0:
 				_spawn_flora("_boulder", c2)
-			elif rng.randf() < 0.009 and dist_home > 7.0:
+			elif rng.randf() < 0.009 * iron_mul and dist_home > 7.0:
 				_spawn_flora("_boulder_iron", c2)
-			elif rng.randf() < 0.004 and dist_home > 7.0:
+			elif rng.randf() < 0.004 * gold_mul and dist_home > 7.0:
 				_spawn_flora("_boulder_gold", c2)
-	# 野生动物
-	var counts := {"deer": 8, "boar": 5, "turkey": 6, "jaguar": 2}
+	# 野生动物（按群系配置）
+	var counts: Dictionary = bio.get("animals", {"deer": 8, "boar": 5, "turkey": 6, "jaguar": 2})
 	for sp in counts:
-		for n in counts[sp]:
+		for n in int(counts[sp]):
 			var c3 := _rand_passable_far(14)
 			if c3 != Vector2i(-1, -1):
-				spawn_animal(sp, c3)
+				spawn_animal(str(sp), c3)
 	# 初始营地
 	spawn_building("campfire", home, true)
 	for off in [Vector2i(2, 0), Vector2i(2, 1), Vector2i(2, 2), Vector2i(2, 3), Vector2i(-3, 0), Vector2i(-3, 1)]:
 		var sc: Vector2i = home + off
 		if in_bounds(sc) and terrain[idx(sc)] != Defs.T_WATER:
 			stock_zones[sc] = true
+	# 开局物资：难度倍率 + 群系特产
+	var start_mult: float = float(diff.get("start_mult", 1.0))
 	for item in Defs.START_ITEMS:
-		add_item(item, int(Defs.START_ITEMS[item]), home + Vector2i(2, 1))
-	push_event("远征队终于走出密林，在林间空地扎营。", "info")
+		add_item(str(item), maxi(1, int(roundf(float(Defs.START_ITEMS[item]) * start_mult))),
+			home + Vector2i(2, 1))
+	for item in bio.get("start_extra", {}):
+		add_item(str(item), int(bio.start_extra[item]), home + Vector2i(2, 1))
+	push_event("远征队走出密林，在%s扎营（%s）。" % [
+		str(bio.get("name", "雨林")), str(diff.get("name", "荒野求生"))], "info")
 
 func _noise_field(p_seed: int, grid_n: int) -> Array:
 	var gr: Array = []
@@ -2359,7 +2385,10 @@ func _slow_tick() -> void:
 			var pc = entities.get(int(pid))
 			if pc == null or pc.dead or pc.diseases.has("malaria"):
 				continue
-			if rng.randf() < 0.00015:
+			var bio_m: float = float(Defs.BIOMES.get(biome, {}).get("malaria", 1.0))
+			var diff_m: Dictionary = Defs.DIFFICULTIES.get(difficulty, Defs.DIFFICULTIES[1])
+			var dis_m: float = float(diff_m.get("disease", 1.0))
+			if rng.randf() < 0.00015 * bio_m * dis_m:
 				Health.add_disease(pc, "malaria", 2.5)
 				push_event("%s 被蚊虫叮咬，染上了疟疾……" % pc.display_name(), "warn")
 	# 浆果灌木再生与尸体腐烂（_slow_tick 每 10 tick 一次，故每次推进 10.0，
@@ -2394,6 +2423,8 @@ func _slow_tick() -> void:
 		if not Defs.ITEMS.get(str(fe.item_id), {}).has("shelf"):
 			continue
 		var mult: float = 1.3 if dry else 1.0
+		var diff_sp: Dictionary = Defs.DIFFICULTIES.get(difficulty, Defs.DIFFICULTIES[1])
+		mult *= float(diff_sp.get("spoilage", 1.0))
 		if not cellar_cache.has(fe.cell):
 			cellar_cache[fe.cell] = is_cellar(fe.cell)
 		if bool(cellar_cache[fe.cell]):
@@ -2448,7 +2479,7 @@ func _tick_fires() -> void:
 				continue
 			if item_index.has(n) and item_index[n].has("_tree") \
 					and block_cell.get(n, 0) == item_index[n]["_tree"].id \
-					and rng.randf() < 0.12:
+					and rng.randf() < 0.12 * float(Defs.BIOMES.get(biome, {}).get("fire", 1.0)):
 				fires[n] = int(DAY_TICKS * 0.8)
 				fires_dirty = true
 			var nb = bld_at(n)

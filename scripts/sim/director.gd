@@ -20,6 +20,8 @@ static func tick(w) -> void:
 		spawn_raid(w)
 		var day_f: float = float(w.day())
 		var gap := clampf(2.8 - day_f * 0.14, 1.3, 2.8) * float(Defs.SEASONS[w.season].raid_gap)
+		var diff2: Dictionary = Defs.DIFFICULTIES.get(w.difficulty, Defs.DIFFICULTIES[1])
+		gap *= float(diff2.get("raid_gap", 1.0))
 		d.raid_at = w.t + int(w.DAY_TICKS * gap + w.rng.randf_range(-0.3, 0.4) * w.DAY_TICKS)
 	# 天气（降雨概率与时长随季节变化）
 	if w.weather == "rain" and w.t >= w.weather_until:
@@ -40,7 +42,8 @@ static func tick(w) -> void:
 		w.push_event("下起了雨。作物生长加速，但人心有些沉闷。", "info")
 	# 旱季野火（晴天才有火情）与风暴季倒树
 	if w.hazards:
-		if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.008:
+		var fire_mul: float = float(Defs.BIOMES.get(w.biome, {}).get("fire", 1.0))
+		if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.008 * fire_mul:
 			_wildfire(w)
 		if w.season == "storm" and w.rng.randf() < 0.012:
 			_storm_fall(w)
@@ -123,7 +126,9 @@ static func _raid_size(w) -> int:
 	var n: int = clampi(1 + int(day * 0.55) + w.wealth() / 280, 1, 8)
 	if w.season == "storm":
 		n += int(Defs.SEASONS["storm"].raid_bonus)
-	return clampi(n, 1, 10)
+	var diff: Dictionary = Defs.DIFFICULTIES.get(w.difficulty, Defs.DIFFICULTIES[1])
+	n += int(diff.get("raid_bonus", 0))
+	return clampi(n, 1, 12)
 
 static func spawn_raid(w) -> void:
 	var n: int = _raid_size(w)
@@ -168,7 +173,8 @@ static func _shipwreck(w) -> void:
 
 static func minor_event(w) -> void:
 	var r: float = w.rng.randf()
-	if not Factions.met(w, "spanish") and r < 0.18:
+	var contact_p: float = float(Defs.BIOMES.get(w.biome, {}).get("contact", 0.18))
+	if not Factions.met(w, "spanish") and r < contact_p:
 		_shipwreck(w)
 		return
 	# 部落外交：商人更常到访（挤占遗落补给的份额）

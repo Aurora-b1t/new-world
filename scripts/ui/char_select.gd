@@ -1,13 +1,15 @@
 extends Control
 ## 开局选人：从8名随机幸存者中挑选3-6名。卡片悬停微亮、选中金框徽标。
 
-signal launch(picked: Array)
+signal launch(picked: Array, biome: String, difficulty: int)
 
 const TU := preload("res://scripts/ui/theme_util.gd")
 
 const MAX_PICK := 6
 
 var picked: Array = []
+var biome_opt: OptionButton
+var diff_opt: OptionButton
 var cards := {}   # index -> card panel
 var _built := false
 
@@ -46,6 +48,24 @@ func populate() -> void:
 	var rand_btn := TU.btn("🎲 随机选人", func() -> void: _random_pick(), Vector2(120, 36))
 	rand_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(rand_btn)
+	# 生物群系 / 难度剧本（自定义开局）
+	var opt_row := TU.hbox(8)
+	opt_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(opt_row)
+	opt_row.add_child(TU.label("群系", 12, TU.COL_TEXT_DIM))
+	biome_opt = OptionButton.new()
+	for bid in Defs.BIOME_ORDER:
+		biome_opt.add_item(str(Defs.BIOMES[bid].name))
+	biome_opt.selected = 0
+	biome_opt.tooltip_text = "不同群系的资源分布、疾病与火险不同"
+	opt_row.add_child(biome_opt)
+	opt_row.add_child(TU.label("难度", 12, TU.COL_TEXT_DIM))
+	diff_opt = OptionButton.new()
+	for i in 3:
+		diff_opt.add_item(str(Defs.DIFFICULTIES[i].name))
+	diff_opt.selected = 1
+	diff_opt.tooltip_text = "难度影响开局物资、袭击规模/频率、疾病与腐败"
+	opt_row.add_child(diff_opt)
 	# 卡片
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -206,4 +226,5 @@ func _launch() -> void:
 		# 第一位成为总督，其余明确取消总督标记（原先未落实，默认第 0 人未选时整局无总督）
 		data["gv"] = out.is_empty()
 		out.append(data)
-	launch.emit(out)
+	var biome_id := str(Defs.BIOME_ORDER[clampi(biome_opt.selected, 0, Defs.BIOME_ORDER.size() - 1)])
+	launch.emit(out, biome_id, clampi(diff_opt.selected, 0, 2))
