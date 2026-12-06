@@ -42,6 +42,8 @@ func _initialize() -> void:
 	_test_health()
 	_test_armor()
 	_test_surgery()
+	_test_defense()
+	_test_raider_roles()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -838,3 +840,93 @@ func _test_surgery() -> void:
 	w.net_ack()
 	var cp = client.entities.get(p.id)
 	_check("手术：增量同步义肢", cp != null and str(cp.prosthetics.get("l_arm", "")) == "iron_hook")
+
+# ---------------------------------------------------------------- Phase 2：城防工事与战斗
+func _test_defense() -> void:
+	var w = _mk_world(7120)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var shooter = w.entities[w.colonists[0]]
+	shooter.weapon = "arquebus"
+	shooter.skills["shooting"] = 8
+	var target = w.entities[w.colonists[1]]
+	var far: Vector2i = w.find_nearby_passable(target.cell + Vector2i(6, 0), 3)
+	target.cell = far
+	target.pos = Vector2(far) + Vector2(0.5, 0.5)
+	target.rpos = target.pos
+	var ch0: float = AI.hit_chance(w, shooter, target)
+	_check("城防：无掩体时命中率正常", ch0 > 0.4)
+	var bag = w.spawn_building("sandbags", target.cell, true)
+	_check("城防：沙袋可建造", bag != null)
+	_check("城防：沙袋提供掩体值", w.cover_value(target.cell) >= 0.5)
+	var ch1: float = AI.hit_chance(w, shooter, target)
+	_check("城防：掩体显著降低命中率", ch1 < ch0 * 0.8)
+	# 尖桩阵持续扎伤但有冷却
+	var spike_cell: Vector2i = w.find_nearby_passable(w.home + Vector2i(-4, 0), 2)
+	w.spawn_building("caltrops", spike_cell, true)
+	var sp = w.entities[w.colonists[2]]
+	sp.hp = sp.max_hp
+	sp.cell = spike_cell
+	w.check_trap(sp)
+	_check("城防：尖桩阵扎伤踩踏者", float(sp.hp) < float(sp.max_hp))
+	_check("城防：尖桩阵不会一次性消失", w.bld_at(spike_cell) != null)
+	var hp2: float = float(sp.hp)
+	w.check_trap(sp)
+	_check("城防：尖桩阵有短暂冷却", is_equal_approx(float(sp.hp), hp2))
+	# 火焰烧毁木质建筑
+	var wc: Vector2i = w.find_nearby_passable(w.home + Vector2i(4, 4), 2)
+	var wall = w.spawn_building("wall_wood", wc, true)
+	_check("城防：木墙可建造", wall != null)
+	var wall_hp: float = float(wall.hp)
+	w.fires[wc] = int(w.DAY_TICKS * 0.5)
+	w.fires_dirty = true
+	for i in 40:
+		w.tick()
+	_check("城防：火焰会烧毁木墙", not w.entities.has(wall.id) or float(wall.hp) < wall_hp)
+
+# ---------------------------------------------------------------- Phase 2：袭击者兵种与俘虏
+func _test_raider_roles() -> void:
+	var w = _mk_world(7121)
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(6, 0), 3)
+	var dart = gen.gen_raider(w.rng, w, c, 0, "dart")
+	_check("兵种：吹箭伏击手使用吹箭筒", str(dart.weapon) == "blowpipe" and str(dart.ai_role) == "dart")
+	var des = gen.gen_raider(w.rng, w, c, 1, "deserter")
+	_check("兵种：西班牙逃兵装备护甲", str(des.body_item) != "")
+	# 纵火工兵会拆烧木墙
+	var burner = gen.gen_raider(w.rng, w, c, 2, "burner")
+	w.adopt_entity(burner)
+	var wc: Vector2i = w.find_nearby_passable(burner.cell + Vector2i(1, 0), 2)
+	var wall = w.spawn_building("wall_wood", wc, true)
+	var wall_hp: float = float(wall.hp) if wall != null else 0.0
+	var burn_ok := false
+	for i in 500:
+		w.tick()
+		if wall == null or not w.entities.has(wall.id) or float(wall.hp) < wall_hp or w.fires.has(wc):
+			burn_ok = true
+			break
+	_check("兵种：纵火工兵拆烧木墙", burn_ok)
+	# 重伤袭击者倒地 → 招降为殖民者
+	var p2 = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(-5, 0), 3), 3, "brute")
+	w.adopt_entity(p2)
+	p2.hp = 20.0
+	w.apply_damage(p2, 12.0, null)
+	_check("俘虏：重伤袭击者会倒地", bool(p2.downed) and not bool(p2.dead))
+	var recruited := false
+	for attempt in 30:
+		w.exec_op({"op": "recruit", "id": int(p2.id)})
+		if int(p2.faction) == 0:
+			recruited = true
+			break
+	_check("俘虏：可招降为殖民者", recruited and w.colonists.has(int(p2.id)))
+	# 放走俘虏
+	var p3 = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(5, 0), 3), 4, "brute")
+	w.adopt_entity(p3)
+	p3.hp = 10.0
+	p3.downed = true
+	var rid3 := int(p3.id)
+	w.exec_op({"op": "release", "id": rid3})
+	_check("俘虏：放走俘虏会离场", not w.entities.has(rid3))
+	# 兵种存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var b2 = w2.entities.get(burner.id)
+	_check("兵种：存档保留 AI 角色", b2 != null and str(b2.ai_role) == "burner")

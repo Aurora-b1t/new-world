@@ -125,7 +125,7 @@ static func TRADER_NAME(idx: int) -> String:
 	var names := ["特卡索罗", "伊兹卡尔", "诺奇利", "特佩托尔", "夸乌特莫克", "奇马拉"]
 	return names[idx % names.size()]
 
-static func gen_raider(rng: RandomNumberGenerator, w, cell: Vector2i, idx: int):
+static func gen_raider(rng: RandomNumberGenerator, w, cell: Vector2i, idx: int, role := ""):
 	var p = PawnC.new()
 	p.setup_pawn(w.new_id(), 1, cell)
 	p.pname = RAIDER_NAME(rng, idx)
@@ -138,6 +138,45 @@ static func gen_raider(rng: RandomNumberGenerator, w, cell: Vector2i, idx: int):
 	p.hunger = 100.0
 	p.sleep = 100.0
 	p.weapon = "blowpipe" if rng.randf() < 0.3 else "club"
+	# 兵种分化：蛮兵（近战耐打）/ 吹箭伏击手（游走远程）/ 纵火工兵（拆墙放火）/ 西班牙逃兵（火枪+护甲）
+	var r: String = role
+	if r == "":
+		var roll := rng.randf()
+		if roll < 0.45:
+			r = "brute"
+		elif roll < 0.75:
+			r = "dart"
+		else:
+			r = "burner"
+	p.ai_role = r
+	match r:
+		"brute":
+			p.title = "部落战士"
+			p.weapon = "club"
+			p.max_hp = 105.0
+			p.hp = 105.0
+			p.skills["melee"] = rng.randi_range(4, 6)
+		"dart":
+			p.title = "吹箭伏击手"
+			p.weapon = "blowpipe"
+			p.max_hp = 75.0
+			p.hp = 75.0
+			p.skills["shooting"] = rng.randi_range(4, 6)
+		"burner":
+			p.title = "纵火工兵"
+			p.weapon = "club"
+			p.max_hp = 90.0
+			p.hp = 90.0
+		"deserter":
+			p.title = "西班牙逃兵"
+			p.weapon = "arquebus" if rng.randf() < 0.6 else "sword"
+			p.max_hp = 115.0
+			p.hp = 115.0
+			p.skills["shooting"] = rng.randi_range(4, 6)
+			p.skills["melee"] = rng.randi_range(4, 6)
+			Health.equip_gear(p, "leather_coat")
+			if rng.randf() < 0.4:
+				Health.equip_gear(p, "morion")
 	for work in Defs.WORKS:
 		p.priorities[work] = 4
 	p.schedule = preset_schedule("all_work")
@@ -203,6 +242,7 @@ static func from_dict(d: Dictionary):
 		p.gear_dur = (d.gdur as Dictionary).duplicate()
 	if d.has("pros") and typeof(d.pros) == TYPE_DICTIONARY:
 		p.prosthetics = (d.pros as Dictionary).duplicate()
+	p.ai_role = str(d.get("role", ""))
 	if d.has("wk"):
 		for k in d.wk:
 			p.set_meta(str(k), int(d.wk[k]))

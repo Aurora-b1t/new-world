@@ -1038,7 +1038,7 @@ func nearest_hostile(pos: Vector2, range_f: float):
 	var pawns: Array = tick_pawns if _pawns_fresh() else _scan_etype("pawn")
 	var animals: Array = tick_animals if _animals_fresh() else _scan_etype("animal")
 	for e in pawns:
-		if e.faction == 1 and not e.dead and not e.leaving:
+		if e.faction == 1 and not e.dead and not e.leaving and not e.downed:
 			var d: float = e.pos.distance_to(pos)
 			if d < bd:
 				bd = d
@@ -1629,7 +1629,20 @@ func finish_work(p, sk: String) -> void:
 ## 陷阱触发：袭击者/野兽踩中受伤，陷阱一次性损毁
 func check_trap(target) -> void:
 	var b = bld_at(target.cell)
-	if b == null or b.state != "ok" or not bool(Defs.BUILDINGS[b.def_id].get("trap", false)):
+	if b == null or b.state != "ok":
+		return
+	var def: Dictionary = Defs.BUILDINGS.get(b.def_id, {})
+	# 尖桩阵：任何踩上去的人都会持续被扎伤（每 2 秒一次），永久存在
+	if bool(def.get("spike", false)):
+		if int(target.get_meta("spike_cd", 0)) > t:
+			return
+		target.set_meta("spike_cd", t + 20)
+		apply_damage(target, 4.0, null)
+		return
+	if not bool(def.get("trap", false)):
+		return
+	# 一次性陷阱：只对敌对者生效（自己人不会踩响）
+	if target.etype == "pawn" and int(target.faction) == 0:
 		return
 	remove_entity(b)
 	if target.etype == "pawn":
@@ -1637,6 +1650,20 @@ func check_trap(target) -> void:
 	elif target.etype == "animal":
 		push_event("一只%s踩中了陷阱。" % Defs.ANIMALS[target.species].name, "info", false)
 	apply_damage(target, 22.0, null)
+
+## 某格提供的远程掩体闪避率（自身格或相邻格的工事，取最大值）
+## 该建筑定义是否可燃（野火/纵火）
+func is_flammable(def_id: String) -> bool:
+	return Defs.FLAMMABLE.has(def_id)
+
+func cover_value(c: Vector2i) -> float:
+	var best := 0.0
+	for d in [Vector2i.ZERO] + ORTHO:
+		var b = bld_at(c + d)
+		if b == null or b.state != "ok":
+			continue
+		best = maxf(best, float(Defs.BUILDINGS.get(b.def_id, {}).get("cover", 0.0)))
+	return best
 
 func best_weapon_pref_index(pos: Vector2) -> int:
 	var best := 99
@@ -1784,6 +1811,14 @@ func apply_damage(target, dmg: float, attacker) -> void:
 				entities[target.bed_id].bed_user = 0
 		if target.hp <= 0.0:
 			on_pawn_death(target, attacker)
+		elif int(target.faction) == 1 and target.hp <= 12.0 and not target.downed:
+			# 重伤的袭击者倒地：可被殖民者招降或放走（Phase 2 俘虏系统）
+			target.downed = true
+			if not target.job.is_empty():
+				release_job(target)
+				target.job = {}
+			target.path.clear()
+			push_event("一名袭击者倒下了——可以派人劝降，或放他一条生路。", "info", false)
 		elif target.faction == 0 and target.hp <= 30.0 and not target.downed:
 			target.downed = true
 			if not target.job.is_empty():
@@ -2386,6 +2421,10 @@ func _tick_fires() -> void:
 			var p = entities.get(pid)
 			if p != null and not p.dead and p.cell == c:
 				apply_damage(p, 6.0, null)
+		# 火烧木质建筑（纵火工兵/野火都能烧毁工事）
+		var fb = bld_at(c)
+		if fb != null and fb.state == "ok" and is_flammable(str(fb.def_id)):
+			apply_damage(fb, 8.0, null)
 		# 向相邻树木蔓延（全场火点上限 30，避免整图失控连烧）
 		for d in PF.DIRS:
 			if fires.size() >= 30:
@@ -2397,6 +2436,11 @@ func _tick_fires() -> void:
 					and block_cell.get(n, 0) == item_index[n]["_tree"].id \
 					and rng.randf() < 0.12:
 				fires[n] = int(DAY_TICKS * 0.8)
+				fires_dirty = true
+			var nb = bld_at(n)
+			if nb != null and nb.state == "ok" and is_flammable(str(nb.def_id)) \
+					and rng.randf() < 0.06:
+				fires[n] = int(DAY_TICKS * 0.5)
 				fires_dirty = true
 		if int(fires[c]) <= 0:
 			burnt.append(c)

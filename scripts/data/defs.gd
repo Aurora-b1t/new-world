@@ -131,6 +131,15 @@ const BUILDINGS := {
 	"door_stone": {"name": "石门", "cost": {"stone": 6}, "hp": 260, "passable": false, "sight": true, "door": true, "work": 7.0, "tech": "b_masonry"},
 	"brazier": {"name": "火盆", "cost": {"stone": 4, "wood": 2}, "hp": 60, "passable": true, "sight": false, "light": 2, "work": 3.0, "tech": "b_light"},
 	"trap": {"name": "陷阱", "cost": {"wood": 4, "stone": 2}, "hp": 40, "passable": true, "sight": false, "trap": true, "work": 2.5, "tech": "b_trap"},
+	# ── 城防工事（Phase 2）：cover 为远程掩体闪避率
+	"sandbags": {"name": "沙袋", "cost": {"wood": 3}, "hp": 90, "passable": true, "sight": false,
+		"cover": 0.55, "work": 3.0},
+	"stakes": {"name": "木拒马", "cost": {"wood": 4}, "hp": 120, "passable": false, "sight": false,
+		"cover": 0.55, "work": 4.0},
+	"arrow_slit": {"name": "射箭孔墙", "cost": {"wood": 2, "stone": 4}, "hp": 220, "passable": false,
+		"sight": false, "cover": 0.45, "work": 6.0, "tech": "b_masonry"},
+	"caltrops": {"name": "尖桩阵", "cost": {"wood": 2}, "hp": 50, "passable": true, "sight": false,
+		"spike": true, "work": 2.5},
 	"smoker": {"name": "熏制台", "cost": {"wood": 10, "stone": 2}, "hp": 80, "passable": false, "sight": false, "craft": "smoke", "light": 1, "work": 7.0, "tech": "s_smoke"},
 	"tannery": {"name": "制皮架", "cost": {"wood": 8}, "hp": 60, "passable": false, "sight": false, "craft": "tan", "work": 5.0, "tech": "s_tan"},
 	"apothecary": {"name": "药剂台", "cost": {"wood": 8, "stone": 2}, "hp": 70, "passable": false, "sight": false, "craft": "apothecary", "work": 6.0, "tech": "m_apoth"},
@@ -143,7 +152,7 @@ const BUILDINGS := {
 	"surgery_table": {"name": "外科手术台", "cost": {"wood": 12, "stone": 6, "cloth": 2}, "hp": 110, "passable": false, "sight": false, "surgery": true, "work": 10.0, "tech": "m_surgery"},
 	"beacon": {"name": "帝国信标", "cost": {"wood": 20, "stone": 15, "gold": 12, "cloth": 5}, "hp": 260, "passable": false, "sight": false, "light": 3, "beacon": true, "work": 14.0, "tech": "x_camp"},
 }
-const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon"]
+const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "sandbags", "stakes", "arrow_slit", "caltrops", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon"]
 
 const SPRITE_OF_BUILDING := {
 	"wall_wood": "b_wall_wood", "wall_stone": "b_wall_stone", "door_wood": "b_door",
@@ -154,6 +163,8 @@ const SPRITE_OF_BUILDING := {
 	"apothecary": "b_apothecary", "forge": "b_forge",
 	"floor_wood": "f_floor_wood", "floor_stone": "f_floor_stone",
 	"watchtower": "b_watchtower", "beacon": "b_beacon", "surgery_table": "b_table",
+	"sandbags": "b_wall_wood", "stakes": "b_trap", "arrow_slit": "b_wall_stone",
+	"caltrops": "b_trap",
 	"dice_table": "b_dice", "lute": "b_lute",
 }
 
@@ -182,6 +193,11 @@ const RECIPE_TECH := {
 # 心情事件文案
 const BURIED_MOOD := "逝者安息"          # 完成安葬的全员增益
 const UNBURIED_MOOD := "尸骸未葬"        # 营地附近存在人类尸体的持续减益
+
+# 可燃建筑（野火/纵火会烧毁它们）
+const FLAMMABLE := ["wall_wood", "door_wood", "bed", "table", "dice_table", "lute",
+	"training_dummy", "research_table", "smoker", "tannery", "apothecary",
+	"sandbags", "stakes", "caltrops", "trap", "watchtower", "brazier"]
 
 # ---------------- 作物 ----------------
 const CROPS := {

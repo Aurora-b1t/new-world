@@ -132,7 +132,17 @@ static func spawn_raid(w) -> void:
 		var c: Vector2i = w.find_nearby_passable(base + Vector2i(w.rng.randi_range(-2, 2), w.rng.randi_range(-2, 2)), 3)
 		if c == Vector2i(-1, -1):
 			continue
-		var p = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, c, i)
+		# 兵种随殖民地天数升级：早期蛮兵/吹箭手，中期纵火工兵，后期西班牙逃兵
+		var day: int = w.day()
+		var roll: float = w.rng.randf()
+		var role := "brute"
+		if day >= 8 and roll < 0.28:
+			role = "deserter"
+		elif day >= 4 and roll < 0.48:
+			role = "burner"
+		elif roll < 0.78:
+			role = "dart"
+		var p = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, c, i, role)
 		w.adopt_entity(p)
 	var suffix: String = "（风暴掩护下，来势汹汹！）" if w.season == "storm" else ""
 	w.push_event("第%d天 %s — %d名部落袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n, _dir_text(w, base), suffix], "danger")

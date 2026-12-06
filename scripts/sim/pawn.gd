@@ -43,6 +43,8 @@ var break_until := 0
 var carrying_pawn := 0 # 正在搬运的倒地 pawn id
 var tended_until := 0  # 治疗冷却（避免重复治疗）
 var leave_at := 0      # 商人离开时间
+## AI 角色（袭击者兵种）：brute/dart/burner/deserter；殖民者为空
+var ai_role := ""
 ## 作息排班表：24 个小时格，0=自由 / 1=工作 / 2=娱乐 / 3=睡眠
 var schedule: Array = []
 ## 健康系统（Phase 2）：部位生命、伤口、疾病、免疫
@@ -231,7 +233,7 @@ func to_dict() -> Dictionary:
 		"sch": schedule.duplicate(),
 		"hp2": Health.to_dict(self),
 		"body": body_item, "head": head_item, "gdur": gear_dur.duplicate(),
-		"pros": prosthetics.duplicate(),
+		"pros": prosthetics.duplicate(), "role": ai_role,
 	}
 
 ## 网络同步：部位生命百分比 [0..100] × 6

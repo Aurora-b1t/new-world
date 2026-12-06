@@ -971,6 +971,14 @@ func _info_pawn(p) -> void:
 		Session.request_command({"op": "stop", "ids": [int(p.id)]}), Vector2(52, 28)))
 	row.add_child(TU.btn("人物管理", func() -> void:
 		open_priority_for(int(p.id)), Vector2(84, 28)))
+	if int(p.faction) == 1 and bool(p.downed) and not p.dead:
+		var prow := TU.hbox(6)
+		info_box.add_child(prow)
+		var rid_s := int(p.id)
+		prow.add_child(TU.btn("尝试招降", func() -> void:
+			Session.request_command({"op": "recruit", "id": rid_s}), Vector2(96, 28)))
+		prow.add_child(TU.btn("放走俘虏", func() -> void:
+			Session.request_command({"op": "release", "id": rid_s}), Vector2(96, 28)))
 
 func w_unburied() -> bool:
 	var w = Session.world

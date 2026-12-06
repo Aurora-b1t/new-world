@@ -16,6 +16,9 @@ static func tick(w, p) -> void:
 		_escape_entombed(w, p)
 	_needs(w, p)
 	if p.downed:
+		# 倒地的袭击者只能等人处置（流血/死亡交给健康系统）
+		if int(p.faction) == 1:
+			return
 		_downed(w, p)
 		return
 	if p.sleeping:
@@ -338,10 +341,9 @@ static func _move(w, p) -> void:
 			p.cell = nxt
 			p.path.pop_front()
 			step -= d
-			if p.faction == 1:
-				w.check_trap(p)
-				if p.dead:
-					return
+			w.check_trap(p)
+			if p.dead:
+				return
 		else:
 			p.pos += to.normalized() * step
 			step = 0.0
@@ -440,6 +442,27 @@ static func eff_range(w, p) -> float:
 			r += 3.5
 	return r
 
+## 命中率公式（供战斗与测试共用）：武器基础命中 × 技能/特性 ×
+## 距离衰减 × 掩体闪避 × 瞭望塔高地 × 夜间照明
+static func hit_chance(w, p, target) -> float:
+	var ws: Dictionary = p.weapon_stats()
+	var dist: float = p.pos.distance_to(target.pos)
+	var skill_key := "shooting" if bool(ws.ranged) else "melee"
+	var acc: float = float(ws.acc) * (0.72 + p.skill(skill_key) * 0.05)
+	if bool(ws.ranged) and p.has_trait("shooter"):
+		acc = minf(0.97, acc * 1.15)
+	if bool(ws.ranged):
+		var max_r: float = maxf(1.0, eff_range(w, p))
+		acc *= clampf(1.18 - dist / max_r * 0.35, 0.55, 1.08)
+		if dist > 1.6:
+			acc *= 1.0 - w.cover_value(target.cell)
+		var ab = w.bld_at(p.cell)
+		if ab != null and ab.state == "ok" and bool(Defs.BUILDINGS[ab.def_id].get("tower", false)):
+			acc *= 1.15
+		if w.is_night() and not w.has_light_near(target.cell, 3):
+			acc *= 0.92
+	return clampf(acc, 0.05, 0.97)
+
 static func try_attack(w, p, target) -> void:
 	if p.attack_cd > 0.0:
 		return
@@ -456,10 +479,7 @@ static func try_attack(w, p, target) -> void:
 			w.push_fx({"k": "shot", "a": p.pos, "b": target.pos})
 		else:
 			w.push_fx({"k": "arrow", "a": p.pos, "b": target.pos})
-	var skill_key := "shooting" if bool(ws.ranged) else "melee"
-	var acc: float = float(ws.acc) * (0.72 + p.skill(skill_key) * 0.05)
-	if bool(ws.ranged) and p.has_trait("shooter"):
-		acc = minf(0.97, acc * 1.15)
+	var acc: float = hit_chance(w, p, target)
 	if w.rng.randf() > acc:
 		w.push_fx({"k": "miss", "a": p.pos, "b": target.pos})
 		return
@@ -2323,6 +2343,12 @@ static func _raider_ai(w, p) -> void:
 		elif p.path.is_empty():
 			path_towards(w, p, p.order_cell)
 		return
+	# 兵种分化：纵火工兵拆墙放火 / 吹箭手保持距离游走射击
+	var role: String = str(p.ai_role)
+	if role == "burner" and _burner_ai(w, p):
+		return
+	if role == "dart" and _skirmisher_ai(w, p):
+		return
 	if p.combat_target == 0 and p.think_cd <= 0.0:
 		p.think_cd = 1.2
 		var vict = w.nearest_standing_colonist(p.pos)
@@ -2366,6 +2392,93 @@ static func _raider_ai(w, p) -> void:
 	# 接近后近战
 	if dist <= float(ws.range):
 		try_attack(w, p, t2)
+
+## 纵火工兵：优先拆烧木质建筑；附近没有可燃目标时返回 false 走普通袭击逻辑
+static func _burner_ai(w, p) -> bool:
+	p.think_cd -= DT
+	if p.combat_target != 0:
+		var t = w.entities.get(p.combat_target)
+		if t == null or bool(t.get("dead")) or (t.etype == "bld" and t.state != "ok"):
+			p.combat_target = 0
+	if p.combat_target == 0:
+		if p.think_cd > 0.0:
+			return true
+		p.think_cd = 1.5
+		var b = _nearest_burn_target(w, p)
+		if b == null:
+			return false
+		p.combat_target = int(b.id)
+	var tb = w.entities.get(p.combat_target)
+	if tb == null:
+		p.combat_target = 0
+		return true
+	if w.is_adjacent(p.cell, tb.cell) or p.cell == tb.cell:
+		p.path.clear()
+		if int(p.get_meta("burn_cd", 0)) <= int(w.t):
+			p.set_meta("burn_cd", int(w.t) + 12)
+			w.apply_damage(tb, 8.0, p)
+			if tb.state == "ok" and w.rng.randf() < 0.5:
+				w.fires[tb.cell] = int(w.DAY_TICKS * 0.5)
+				w.fires_dirty = true
+				w.push_event("袭击者点燃了%s！" % str(Defs.BUILDINGS[tb.def_id].name), "danger", false)
+		return true
+	if p.path.is_empty():
+		var dst: Vector2i = w.nearest_adjacent(tb.cell, p.cell)
+		if dst == Vector2i(-1, -1):
+			p.combat_target = 0
+			return true
+		if not path_towards(w, p, dst):
+			p.combat_target = 0
+	return true
+
+## 附近最值得烧的木质建筑（营地 45 格内）
+static func _nearest_burn_target(w, p):
+	var best = null
+	var bd := 45.0
+	for b in w.bld_list:
+		if b.etype != "bld" or b.state != "ok":
+			continue
+		if not w.is_flammable(str(b.def_id)):
+			continue
+		var d: float = b.pos.distance_to(p.pos)
+		if d < bd:
+			bd = d
+			best = b
+	return best
+
+## 吹箭伏击手：保持 4-7 格游走射击，被逼近就后撤
+static func _skirmisher_ai(w, p) -> bool:
+	var vic = w.entities.get(p.combat_target) if p.combat_target != 0 else null
+	if vic == null or bool(vic.get("dead")) or (vic.etype == "pawn" and vic.downed):
+		p.combat_target = 0
+		if p.think_cd > 0.0:
+			return true
+		p.think_cd = 1.0
+		var nv = w.nearest_standing_colonist(p.pos)
+		if nv == null:
+			return false
+		p.combat_target = int(nv.id)
+		vic = nv
+	var ws: Dictionary = p.weapon_stats()
+	var dist: float = p.pos.distance_to(vic.pos)
+	if dist < 3.0:
+		# 后撤拉开距离
+		var dir := Vector2i(signi(p.cell.x - vic.cell.x), signi(p.cell.y - vic.cell.y))
+		if dir == Vector2i.ZERO:
+			dir = Vector2i(w.rng.randi_range(-1, 1), w.rng.randi_range(-1, 1))
+		var away: Vector2i = w.find_nearby_passable(w.clamp_cell(p.cell + dir * 3), 2)
+		if away != Vector2i(-1, -1) and p.path.is_empty():
+			path_towards(w, p, away)
+		return true
+	if dist <= float(ws.range) and w.los_clear_v(p.pos, vic.pos):
+		p.path.clear()
+		try_attack(w, p, vic)
+		return true
+	if p.path.is_empty():
+		var dst: Vector2i = w.nearest_adjacent(vic.cell, p.cell)
+		if dst != Vector2i(-1, -1):
+			path_towards(w, p, dst)
+	return true
 
 # ---------------------------------------------------------------- 死亡
 static func _check_death(w, p) -> void:

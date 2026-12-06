@@ -187,6 +187,11 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 					_item("选中（敌人）", func() -> void:
 						gv.selection = [target.id]
 						gv.hud_refresh_selection())
+					if bool(target.downed):
+						_item("尝试招降（转为殖民者）", func() -> void:
+							Session.request_command({"op": "recruit", "id": int(target.id)}))
+						_item("放走俘虏（宽厚待人）", func() -> void:
+							Session.request_command({"op": "release", "id": int(target.id)}))
 					_item("征召并攻击", func() -> void:
 						var ids: Array = []
 						for pid in w.colonists:

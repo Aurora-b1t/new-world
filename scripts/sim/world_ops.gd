@@ -126,6 +126,61 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					w.push_event("避难警报！非战斗平民将撤入安全区。", "warn")
 				else:
 					w.push_event("解除避难，平民恢复日常活动。", "info", false)
+		"recruit":
+			# 招降倒地的袭击者：由附近社交/博学最好的殖民者劝说
+			var rid := int(cmd.get("id", 0))
+			var rr = w.entities.get(rid)
+			if rr != null and rr.etype == "pawn" and int(rr.faction) == 1 and rr.downed and not rr.dead:
+				if w.colonists.size() >= 12:
+					w.push_event("殖民地已经容不下更多人了。", "warn", false)
+					return
+				var helper = null
+				var bd := 5.0
+				for cid in w.colonists:
+					var c = w.entities.get(int(cid))
+					if c == null or c.dead or c.downed:
+						continue
+					var d: float = c.pos.distance_to(rr.pos)
+					if d < bd:
+						bd = d
+						helper = c
+				if helper == null:
+					w.push_event("需要一名殖民者靠近才能劝降。", "warn", false)
+					return
+				var chance: float = 0.25 + float(helper.skill("intellect")) * 0.04 \
+						+ (0.20 if helper.has_trait("kind") else 0.0)
+				chance = clampf(chance, 0.10, 0.90)
+				if w.rng.randf() < chance:
+					rr.faction = 0
+					rr.downed = false
+					rr.hp = maxf(float(rr.hp), 45.0)
+					rr.title = "归化者"
+					rr.ai_role = ""
+					rr.governor = false
+					rr.priorities = {}
+					for work in Defs.WORKS:
+						rr.priorities[str(work)] = 2
+					rr.schedule = PawnGen.standard_schedule()
+					rr.rels = {}
+					for cid2 in w.colonists:
+						rr.rels[int(cid2)] = 50.0
+					rr.mood = 60.0
+					w.colonists.append(int(rr.id))
+					w.apply_mood_all("收编新血", 6.0, 0.6)
+					w.apply_mood_buff(rr, "重获新生", 10.0, 1.0)
+					w.push_event("%s 说服了袭击者「%s」归顺殖民地！" % [
+						helper.display_name(), str(rr.pname)], "info")
+				else:
+					w.apply_mood_buff(helper, "劝降失败", -2.0, 0.3)
+					w.push_event("%s 试图劝降袭击者，但对方拒绝了。" % helper.display_name(),
+						"info", false)
+		"release":
+			var r2 = w.entities.get(int(cmd.get("id", 0)))
+			if r2 != null and r2.etype == "pawn" and int(r2.faction) == 1 and r2.downed:
+				var rname: String = str(r2.pname)
+				w.despawn_raider(r2)
+				w.apply_mood_all("宽厚待人", 6.0, 0.6)
+				w.push_event("殖民者放走了俘虏「%s」。" % rname, "info", false)
 		"surgery":
 			# 外科手术：为残废部位安装 16 世纪义肢（需外科手术台 + 材料）
 			var ps = w.entities.get(int(cmd.get("pawn", 0)))
