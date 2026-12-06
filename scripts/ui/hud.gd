@@ -1,4 +1,9 @@
 extends CanvasLayer
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 全中文HUD（现代重制版）：
 ##   顶中：资源条 + 目标卡 / 左上：信息卡 / 右上：警报浮层（滑入淡出）
 ##   底部：殖民者卡片 + 菜单按钮 + 建造·区域·指令弹层（上滑浮出）
@@ -10,10 +15,15 @@ const PawnMenu := preload("res://scripts/ui/pawn_menu.gd")
 const ContextMenu := preload("res://scripts/ui/context_menu.gd")
 const Tooltip := preload("res://scripts/ui/tooltip.gd")
 const TradeWindow := preload("res://scripts/ui/trade_window.gd")
+const FactionWindow := preload("res://scripts/ui/faction_window.gd")
+const ExpeditionWindow := preload("res://scripts/ui/expedition_window.gd")
+const StatsWindow := preload("res://scripts/ui/stats_window.gd")
+const Minimap := preload("res://scripts/ui/minimap.gd")
 const HelpOverlay := preload("res://scripts/ui/help_overlay.gd")
 const ColonistWindow := preload("res://scripts/ui/colonist_window.gd")
 const ResearchWindow := preload("res://scripts/ui/research_window.gd")
 const ItemsWindow := preload("res://scripts/ui/items_window.gd")
+const Health := preload("res://scripts/sim/health.gd")
 
 var main
 var info_panel: PanelContainer
@@ -30,6 +40,8 @@ var weather_label: Label
 var season_label: Label
 var players_label: Label
 var res_box: HBoxContainer = null
+var res_panel: PanelContainer = null
+var bottom_bar: PanelContainer = null
 var log_panel: PanelContainer = null
 var log_box: VBoxContainer = null
 var log_collapse_btn: Button = null
@@ -50,6 +62,7 @@ var build_scroll: ScrollContainer
 var _build_anchor: Button = null
 var _zone_anchor: Button = null
 var _design_anchor: Button = null
+var _shelter_btn: Button = null
 
 var col_btns := {}
 var speed_btns: Array = []
@@ -60,15 +73,25 @@ var research_window = null
 var items_window = null
 var tooltip = null
 var trade_win = null
+var faction_window = null
+var expedition_window = null
+var stats_window = null
+var minimap = null
 var help_overlay = null
 var _info_timer := 0.0
+var _net_poll := 0.0
+var _net_rtt := -1
+var _net_loss := -1
+var _settings_cb: Callable
 var _alerts := []
 var _log_last_seq := -1
 var _info_was_visible := false
 var _mode_prev := -2
 
 func _ready() -> void:
-	layer = 12
+	# P0-05：HUD 必须低于 Main.ui_layer（模态菜单/设置/存档/结算所在层），
+	# 否则暂停菜单与结算画面会被顶栏、底栏遮挡且无法点击。
+	layer = 10
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,12 +127,76 @@ func _ready() -> void:
 	trade_win = TradeWindow.new()
 	trade_win.hud = self
 	root.add_child(trade_win)
+	faction_window = FactionWindow.new()
+	faction_window.hud = self
+	root.add_child(faction_window)
+	expedition_window = ExpeditionWindow.new()
+	expedition_window.hud = self
+	root.add_child(expedition_window)
+	stats_window = StatsWindow.new()
+	stats_window.hud = self
+	root.add_child(stats_window)
+	minimap = Minimap.new()
+	minimap.hud = self
+	minimap.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	minimap.offset_left = -200
+	minimap.offset_right = -12
+	minimap.offset_top = -282
+	minimap.offset_bottom = -94
+	root.add_child(minimap)
 	help_overlay = HelpOverlay.new()
 	help_overlay.hud = self
 	root.add_child(help_overlay)
 	Session.alert.connect(_on_alert)
 	Session.chat_msg.connect(_on_chat)
-	AppSettings.changed.connect(func(_k: String) -> void: _apply_fps())
+	# P1-20：匿名 lambda 必须在 _exit_tree 里断开，否则 HUD 重建后旧实例仍被 AppSettings 持有
+	_settings_cb = func(_k: String) -> void: _apply_fps()
+	AppSettings.changed.connect(_settings_cb)
+
+func _exit_tree() -> void:
+	if _settings_cb.is_valid() and AppSettings.changed.is_connected(_settings_cb):
+		AppSettings.changed.disconnect(_settings_cb)
+	if Session.alert.is_connected(_on_alert):
+		Session.alert.disconnect(_on_alert)
+	if Session.chat_msg.is_connected(_on_chat):
+		Session.chat_msg.disconnect(_on_chat)
+
+## 网络健康配色：绿（良好）/ 黄（一般）/ 红（拥塞）
+func _net_health_color() -> Color:
+	if _net_rtt < 0:
+		return TU.COL_TEXT_DIM
+	if _net_rtt > 220 or (_net_loss >= 0 and _net_loss >= 8):
+		return TU.COL_DANGER
+	if _net_rtt > 90 or (_net_loss >= 0 and _net_loss >= 2):
+		return TU.COL_ACCENT
+	return TU.COL_OK
+
+func _music_scene_for(w) -> String:
+	if bool(w.won):
+		return "victory"
+	for p in w.pawn_list:
+		if int(p.faction) == 1 and not p.dead and not p.leaving:
+			return "raid"
+	if w.is_night():
+		return "night"
+	return "peace"
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == AppSettings.key_of("minimap"):
+		if minimap != null:
+			minimap.visible = not minimap.visible
+			if minimap.visible:
+				minimap._redraw_map()
+			get_viewport().set_input_as_handled()
+	# 地图标记（联机时广播给队友，单机仅本地）：键位可自定义
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == AppSettings.key_of("ping"):
+		var gvp = _gv()
+		if gvp != null:
+			Net.send_ping(gvp.mouse_cell())
+			Session.alert.emit("已标记地图位置（队友可见）", "info")
+			get_viewport().set_input_as_handled()
 
 func _gv():
 	if main != null and is_instance_valid(main.game_view):
@@ -130,7 +217,11 @@ func _build_info(root: Control) -> void:
 func _build_alerts(root: Control) -> void:
 	alert_box = VBoxContainer.new()
 	alert_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	alert_box.position = Vector2(-400, 12)
+	# 锚点控件的 position 会叠加锚点偏移，必须用 offset 才能贴住右上角
+	alert_box.offset_left = -400.0
+	alert_box.offset_right = -12.0
+	alert_box.offset_top = 12.0
+	alert_box.offset_bottom = 12.0
 	alert_box.custom_minimum_size = Vector2(388, 0)
 	alert_box.alignment = BoxContainer.ALIGNMENT_END
 	alert_box.add_theme_constant_override("separation", 6)
@@ -140,7 +231,8 @@ func _build_alerts(root: Control) -> void:
 func _build_goal(root: Control) -> void:
 	goal_panel = PanelContainer.new()
 	goal_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	goal_panel.position = Vector2(-210, 78)
+	goal_panel.offset_top = 78.0
+	goal_panel.offset_bottom = 78.0
 	goal_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := TU._panel_style(TU.COL_BG, TU.COL_ACCENT_DARK, TU.R_PANEL, 10)
 	goal_panel.add_theme_stylebox_override("panel", sb)
@@ -189,17 +281,35 @@ func _refresh_goal() -> void:
 	else:
 		goal_prog.text = ""
 	goal_hint.text = str(ms.hint)
+	_center_top(goal_panel)
 
 # ---------------------------------------------------------------- 顶中资源条
 func _build_res_bar(root: Control) -> void:
 	var bar := PanelContainer.new()
+	res_panel = bar
 	bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	bar.position = Vector2(-280, 10)
+	bar.offset_top = 10.0
+	bar.offset_bottom = 10.0
 	var sb := TU._panel_style(Color(0.075, 0.09, 0.068, 0.82), TU.COL_BORDER, 999, 6)
 	bar.add_theme_stylebox_override("panel", sb)
 	root.add_child(bar)
 	res_box = TU.hbox(14)
 	bar.add_child(res_box)
+	_center_top(bar)
+
+## 顶中浮层按实际内容宽度居中（P0-04）
+## 注意：对锚点为 CENTER_TOP 的控件写 position 会叠加父级宽度的一半，整块面板被推到屏幕左侧外。
+## 必须直接改 offset_left/right，锚点才会把它真正居中。
+func _center_top(c: Control, y := -1.0) -> void:
+	if c == null:
+		return
+	c.reset_size()
+	var w: float = c.size.x
+	var yy: float = c.offset_top if y < 0.0 else y
+	c.offset_left = -w * 0.5
+	c.offset_right = w * 0.5
+	c.offset_top = yy
+	c.offset_bottom = yy + c.size.y
 
 func _refresh_res_bar() -> void:
 	var w = Session.world
@@ -225,12 +335,16 @@ func _refresh_res_bar() -> void:
 			var col := TU.COL_TEXT if n > 0 else Color(TU.COL_TEXT_DIM.r, TU.COL_TEXT_DIM.g, TU.COL_TEXT_DIM.b, 0.65)
 			var l := TU.label("%s %d" % [Defs.ITEMS[item_id].name, n], 13, col)
 			res_box.add_child(l)
+		_center_top(res_panel)
 
 # ---------------------------------------------------------------- 左下事件日志
 func _build_log(root: Control) -> void:
 	log_panel = PanelContainer.new()
 	log_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	log_panel.position = Vector2(12, -280)
+	log_panel.offset_left = 12.0
+	log_panel.offset_right = 12.0
+	log_panel.offset_top = -280.0
+	log_panel.offset_bottom = -280.0
 	log_panel.custom_minimum_size = Vector2(360, 0)
 	var sb := TU._panel_style(TU.COL_BG, TU.COL_BORDER, TU.R_PANEL, 10)
 	sb.content_margin_top = 8
@@ -257,15 +371,18 @@ func _refresh_log() -> void:
 		return
 	var evs: Array = w.events_recent(30)
 	var last_seq: int = int(evs[evs.size() - 1].seq) if not evs.is_empty() else -1
-	if last_seq == _log_last_seq and log_box.get_child_count() > 0:
+	# 展开/收起状态也纳入缓存键：否则点「展开」后因序列号未变而不会立即重绘
+	var sig := "%d|%s" % [last_seq, str(log_expanded)]
+	if sig == str(log_box.get_meta("sig", "")) and log_box.get_child_count() > 0:
 		return
+	log_box.set_meta("sig", sig)
 	_log_last_seq = last_seq
 	for c in log_box.get_children():
 		log_box.remove_child(c)
 		c.queue_free()
 	var show_n := 9 if log_expanded else 3
 	var recent: Array = evs.slice(maxi(0, evs.size() - show_n))
-	var is_new := true
+	var shown := 0
 	for ev in recent:
 		var col := TU.COL_TEXT_DIM
 		if str(ev.kind) == "danger":
@@ -278,14 +395,15 @@ func _refresh_log() -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size = Vector2(340, 0)
 		log_box.add_child(l)
-		# 最新事件短暂高亮（仅在刷新到新事件时）
-		if is_new and log_expanded:
+		# 收起时只高亮最新一条；展开时最新一条（列表末尾）染金
+		if log_expanded and shown == recent.size() - 1:
 			l.add_theme_color_override("font_color", TU.COL_ACCENT)
-		is_new = false
+		shown += 1
 
 # ---------------------------------------------------------------- 底栏
 func _build_bar(root: Control) -> void:
 	var bar := PanelContainer.new()
+	bottom_bar = bar
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_top = -64
 	var sb := StyleBoxFlat.new()
@@ -302,18 +420,28 @@ func _build_bar(root: Control) -> void:
 	root.add_child(bar)
 	var h := TU.hbox(10)
 	bar.add_child(h)
+	# P1-20：殖民者列表放进横向滚动容器并允许压缩。
+	# 旧实现把头像按钮直接塞进底栏 HBox，4–6 人或联机时整条底栏超过屏宽，把变速按钮推出屏幕。
+	var col_scroll := ScrollContainer.new()
+	col_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	col_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_scroll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col_scroll.custom_minimum_size = Vector2(0, 46)
+	h.add_child(col_scroll)
 	colonist_box = HBoxContainer.new()
 	colonist_box.add_theme_constant_override("separation", 5)
-	h.add_child(colonist_box)
-	var mid := Control.new()
-	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid.custom_minimum_size = Vector2(6, 0)
-	h.add_child(mid)
+	colonist_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col_scroll.add_child(colonist_box)
 	var menus := TU.hbox(6)
+	menus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(menus)
 	menus.add_child(TU.btn("人物", func() -> void: colonist_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("物资", func() -> void: items_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("研究", func() -> void: research_window.toggle(), Vector2(60, 34)))
+	menus.add_child(TU.btn("外交", func() -> void: faction_window.toggle(), Vector2(60, 34)))
+	menus.add_child(TU.btn("远征", func() -> void: expedition_window.toggle(), Vector2(60, 34)))
+	menus.add_child(TU.btn("统计", func() -> void: stats_window.toggle(), Vector2(60, 34)))
 	_build_anchor = TU.btn("建造 ▾", func() -> void: _toggle_popup(build_popup, _build_anchor), Vector2(72, 34))
 	menus.add_child(_build_anchor)
 	_zone_anchor = TU.btn("区域 ▾", func() -> void: _toggle_popup(zone_popup, _zone_anchor), Vector2(72, 34))
@@ -321,7 +449,15 @@ func _build_bar(root: Control) -> void:
 	_design_anchor = TU.btn("指令 ▾", func() -> void: _toggle_popup(design_popup, _design_anchor), Vector2(72, 34))
 	menus.add_child(_design_anchor)
 	menus.add_child(TU.icon_btn("？", func() -> void: help_overlay.toggle(), Vector2(36, 34), "帮助 (H)"))
+	# 避难开关：袭击/野火时把非战斗平民限制在安全区
+	_shelter_btn = TU.btn("🛡 避难", func() -> void:
+		var w0 = Session.world
+		if w0 != null:
+			Session.request_command({"op": "shelter", "on": not w0.shelter}), Vector2(78, 34))
+	_shelter_btn.toggle_mode = true
+	menus.add_child(_shelter_btn)
 	var right := TU.hbox(8)
+	right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(right)
 	players_label = TU.label("", 13, TU.COL_TEXT_DIM)
 	right.add_child(players_label)
@@ -377,6 +513,7 @@ const MODE_NAMES := {
 	9: "🌿 采集：左键拖画 · 右键/ESC 退出",
 	10: "🐄 围栏区：左键拖画 · 右键/ESC 退出",
 	11: "🎣 捕鱼：左键拖画水面 · 右键/ESC 退出",
+	12: "🛡 安全区：左键拖画 · 右键/ESC 退出（避难时平民撤入）",
 }
 
 # ---------------------------------------------------------------- 浮出弹层
@@ -441,6 +578,7 @@ func _rebuild_zone_grid() -> void:
 		c.queue_free()
 	zg.add_child(TU.btn("📦 储物区（拖画）", func() -> void: _enter_mode(2), Vector2(180, 36)))
 	zg.add_child(TU.btn("🐄 围栏区（拖画）", func() -> void: _enter_mode(10), Vector2(180, 0)))
+	zg.add_child(TU.btn("🛡 安全区（拖画）", func() -> void: _enter_mode(12), Vector2(180, 0)))
 	var fcrop := TU.hbox(5)
 	zg.add_child(fcrop)
 	for crop_btn in [["农田·玉米", "corn"], ["农田·木薯", "cassava"], ["农田·烟草", "tobacco"], ["农田·棉花", "cotton"]]:
@@ -587,12 +725,29 @@ func _toggle_chat() -> void:
 	if chat_panel.visible:
 		chat_edit.grab_focus()
 
-func close_menus() -> void:
-	if context != null:
+## 关闭所有 HUD 浮层/子窗口；返回是否真的关掉了东西（ESC 按层级退出的依据，P1-18）
+func close_menus() -> bool:
+	var closed := false
+	if context != null and context.is_open():
 		context.close()
-	build_popup.visible = false
-	zone_popup.visible = false
-	design_popup.visible = false
+		closed = true
+	for p in [build_popup, zone_popup, design_popup]:
+		if p != null and p.visible:
+			p.visible = false
+			closed = true
+	for win in [colonist_window, research_window, items_window, trade_win, faction_window,
+			expedition_window, stats_window, pawn_menu]:
+		if win == null or not is_instance_valid(win) or not win.visible:
+			continue
+		if win.has_method("close_win"):
+			win.close_win()
+		else:
+			win.visible = false
+		closed = true
+	if help_overlay != null and help_overlay.visible:
+		help_overlay.visible = false
+		closed = true
+	return closed
 
 func open_context(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 	context.open(target, screen_pos, cell)
@@ -602,7 +757,7 @@ func open_trade(merchant_id: int) -> void:
 
 # ---------------------------------------------------------------- 人物管理窗口
 func toggle_priority() -> void:
-	## P 键 / 旧入口：打开统一的人物管理窗口
+	## C 键 / 旧入口：打开统一的人物管理窗口
 	colonist_window.toggle()
 
 func open_priority_for(pid: int) -> void:
@@ -613,21 +768,16 @@ func open_priority_for(pid: int) -> void:
 func _build_chat(root: Control) -> void:
 	chat_panel = PanelContainer.new()
 	chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	chat_panel.position = Vector2(-430, -320)
+	# 放在小地图上方（小地图占 -282..-94），避让重叠（P1-20）
+	chat_panel.offset_left = -430.0
+	chat_panel.offset_right = -12.0
+	chat_panel.offset_top = -566.0
+	chat_panel.offset_bottom = -306.0
 	chat_panel.custom_minimum_size = Vector2(410, 240)
 	var sb := TU._panel_style(TU.COL_BG_SOLID, TU.COL_BORDER, TU.R_PANEL, 12)
 	chat_panel.add_theme_stylebox_override("panel", sb)
 	root.add_child(chat_panel)
-	var head := TU.hbox(8)
-	chat_panel.add_child(head)
-	var t := TU.title("联机频道", 14)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(t)
-	chat_log = TU.vbox(2)
-	head.add_child(TU.spacer(0, 0))
 	# 布局：标题 + 滚动日志 + 输入框
-	for c in chat_panel.get_children():
-		chat_panel.remove_child(c)
 	var v := TU.vbox(6)
 	chat_panel.add_child(v)
 	var hh := TU.hbox(8)
@@ -649,13 +799,19 @@ func _build_chat(root: Control) -> void:
 			Net.send_chat(txt.strip_edges())
 		chat_edit.clear())
 	v.add_child(chat_edit)
+	# 单人模式默认隐藏联机频道（原先常驻右下角，遮挡画面并与 FPS 角标重叠）
+	chat_panel.visible = false
 
 # ---------------------------------------------------------------- 帧率角标
 func _build_fps(root: Control) -> void:
 	fps_label = TU.label("", 12, TU.COL_TEXT_DIM)
 	fps_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	fps_label.position = Vector2(-64, -318)
-	fps_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	# 贴在底栏上方、联机频道面板下方，避开聊天窗与日志窗
+	fps_label.offset_left = -130.0
+	fps_label.offset_right = -12.0
+	fps_label.offset_top = -78.0
+	fps_label.offset_bottom = -56.0
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	root.add_child(fps_label)
 	_apply_fps()
 
@@ -678,30 +834,56 @@ func _process(delta: float) -> void:
 	if fps_label != null and fps_label.visible:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if Net.active:
-		var names: Array = []
-		for n in Net.players.values():
-			names.append(str(n))
-		players_label.text = "在线 %d 人" % names.size()
+		var names: Array = Net.player_names()
+		# P0-01：延迟查询原先每帧执行（联机首帧还会因 SceneMultiplayer 没有 get_peer() 直接崩），
+		# 现降频到 0.6s 一次并做健康度分色（Sprint C 网络健康可观测性）。
+		_net_poll -= delta
+		if _net_poll <= 0.0:
+			_net_poll = 0.6
+			_net_rtt = Net.latency_ms()
+			_net_loss = Net.packet_loss_pct()
+		players_label.text = "👥 " + "、".join(names)
+		if _net_rtt >= 0:
+			players_label.text += " ｜ ● %dms" % _net_rtt
+			if _net_loss >= 0:
+				players_label.text += " / %d%%" % _net_loss
+		players_label.add_theme_color_override("font_color", _net_health_color())
 	# 变速分段控件同步
 	for b in speed_btns:
 		var on: bool = int(b.get_meta("speed")) == w.speed
 		if b.button_pressed != on:
 			b.set_pressed_no_signal(on)
+	# 避难按钮状态
+	if _shelter_btn != null:
+		if _shelter_btn.button_pressed != w.shelter:
+			_shelter_btn.set_pressed_no_signal(w.shelter)
+		_shelter_btn.text = "🛡 避难中" if w.shelter else "🛡 避难"
 	if _info_timer <= 0.0:
 		_info_timer = 0.2
+		# 联机协作：每 0.4s 广播镜头位置（用于队友小地图光标）
+		if Net.active:
+			var gvc = _gv()
+			if gvc != null and gvc.camera != null:
+				var cc := Vector2i(int(gvc.camera.position.x / 32.0), int(gvc.camera.position.y / 32.0))
+				Net.send_cursor(cc)
 		_refresh_info()
 		_refresh_colonists()
 		_refresh_res_bar()
 		_refresh_log()
 		_refresh_goal()
+		Sfx.set_ambience_for(w)
+		Sfx.set_music_scene(_music_scene_for(w))
+		# 窗口刷新带全图扫描：统一节流到 5Hz（原先每帧执行，浪费 CPU）
+		if colonist_window != null and colonist_window.visible:
+			colonist_window.refresh()
+		if items_window != null and items_window.visible:
+			items_window.refresh()
+		if research_window != null and research_window.visible:
+			research_window.refresh()
+		if stats_window != null and stats_window.visible:
+			stats_window.refresh()
 	if pawn_menu != null:
 		pawn_menu.refresh()
-	if colonist_window != null:
-		colonist_window.refresh()
-	if research_window != null:
-		research_window.refresh()
-	if items_window != null:
-		items_window.refresh()
 	if tooltip != null:
 		tooltip.refresh()
 	# 模式横幅
@@ -845,6 +1027,30 @@ func _info_pawn(p) -> void:
 		buffs_txt.append("%s%+d" % [str(b.txt), int(b.val)])
 	if not buffs_txt.is_empty():
 		info_box.add_child(TU.label(" ".join(buffs_txt.slice(0, 4)), 11, TU.COL_TEXT_DIM))
+	# 健康：部位 / 伤口 / 疾病（Phase 2）
+	var h_parts: String = Health.parts_summary(p)
+	var h_col: Color = TU.COL_OK if h_parts == "完好" else TU.COL_WARN
+	info_box.add_child(TU.label("健康：" + h_parts, 12, h_col))
+	if Health.injured(p):
+		info_box.add_child(TU.label("伤口：" + Health.injuries_text(p), 12,
+			TU.COL_DANGER if Health.bleeding(p) > 0.0 else TU.COL_WARN))
+	if Health.bleeding(p) > 0.0:
+		info_box.add_child(TU.label("⚠ 流血中——需要队友包扎（草药/药剂更好）", 12, TU.COL_DANGER))
+	if not p.diseases.is_empty():
+		info_box.add_child(TU.label("疾病：" + Health.diseases_text(p), 12, TU.COL_DANGER))
+	info_box.add_child(TU.label("装备：" + Health.outfit_text(p), 12, TU.COL_TEXT_DIM))
+	var missing_limbs: Array = Health.missing_limbs(p)
+	if not missing_limbs.is_empty():
+		info_box.add_child(TU.label("残肢：可在外科手术台安装义肢", 12, TU.COL_DANGER))
+		var srow := TU.hbox(6)
+		for ml_part in missing_limbs:
+			var pname: String = str(Health.PART_NAMES.get(str(ml_part), str(ml_part)))
+			var pid_s := int(p.id)
+			var part_s := str(ml_part)
+			srow.add_child(TU.btn("安装" + pname + "义肢", func() -> void:
+				Session.request_command({"op": "surgery", "pawn": pid_s, "part": part_s}),
+				Vector2(124, 26)))
+		info_box.add_child(srow)
 	# 交情：挚友与不和
 	var best_f: Array = []
 	var rivals: Array = []
@@ -888,6 +1094,13 @@ func _info_pawn(p) -> void:
 	elif p.sleeping:
 		status = "睡觉中"
 	info_box.add_child(TU.label("状态：" + status + ("（征召中）" if p.drafted else ""), 13))
+	# 作息档位（睡眠/工作/娱乐/自由）
+	var hour_now: int = clampi(int(Session.world.day_frac() * 24.0), 0, 23)
+	var sch: Array = p.schedule
+	var sched_v: int = int(sch[hour_now]) if sch.size() == 24 else 0
+	var sched_names: Array = ["自由", "工作", "娱乐", "睡眠"]
+	info_box.add_child(TU.label("作息：%s（%02d:00）" % [str(sched_names[clampi(sched_v, 0, 3)]), hour_now],
+		12, TU.COL_TEXT_DIM))
 	if p.weapon != "":
 		var wd: Dictionary = Defs.WEAPONS[p.weapon]
 		info_box.add_child(TU.label("武器：%s（伤害%d · %s）" % [
@@ -915,6 +1128,14 @@ func _info_pawn(p) -> void:
 		Session.request_command({"op": "stop", "ids": [int(p.id)]}), Vector2(52, 28)))
 	row.add_child(TU.btn("人物管理", func() -> void:
 		open_priority_for(int(p.id)), Vector2(84, 28)))
+	if int(p.faction) == 1 and bool(p.downed) and not p.dead:
+		var prow := TU.hbox(6)
+		info_box.add_child(prow)
+		var rid_s := int(p.id)
+		prow.add_child(TU.btn("尝试招降", func() -> void:
+			Session.request_command({"op": "recruit", "id": rid_s}), Vector2(96, 28)))
+		prow.add_child(TU.btn("放走俘虏", func() -> void:
+			Session.request_command({"op": "release", "id": rid_s}), Vector2(96, 28)))
 
 func w_unburied() -> bool:
 	var w = Session.world
@@ -924,8 +1145,24 @@ func _info_animal(a) -> void:
 	info_box.add_child(TU.title(str(Defs.ANIMALS[a.species].name), 19))
 	info_box.add_child(TU.label("生命 %d/%d" % [int(ceil(a.hp)), int(a.max_hp)], 13))
 	info_box.add_child(TU.bar(Color(0.75, 0.4, 0.3), 180.0, 9.0, a.hp / a.max_hp))
-	var temper: String = {"flee": "温顺", "retaliate": "易怒", "predator": "猛兽"}[a.temper]
-	info_box.add_child(TU.label("性情：" + temper + "（右键可标记狩猎）", 13))
+	var temper: String = {"flee": "温顺", "retaliate": "易怒",
+			"predator": "猛兽", "docile": "家畜（温顺）"}.get(str(a.temper), "未知")
+	if bool(a.domestic):
+		# 家畜：展示成年/幼崽、围栏归属与产出周期（原先硬编码字典键会崩溃）
+		info_box.add_child(TU.label("性情：%s · %s" % [temper, "成年" if a.is_adult() else "幼崽"], 13))
+		var pen_txt := "营地周边"
+		if (a.pen as Vector2i).x >= 0:
+			pen_txt = "(%d, %d)" % [a.pen.x, a.pen.y]
+		info_box.add_child(TU.label("归属围栏：" + pen_txt, 12, TU.COL_TEXT_DIM))
+		var out_d: Dictionary = Defs.ANIMAL_OUTPUT.get(str(a.species), {})
+		if not out_d.is_empty():
+			var out_name: String = str(Defs.ITEMS.get(str(out_d.item), {}).get("name", str(out_d.item)))
+			info_box.add_child(TU.label("产出：每 %.1f 天 %s×%d（右键可屠宰）" % [
+				float(out_d.days), out_name, int(out_d.n)], 12, TU.COL_OK))
+		else:
+			info_box.add_child(TU.label("右键可标记屠宰", 12, TU.COL_TEXT_DIM))
+	else:
+		info_box.add_child(TU.label("性情：" + temper + "（右键可标记狩猎）", 13))
 
 func _info_bld(b) -> void:
 	var def: Dictionary = Defs.BUILDINGS[b.def_id]
@@ -976,6 +1213,65 @@ func _info_bld(b) -> void:
 					parts.append("%s×%d" % [Defs.ITEMS[k].name, int(b.inv[k])])
 			if not parts.is_empty():
 				info_box.add_child(TU.label("内存：" + "，".join(parts), 12, TU.COL_TEXT_DIM))
+		# 工单（工作台生产队列）：自由配置配方、模式（持续/维持/次数）、暂停与删除
+		_info_bills(b)
+
+## 工作台工单配置区（灶台/熏制台/制皮架/药剂台/锻炉）
+func _info_bills(b) -> void:
+	var w = Session.world
+	if w == null or b.state != "ok":
+		return
+	var rids: Array = w.recipes_for_bld(b.def_id)
+	if rids.is_empty():
+		return
+	info_box.add_child(TU.label("—— 工单 ——", 12, TU.COL_ACCENT))
+	if b.bills.is_empty():
+		info_box.add_child(TU.label("未配置工单：按默认规则自动生产", 11, TU.COL_TEXT_DIM))
+	for bi in b.bills.size():
+		var bill: Dictionary = b.bills[bi]
+		var paused: bool = bool(bill.get("paused", false))
+		var mode := str(bill.get("mode", "forever"))
+		var txt := "%s · %s" % [w.bill_name(str(bill.recipe)),
+			w.bill_mode_text(str(bill.recipe), mode, int(bill.get("qty", 1)))]
+		if mode == "times":
+			txt += "（%d/%d）" % [int(bill.get("done", 0)), int(bill.get("qty", 1))]
+		if paused:
+			txt += " · 已暂停"
+		var row := TU.hbox(4)
+		var bl := TU.label(txt, 11, TU.COL_TEXT_DIM if paused else TU.COL_TEXT)
+		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(bl)
+		var bid := int(b.id)
+		var idx: int = int(bi)
+		# P1-05：工单支持上下排序、模式切换（持续/维持/次数）与随时删除
+		row.add_child(TU.btn("▲", func() -> void:
+			Session.request_command({"op": "bill_move", "bld": bid, "idx": idx, "dir": -1}), Vector2(26, 24)))
+		row.add_child(TU.btn("▼", func() -> void:
+			Session.request_command({"op": "bill_move", "bld": bid, "idx": idx, "dir": 1}), Vector2(26, 24)))
+		var next_mode := "maintain" if mode == "forever" else ("times" if mode == "maintain" else "forever")
+		row.add_child(TU.btn("模式", func() -> void:
+			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx, "mode": next_mode}),
+			Vector2(44, 24)))
+		row.add_child(TU.btn("－", func() -> void:
+			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
+				"qty": maxi(1, int(bill.get("qty", 1)) - 1)}), Vector2(26, 24)))
+		row.add_child(TU.btn("＋", func() -> void:
+			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
+				"qty": int(bill.get("qty", 1)) + 1}), Vector2(26, 24)))
+		row.add_child(TU.btn("▶" if paused else "⏸", func() -> void:
+			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
+				"paused": not paused}), Vector2(30, 24)))
+		row.add_child(TU.btn("✕", func() -> void:
+			Session.request_command({"op": "bill_del", "bld": bid, "idx": idx}), Vector2(30, 24)))
+		info_box.add_child(row)
+	var addrow := TU.hbox(4)
+	for rid in rids:
+		var rr: String = str(rid)
+		var bid2 := int(b.id)
+		addrow.add_child(TU.btn("＋" + w.bill_name(rr), func() -> void:
+			Session.request_command({"op": "bill_add", "bld": bid2, "recipe": rr,
+				"mode": "forever", "qty": 1}), Vector2(92, 24)))
+	info_box.add_child(addrow)
 
 func _info_item(e) -> void:
 	# 植被（树木/巨石/灌木等）
@@ -993,6 +1289,21 @@ func _info_item(e) -> void:
 	var def: Dictionary = Defs.ITEMS.get(e.item_id, {})
 	info_box.add_child(TU.title(str(def.get("name", e.item_id)), 19))
 	info_box.add_child(TU.label("数量 %d" % int(e.count), 13))
+	if def.has("shelf") and e.fresh > 0.0:
+		var fresh_col: Color = TU.COL_OK if e.fresh > float(def.shelf) * 0.4 else TU.COL_WARN
+		if e.fresh < float(def.shelf) * 0.2:
+			fresh_col = TU.COL_DANGER
+		info_box.add_child(TU.label("新鲜度：还剩 %.1f 天 / 共 %.1f 天" % [e.fresh, float(def.shelf)], 13, fresh_col))
+	elif str(e.item_id) == "rotten":
+		info_box.add_child(TU.label("已腐坏：不能食用，堆在倾倒区或任其消失", 12, TU.COL_DANGER))
+	if def.get("cat", "") == "apparel":
+		var arm2: Dictionary = def.get("armor", {})
+		info_box.add_child(TU.label("护甲：砍伤 -%d%% · 穿刺 -%d%% · 钝击 -%d%% · 咬伤 -%d%%" % [
+			int(float(arm2.get("slash", 0.0)) * 100.0), int(float(arm2.get("pierce", 0.0)) * 100.0),
+			int(float(arm2.get("blunt", 0.0)) * 100.0), int(float(arm2.get("bite", 0.0)) * 100.0)],
+			12, TU.COL_OK))
+		info_box.add_child(TU.label("耐久 %d · 闲置的殖民者会自动装备更好的护甲" % int(def.get("dur", 0)),
+			12, TU.COL_TEXT_DIM))
 	if w_stock_has(e.cell):
 		info_box.add_child(TU.label("位于储物区", 12, TU.COL_TEXT_DIM))
 		# 同格混放的其他物资一览（储物区允许叠放）

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# 统一真门禁：跑完全部无头测试，并强制校验 stderr 无脚本错误/无对象泄漏。
+# 用法：GODOT=/path/to/godot ./tools/run_tests.sh [--with-net] [--with-stability]
+#   --with-net        额外跑双进程联机测试（需要本机可绑定 UDP 端口）
+#   --with-stability  额外跑多群系挂机稳定性测试（约 2 分钟，发版前/每周回归）
+# 退出码：0=全绿；非 0=有门禁失败。
+set -uo pipefail
+cd "$(dirname "$0")/.."
+GODOT="${GODOT:-godot}"
+WITH_NET=0
+WITH_STABILITY=0
+for arg in "$@"; do
+    [[ "$arg" = "--with-net" ]] && WITH_NET=1
+    [[ "$arg" = "--with-stability" ]] && WITH_STABILITY=1
+done
+FAILED=0
+
+run_gate() {
+    local name="$1"; shift
+    local log err rc
+    log="$(mktemp)"; err="$(mktemp)"
+    echo "=== 门禁：$name ==="
+    "$GODOT" --headless --path . "$@" >"$log" 2>"$err"
+    rc=$?
+    cat "$log"
+    if [[ $rc -ne 0 ]]; then
+        echo "!! $name 退出码 $rc"
+        cat "$err"
+        FAILED=1
+    fi
+    # P1-22：CI 必须把 stderr 里的脚本错误与对象泄漏当作失败（防「假绿」）
+    if grep -Eq "SCRIPT ERROR|Parse Error|ERROR:|leaked instance|Leaked instance" "$err"; then
+        echo "!! $name 的 stderr 存在脚本错误/对象泄漏："
+        cat "$err"
+        FAILED=1
+    fi
+    rm -f "$log" "$err"
+}
+
+# 先导入资源：编辑器/CI 首次运行必须先建立 .godot 导入缓存，否则贴图与字体可能缺失
+"$GODOT" --headless --path . --import >/dev/null 2>&1 || true
+
+run_gate "静态资源与数据校验" -s tests/check_assets.gd
+run_gate "存档兼容（v1→v2）" -s tests/save_compat_test.gd
+run_gate "联机增量同步" -s tests/net_sync_test.gd
+run_gate "轻量单元测试" -s tests/run_unit_tests.gd
+run_gate "主集成回归" -s tests/run_tests.gd
+run_gate "性能基准" -s tests/bench_perf.gd
+run_gate "UI 冒烟" -s tests/smoke_ui_test.gd
+run_gate "优先级 HUD 冒烟" -s tests/pri_hud_test.gd
+run_gate "UI 布局与交互回归" -s tests/ui_regress_test.gd
+
+if [[ "$WITH_STABILITY" -eq 1 ]]; then
+    run_gate "多群系挂机稳定性" -s tests/stability_test.gd -- quick
+fi
+
+if [[ "$WITH_NET" -eq 1 ]]; then
+    echo "=== 门禁：双进程联机 ==="
+    slog="$(mktemp)"; serr="$(mktemp)"; clog="$(mktemp)"; cerr="$(mktemp)"
+    "$GODOT" --headless --path . -s tests/net_test.gd -- server >"$slog" 2>"$serr" &
+    SRV_PID=$!
+    sleep 4
+    "$GODOT" --headless --path . -s tests/net_test.gd -- client >"$clog" 2>"$cerr"
+    CLIENT_RC=$?
+    wait $SRV_PID
+    SERVER_RC=$?
+    cat "$slog" "$clog"
+    if [[ $SERVER_RC -ne 0 || $CLIENT_RC -ne 0 ]]; then
+        echo "!! 联机测试失败 server=$SERVER_RC client=$CLIENT_RC"
+        cat "$serr" "$cerr"
+        FAILED=1
+    fi
+    if grep -Eq "SCRIPT ERROR|Parse Error|ERROR:|leaked instance" "$serr" "$cerr"; then
+        echo "!! 联机测试 stderr 存在错误："
+        grep -E "SCRIPT ERROR|Parse Error|ERROR:|leaked instance" "$serr" "$cerr" | head -20
+        FAILED=1
+    fi
+    rm -f "$slog" "$serr" "$clog" "$cerr"
+fi
+
+if [[ $FAILED -eq 0 ]]; then
+    echo "全部门禁通过 ✅"
+else
+    echo "存在失败门禁 ❌"
+fi
+exit $FAILED

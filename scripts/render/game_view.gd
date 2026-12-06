@@ -1,15 +1,23 @@
 extends Node2D
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 游戏世界渲染：瓦片地图、实体节点、镜头、选择框、指令、特效、昼夜。
 
 const TILE := 32
 const TU := preload("res://scripts/ui/theme_util.gd")
 const ENode := preload("res://scripts/render/entity_node.gd")
 
-enum Mode { NONE, BUILD, ZONE_STOCK, ZONE_FARM, CHOP, MINE, HUNT, DECON, CANCEL, FORAGE, PASTURE, FISH }
+enum Mode { NONE, BUILD, ZONE_STOCK, ZONE_FARM, CHOP, MINE, HUNT, DECON, CANCEL, FORAGE, PASTURE, FISH, ZONE_AREA }
 
 var atlas_tex: Texture2D
 var atlas_map: Dictionary = {}          # name -> Rect2
+var atlas_cell: Dictionary = {}         # name -> Vector2i（atlas 图块坐标）
+var tile_set_res: TileSet = null
 var tile_layer: TileMapLayer
+var flora_layer: TileMapLayer = null    # 静态植被合批层（树/灌木/巨石）
 var floor_layer: Node2D = null
 var zone_layer: Node2D
 var entity_layer: Node2D
@@ -18,10 +26,18 @@ var cursor_layer: Node2D
 var night: CanvasModulate
 var camera: Camera2D
 
-var ent_nodes := {}                     # entity_id -> ENode
+var ent_nodes := {}                     # entity_id -> ENode（仅动态实体）
+var flora_tiles := {}                   # cell -> sprite name（避免重复 set_cell）
+var floor_ids := {}                     # bld_id -> cell（地板建筑缓存，避免每帧全表遍历）
+var pick_pawns: Array = []              # 拾取缓存（每帧刷新一次）
+var pick_animals: Array = []
+var pick_cache_ms := -1
 var mode: int = Mode.NONE
 var mode_def := ""                      # 建筑def / 作物crop
-var paint_cells: Array = []             # 框选拖动中的格子
+var paint_cells: Array = []             # 框选拖动中的格子（预览用）
+var drag_paint := false                 # 左键拖拽批量绘制中
+var paint_start := Vector2i.ZERO
+var paint_now := Vector2i.ZERO
 var selection: Array = []               # 选中的实体 id
 var drag_start := Vector2.ZERO
 var dragging := false
@@ -39,6 +55,7 @@ func _ready() -> void:
 	var data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sprites/atlas.json"))
 	for k in data:
 		atlas_map[k] = Rect2(float(data[k][0]) * TILE, float(data[k][1]) * TILE, TILE, TILE)
+		atlas_cell[k] = Vector2i(int(data[k][0]), int(data[k][1]))
 	light_tex = GradientTexture2D.new()
 	var g := Gradient.new()
 	g.colors = PackedColorArray([Color(1.0, 0.85, 0.55, 0.5), Color(1.0, 0.8, 0.4, 0.0)])
@@ -54,8 +71,12 @@ func rebuild() -> void:
 	for c in get_children():
 		c.queue_free()
 	ent_nodes.clear()
+	flora_tiles.clear()
+	floor_ids.clear()
 	selection.clear()
 	fx_local.clear()
+	pick_pawns.clear()
+	pick_animals.clear()
 	mode = Mode.NONE
 	var w = Session.world
 	if w == null:
@@ -112,36 +133,88 @@ func center_on(cell: Vector2i) -> void:
 		camera.position = Vector2(cell) * TILE + Vector2(TILE / 2.0, TILE / 2.0)
 
 func _build_tilemap(w) -> void:
-	tile_layer = TileMapLayer.new()
-	add_child(tile_layer)
-	var ts := TileSet.new()
-	ts.tile_size = Vector2i(TILE, TILE)
+	# 地形 / 植被 / 地板三层共用同一个 TileSet（图集里所有 32×32 图块都建 tile）
+	tile_set_res = TileSet.new()
+	tile_set_res.tile_size = Vector2i(TILE, TILE)
 	var src := TileSetAtlasSource.new()
 	src.texture = atlas_tex
 	src.texture_region_size = Vector2i(TILE, TILE)
-	for terr in Defs.TERRAIN_TILES:
-		for nm in Defs.TERRAIN_TILES[terr]:
-			# 每个图块（含水动画两帧）都必须建 tile，否则铺格时引用不到 → 灰块
-			if not atlas_map.has(nm):
-				continue
-			var rc: Rect2 = atlas_map[nm]
-			var co := Vector2i(int(rc.position.x / TILE), int(rc.position.y / TILE))
-			src.create_tile(co)
-	ts.add_source(src, 0)
-	tile_layer.tile_set = ts
+	for nm in atlas_cell:
+		src.create_tile(atlas_cell[nm])
+	tile_set_res.add_source(src, 0)
+	tile_layer = TileMapLayer.new()
+	tile_layer.tile_set = tile_set_res
+	add_child(tile_layer)
+	# 植被层紧贴地形之上、地板与实体之下：静态植被合批渲染，不再生成 3,700+ 节点
+	flora_layer = TileMapLayer.new()
+	flora_layer.tile_set = tile_set_res
+	add_child(flora_layer)
 	for y in w.size.y:
 		for x in w.size.x:
-			var terr2: int = w.terrain[w.idx(Vector2i(x, y))]
+			var cell := Vector2i(x, y)
+			var terr2: int = w.terrain[w.idx(cell)]
 			var names: Array = Defs.TERRAIN_TILES[terr2]
 			var vi: int = (x * 7 + y * 13 + terr2) % names.size()
 			var nm2: String = names[vi]
-			var rc3: Rect2 = atlas_map[nm2]
-			tile_layer.set_cell(Vector2i(x, y), 0, Vector2i(int(rc3.position.x / TILE), int(rc3.position.y / TILE)))
+			if atlas_cell.has(nm2):
+				tile_layer.set_cell(cell, 0, atlas_cell[nm2])
+	# 静态植被与地板：重建时一次性全量铺设，之后只按变更队列增量更新
+	for e in w.entities.values():
+		if e.etype == "item":
+			if w._is_static_flora(str(e.item_id)):
+				_set_flora_tile(e.cell, e.sprite_name())
+		elif e.etype == "bld" and bool(Defs.BUILDINGS[e.def_id].get("floor", false)):
+			floor_ids[e.id] = e.cell
+	w.flora_changed.clear()
+	w.floor_changed.clear()
+	if floor_layer != null:
+		floor_layer.queue_redraw()
 	if OS.get_environment("NW_DEBUG") != "":
-		print("[tilemap] used=", tile_layer.get_used_cells().size(),
-			" visible=", tile_layer.is_visible_in_tree(),
-			" sources=", tile_layer.tile_set.get_source_count(),
-			" pos=", tile_layer.global_position, " scale=", tile_layer.global_scale)
+		print("[tilemap] terrain=", tile_layer.get_used_cells().size(),
+			" flora=", flora_layer.get_used_cells().size(),
+			" floors=", floor_ids.size())
+
+## 更新一格植被图块（kind 为空表示清除）
+func _set_flora_tile(c: Vector2i, sprite: String) -> void:
+	if sprite == "":
+		if flora_tiles.has(c):
+			flora_tiles.erase(c)
+			flora_layer.erase_cell(c)
+		return
+	if str(flora_tiles.get(c, "")) == sprite:
+		return
+	if not atlas_cell.has(sprite):
+		return
+	flora_tiles[c] = sprite
+	flora_layer.set_cell(c, 0, atlas_cell[sprite])
+
+## 消费世界侧变更队列：植被增删/结果状态、地板增删
+func _consume_world_changes(w) -> void:
+	if not w.flora_changed.is_empty():
+		for ch in w.flora_changed:
+			var cell: Vector2i = ch[0]
+			var kind: String = str(ch[1])
+			if kind == "":
+				_set_flora_tile(cell, "")
+			else:
+				var e = w.item_index.get(cell, {}).get(kind)
+				_set_flora_tile(cell, e.sprite_name() if e != null else kind)
+		w.flora_changed.clear()
+	if not w.floor_changed.is_empty():
+		for ch2 in w.floor_changed:
+			var cell2: Vector2i = ch2[0]
+			var def: String = str(ch2[1])
+			# 清掉该格旧地板缓存，再登记新地板
+			for fid in floor_ids.keys():
+				if floor_ids[fid] == cell2:
+					floor_ids.erase(fid)
+			if def != "":
+				var bid: int = int(w.floor_cell.get(cell2, 0))
+				if bid != 0 and w.entities.has(bid):
+					floor_ids[bid] = cell2
+		w.floor_changed.clear()
+		if floor_layer != null:
+			floor_layer.queue_redraw()
 
 # ---------------------------------------------------------------- 每帧
 func _process(delta: float) -> void:
@@ -150,12 +223,12 @@ func _process(delta: float) -> void:
 		return
 	walk_t += delta
 	_camera_input(delta)
+	_consume_world_changes(w)
+	_refresh_pick_cache(w)
 	hover_entity = _pick_entity_at(w, mouse_cell())
 	_sync_entities(w, delta)
 	_apply_fx(delta)
 	_update_night(w)
-	if floor_layer != null:
-		floor_layer.queue_redraw()
 	if zone_layer != null:
 		zone_layer.queue_redraw()
 	if cursor_layer != null:
@@ -224,15 +297,28 @@ func _unhandled_input(event: InputEvent) -> void:
 				drag_start = mb.position
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			# Alt+左键：地图标记（联机时队友可见）
+			if mb.alt_pressed:
+				Net.send_ping(mouse_cell())
+				Session.alert.emit("已标记地图位置（队友可见）", "info")
+				get_viewport().set_input_as_handled()
+				return
 			if mode != Mode.NONE:
-				_paint_at(w, mouse_cell())
+				drag_paint = true
+				paint_start = mouse_cell()
+				paint_now = paint_start
+				paint_cells = _cells_in_rect(paint_start, paint_now)
 				get_viewport().set_input_as_handled()
 			else:
 				lmb_down = true
 				lmb_start_screen = mb.position
 		elif mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
 			if mode != Mode.NONE:
-				paint_cells.clear()
+				if drag_paint:
+					drag_paint = false
+					_commit_paint(w)
+					paint_cells.clear()
+				get_viewport().set_input_as_handled()
 			elif lmb_down:
 				lmb_down = false
 				var moved := (mb.position - lmb_start_screen).length()
@@ -245,103 +331,154 @@ func _unhandled_input(event: InputEvent) -> void:
 					box_select(Rect2(a, b - a).abs())
 				get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_right_click(w)
+			_right_click(w, mb.position)
+			# P0-03：game_view 晚于 ui_layer 入树，若不标记已处理，同一次点击会继续
+			# 派发给 context_menu._unhandled_input() 立刻把刚打开的菜单关掉。
+			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if dragging and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
 			camera.position -= (mm.position - drag_start) / camera.zoom.x
 			drag_start = mm.position
-		if mode != Mode.NONE and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			_paint_at(w, mouse_cell())
+		if mode != Mode.NONE and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and drag_paint:
+			paint_now = mouse_cell()
+			paint_cells = _cells_in_rect(paint_start, paint_now)
 	elif event is InputEventKey and event.pressed:
-		var k := (event as InputEventKey).keycode
-		if k == KEY_SPACE:
+		var ke := event as InputEventKey
+		# 输入框聚焦时不吃快捷键（聊天/筛选里打字不应触发征召与暂停）
+		if ke.echo or _text_input_focused():
+			return
+		var k := ke.keycode
+		# 快捷键全部走 AppSettings 的可自定义映射（Sprint C）
+		if k == AppSettings.key_of("pause"):
 			Session.request_command({"op": "speed", "v": 0 if w.speed > 0 else 1})
 			get_viewport().set_input_as_handled()
-		elif k == KEY_1:
+		elif k == AppSettings.key_of("speed1"):
 			Session.request_command({"op": "speed", "v": 1})
-		elif k == KEY_2:
+		elif k == AppSettings.key_of("speed2"):
 			Session.request_command({"op": "speed", "v": 2})
-		elif k == KEY_3:
+		elif k == AppSettings.key_of("speed3"):
 			Session.request_command({"op": "speed", "v": 3})
-		elif k == KEY_D:
+		elif k == AppSettings.key_of("draft"):
 			_toggle_draft()
-		elif k == KEY_C or k == KEY_P:
+			get_viewport().set_input_as_handled()
+		elif k == AppSettings.key_of("colonists"):
 			var hud2 = get_tree().root.get_node_or_null("Main").hud
 			if hud2 != null:
 				hud2.toggle_priority()
 			get_viewport().set_input_as_handled()
-		elif k == KEY_H:
+		elif k == AppSettings.key_of("ping"):
+			Net.send_ping(cell_at_screen(get_viewport().get_mouse_position()))
+			Session.alert.emit("已标记地图位置（队友可见）", "info")
+			get_viewport().set_input_as_handled()
+		elif k == AppSettings.key_of("help"):
 			var hud2 = get_tree().root.get_node_or_null("Main").hud
 			if hud2 != null:
 				hud2.help_overlay.toggle()
 			get_viewport().set_input_as_handled()
-		elif k == KEY_ESCAPE and mode != Mode.NONE:
+		elif k == AppSettings.key_of("menu") and mode != Mode.NONE:
 			mode = Mode.NONE
 			get_viewport().set_input_as_handled()
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and mode != Mode.NONE:
-		pass
+
+## 是否有文本输入控件正在接收键盘（快捷键盘事件不应抢占）
+func _text_input_focused() -> bool:
+	var fo: Control = get_viewport().gui_get_focus_owner()
+	return fo is LineEdit or fo is TextEdit
 
 func mouse_cell() -> Vector2i:
 	var m := get_global_mouse_position()
 	return Vector2i(int(floor(m.x / TILE)), int(floor(m.y / TILE)))
+
+## 屏幕坐标 → 格子（必须用事件自带的 position：合成事件/回放输入不会更新鼠标位置）
+func cell_at_screen(pos: Vector2) -> Vector2i:
+	var wp: Vector2 = get_canvas_transform().affine_inverse() * pos
+	return Vector2i(int(floor(wp.x / TILE)), int(floor(wp.y / TILE)))
 
 # ---------------------------------------------------------------- 放置/绘制模式
 func enter_mode(m: int, def := "") -> void:
 	mode = m
 	mode_def = def
 
-func _paint_at(w, cell: Vector2i) -> void:
-	if not w.in_bounds(cell):
+## 计算矩形范围内的全部格子（夹在地图内）
+func _cells_in_rect(a: Vector2i, b: Vector2i) -> Array:
+	var w = Session.world
+	if w == null:
+		return []
+	var x0: int = mini(a.x, b.x)
+	var x1: int = maxi(a.x, b.x)
+	var y0: int = mini(a.y, b.y)
+	var y1: int = maxi(a.y, b.y)
+	x0 = clampi(x0, 0, w.size.x - 1)
+	x1 = clampi(x1, 0, w.size.x - 1)
+	y0 = clampi(y0, 0, w.size.y - 1)
+	y1 = clampi(y1, 0, w.size.y - 1)
+	var out: Array = []
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			out.append(Vector2i(x, y))
+	return out
+
+## 松手时一次性提交矩形框内的全部操作（原先逐格 RPC，快速拖动会漏格）
+func _commit_paint(w) -> void:
+	if paint_cells.is_empty():
 		return
-	if paint_cells.has(cell):
-		return
-	paint_cells.append(cell)
+	var cells: Array = []
+	for c in paint_cells:
+		cells.append([c.x, c.y])
+	var start: Vector2i = paint_cells[0]
 	match mode:
 		Mode.BUILD:
-			Session.request_command({"op": "build", "def": mode_def, "cells": [[cell.x, cell.y]]})
+			Session.request_command({"op": "build", "def": mode_def, "cells": cells})
 		Mode.ZONE_STOCK:
-			Session.request_command({"op": "zone_stock", "cells": [[cell.x, cell.y]], "on": true})
+			Session.request_command({"op": "zone_stock", "cells": cells, "on": true})
 		Mode.ZONE_FARM:
-			Session.request_command({"op": "zone_farm", "cells": [[cell.x, cell.y]], "on": true, "crop": mode_def})
+			Session.request_command({"op": "zone_farm", "cells": cells, "on": true, "crop": mode_def})
 		Mode.CHOP:
-			Session.request_command({"op": "chop", "cells": [[cell.x, cell.y]], "on": true})
+			Session.request_command({"op": "chop", "cells": cells, "on": true})
 		Mode.MINE:
-			Session.request_command({"op": "mine", "cells": [[cell.x, cell.y]], "on": true})
+			Session.request_command({"op": "mine", "cells": cells, "on": true})
 		Mode.FORAGE:
-			Session.request_command({"op": "forage", "cells": [[cell.x, cell.y]], "on": true})
+			Session.request_command({"op": "forage", "cells": cells, "on": true})
 		Mode.PASTURE:
-			Session.request_command({"op": "zone_pasture", "cells": [[cell.x, cell.y]], "on": true})
+			Session.request_command({"op": "zone_pasture", "cells": cells, "on": true})
+		Mode.ZONE_AREA:
+			Session.request_command({"op": "zone_area", "cells": cells, "on": true})
 		Mode.FISH:
 			# 捕鱼点画在水面格上（水不可通行，pawn 会站到岸边）
-			Session.request_command({"op": "fish", "cells": [[cell.x, cell.y]], "on": true})
+			Session.request_command({"op": "fish", "cells": cells, "on": true})
 		Mode.DECON:
-			if w.bld_cell.has(cell):
-				Session.request_command({"op": "decon", "ids": [w.bld_cell[cell]], "on": true})
+			var ids: Array = []
+			for c in paint_cells:
+				if w.bld_cell.has(c):
+					ids.append(int(w.bld_cell[c]))
+				if w.floor_cell.has(c):
+					ids.append(int(w.floor_cell[c]))
+			if not ids.is_empty():
+				Session.request_command({"op": "decon", "ids": ids, "on": true})
 		Mode.CANCEL:
-			Session.request_command({"op": "chop", "cells": [[cell.x, cell.y]], "on": false})
-			Session.request_command({"op": "mine", "cells": [[cell.x, cell.y]], "on": false})
-			Session.request_command({"op": "forage", "cells": [[cell.x, cell.y]], "on": false})
-			Session.request_command({"op": "clear_bush", "cells": [[cell.x, cell.y]], "on": false})
-			Session.request_command({"op": "zone_stock", "cells": [[cell.x, cell.y]], "on": false})
-			Session.request_command({"op": "zone_farm", "cells": [[cell.x, cell.y]], "on": false, "crop": "corn"})
-			Session.request_command({"op": "zone_pasture", "cells": [[cell.x, cell.y]], "on": false})
-			Session.request_command({"op": "fish", "cells": [[cell.x, cell.y]], "on": false})
-			if w.bld_cell.has(cell):
-				Session.request_command({"op": "decon", "ids": [w.bld_cell[cell]], "on": false})
+			for op_name in ["chop", "mine", "forage", "clear_bush", "zone_stock",
+					"zone_farm", "zone_pasture", "zone_area", "fish"]:
+				Session.request_command({"op": op_name, "cells": cells, "on": false, "crop": "corn"})
+			var ids2: Array = []
+			for c2 in paint_cells:
+				if w.bld_cell.has(c2):
+					ids2.append(int(w.bld_cell[c2]))
+				if w.floor_cell.has(c2):
+					ids2.append(int(w.floor_cell[c2]))
+			if not ids2.is_empty():
+				Session.request_command({"op": "decon", "ids": ids2, "on": false})
 		Mode.HUNT:
-			var tgt = _pick_entity_at(w, cell)
+			var tgt = _pick_entity_at(w, start)
 			if tgt != null and tgt.etype == "animal":
 				Session.request_command({"op": "hunt", "id": tgt.id, "on": true})
-				push_local_fx("order_atk", Vector2(cell) * TILE + Vector2(16, 16))
+				push_local_fx("order_atk", Vector2(start) * TILE + Vector2(16, 16))
 
-func _right_click(w) -> void:
+func _right_click(w, screen_pos: Vector2) -> void:
 	if mode != Mode.NONE:
 		mode = Mode.NONE
 		return
-	var cell := mouse_cell()
+	var cell := cell_at_screen(screen_pos)
 	var target = _pick_entity_at(w, cell)
-	var screen_pos: Vector2 = get_canvas_transform() * (Vector2(cell) * TILE + Vector2(16, 16))
 	var hud = get_tree().root.get_node_or_null("Main").hud
 	# 征召中的殖民者：移动/攻击指令（商人是特例——打开交易菜单）
 	var drafted: Array = []
@@ -378,7 +515,7 @@ func _toggle_draft() -> void:
 
 # ---------------------------------------------------------------- 选择
 func _click_select(w, screen_pos: Vector2) -> void:
-	var cell := mouse_cell()
+	var cell := cell_at_screen(screen_pos)
 	var e = _pick_entity_at(w, cell)
 	selection.clear()
 	if e != null:
@@ -389,42 +526,76 @@ func _click_select(w, screen_pos: Vector2) -> void:
 		pass
 	hud_refresh_selection()
 
+## 每帧刷新一次拾取缓存：只收集人物/动物（<40），不再遍历全表 3,700+ 实体
+func _refresh_pick_cache(w) -> void:
+	var now := Time.get_ticks_msec()
+	if now == pick_cache_ms:
+		return
+	pick_cache_ms = now
+	pick_pawns.clear()
+	pick_animals.clear()
+	var src: Array = w.dynamic_ids.keys()
+	for id in src:
+		var e = w.entities.get(int(id))
+		if e == null:
+			continue
+		if e.etype == "pawn":
+			pick_pawns.append(e)
+		elif e.etype == "animal":
+			pick_animals.append(e)
+
 func _pick_entity_at(w, cell: Vector2i):
-	# 人物/动物按视觉位置（可能处于两格之间）判定，建筑/物品按格子判定；
-	# 同类候选取离点击点最近者（两个殖民者重叠时点到谁就选谁）
+	# 人物/动物按视觉位置（可能处于两格之间）判定；建筑/物品按格子 O(1) 查索引。
+	# 原先每帧遍历 3,700+ 实体是帧率崩溃的主因之一。
 	var best = null
 	var best_pri := -1
 	var best_d := 1e18
 	var click_px: Vector2 = Vector2(cell) * TILE + Vector2(TILE * 0.5, TILE * 0.5)
-	for e in w.entities.values():
-		var pri := -1
-		var radial := false
-		if e.etype == "pawn":
-			pri = 4
-			radial = true
-		elif e.etype == "animal":
-			pri = 3
-			radial = true
-		elif e.etype == "bld":
-			pri = 2
-		elif e.etype == "item":
-			pri = 0 if e.item_id.begins_with("_") else 1
-		if pri < 0:
-			continue
-		var hit := false
-		var d := 0.0
-		if radial:
+	var lists: Array = [pick_pawns, pick_animals]
+	var pris: Array = [4, 3]
+	for li in 2:
+		for e in lists[li]:
+			if e.etype == "pawn" and (e.dead or bool(e.get("leaving"))):
+				continue
+			if e.etype == "animal" and float(e.hp) <= 0.0:
+				continue
 			var c: Vector2 = Vector2(e.rpos.x * TILE, e.rpos.y * TILE)
-			d = c.distance_to(click_px)
-			hit = d <= TILE * 0.72
-		else:
-			hit = e.cell == cell
-		if not hit:
-			continue
-		if pri > best_pri or (pri == best_pri and d < best_d):
-			best_pri = pri
-			best_d = d
-			best = e
+			var d: float = c.distance_to(click_px)
+			if d > TILE * 0.72:
+				continue
+			if int(pris[li]) > best_pri or (int(pris[li]) == best_pri and d < best_d):
+				best_pri = int(pris[li])
+				best_d = d
+				best = e
+	# 建筑：格子索引直查
+	var bid: int = int(w.bld_cell.get(cell, 0))
+	if bid != 0:
+		var b = w.entities.get(bid)
+		if b != null and best_pri < 2:
+			best_pri = 2
+			best = b
+	# 地板层：与其他都未命中时可选（便于右键拆除/查看）
+	if best_pri < 2 and w.floor_cell.has(cell):
+		var fl = w.entities.get(int(w.floor_cell[cell]))
+		if fl != null and best_pri < 1:
+			best = fl
+			best_pri = 0
+	# 物品/植被：同格可混放多堆，优先非植被（物资）再植被
+	if best_pri < 2:
+		var cell_map: Dictionary = w.item_index.get(cell, {})
+		var chosen = null
+		var chosen_pri := -1
+		for iid in cell_map:
+			var e2 = cell_map[iid]
+			if e2 == null or not is_instance_valid(e2) or not w.entities.has(e2.id):
+				continue
+			var pri2: int = 0 if str(iid).begins_with("_") else 1
+			if pri2 > chosen_pri:
+				chosen_pri = pri2
+				chosen = e2
+		if chosen != null:
+			best = chosen
+			best_pri = chosen_pri
 	return best
 
 func box_select(rect: Rect2) -> void:
@@ -459,10 +630,17 @@ func selected_colonists(w) -> Array:
 	return out
 
 # ---------------------------------------------------------------- 实体节点
+## 只为动态实体维护节点（人/动物/建筑/地面物资，通常 <200 个）；
+## 静态植被已由 FloraTileMapLayer 合批渲染，场景树规模从 3,800+ 降到 <200。
 func _sync_entities(w, delta: float) -> void:
-	var seen := {}
-	for e in w.entities.values():
-		seen[e.id] = true
+	for id in w.dynamic_ids.keys():
+		var e = w.entities.get(int(id))
+		if e == null:
+			continue
+		# P1-17：地板由 FloorLayer 专门绘制，绝不能再建 ENode——
+		# 否则地板会在 entity_layer 上再画一遍，盖住农田/储物区以及站在格上半部的人物。
+		if e.etype == "bld" and bool(Defs.BUILDINGS.get(e.def_id, {}).get("floor", false)):
+			continue
 		var node = ent_nodes.get(e.id)
 		if node == null:
 			node = ENode.new()
@@ -477,17 +655,28 @@ func _sync_entities(w, delta: float) -> void:
 			e.rpos = e.rpos.lerp(e.pos, minf(1.0, delta * 9.0))
 		node.update_from(e, w, walk_t)
 	for id in ent_nodes.keys():
-		if not seen.has(id):
+		if not w.entities.has(id):
 			ent_nodes[id].queue_free()
 			ent_nodes.erase(id)
 
 func _apply_fx(delta: float) -> void:
 	var w = Session.world
-	# 权威端/副本端的新特效进入本地队列
+	# 权威端/副本端的新特效进入本地队列（render_fx 与联机 net_fx 分离消费）
 	if w != null:
-		for f in w.fx:
+		for f in w.render_fx:
 			fx_local.append({"k": f.k, "a": f.a * TILE, "b": f.b * TILE if f.has("b") else Vector2.ZERO, "born": Time.get_ticks_msec()})
-		w.fx.clear()
+			# 战斗/建造音效：带节流，避免齐射刷爆音轨
+			match str(f.k):
+				"shot":
+					Sfx.play_fx("shot")
+				"arrow":
+					Sfx.play_fx("arrow")
+				"hit":
+					Sfx.play_fx("hit")
+				"build":
+					# P1-21：建造音效此前从未播放（合成好了却没人调用）
+					Sfx.play("build", 0.9)
+		w.render_fx.clear()
 	var now := Time.get_ticks_msec()
 	while fx_local.size() > 0 and now - int(fx_local[0].born) > 600:
 		fx_local.pop_front()
@@ -509,28 +698,22 @@ func _update_night(w) -> void:
 	night.color = col
 
 # ---------------------------------------------------------------- 自绘层
-## 地板图层：压在瓦片之上、实体之下（地板是贴地装饰）
+## 地板图层：压在瓦片之上、实体之下（地板是贴地装饰）。仅遍历地板缓存，不再每帧全表扫描。
 class FloorLayer extends Node2D:
 	var view
-	var _fl_logged := false
 	func _draw() -> void:
 		var w = Session.world
 		if w == null:
 			return
-		var _flcount := 0
-		for e in w.entities.values():
-			if e.etype != "bld" \
-					or not bool(Defs.BUILDINGS[e.def_id].get("floor", false)):
+		for bid in view.floor_ids.keys():
+			var e = w.entities.get(int(bid))
+			if e == null or e.etype != "bld":
 				continue
 			var rc: Rect2 = view.atlas_map.get(
 					Defs.SPRITE_OF_BUILDING.get(e.def_id, ""), Rect2())
 			var col := Color(1, 1, 1, 0.5) if e.state == "bp" else Color(1, 1, 1, 1)
 			draw_texture_rect_region(view.atlas_tex,
 					Rect2(Vector2(e.cell) * view.TILE, Vector2(view.TILE, view.TILE)), rc, col)
-			_flcount += 1
-		if _flcount > 0 and not _fl_logged:
-			_fl_logged = true
-			print("DBG FloorLayer drew ", _flcount, " floors")
 
 class ZoneLayer extends Node2D:
 	var view
@@ -572,6 +755,15 @@ class ZoneLayer extends Node2D:
 		# 捕鱼点：蓝色角标
 		for c in w.fish_des:
 			_mark(c, Color(0.35, 0.75, 0.95))
+		# 安全区：绿色半透明底纹（避难时平民会躲进来）
+		for c in w.activity_area:
+			var ap := Vector2(c) * TILE
+			draw_rect(Rect2(ap, Vector2(TILE, TILE)), Color(0.35, 0.85, 0.5, 0.14), true)
+			draw_rect(Rect2(ap, Vector2(TILE, TILE)), Color(0.40, 0.90, 0.55, 0.40), false, 1.0)
+		if w.shelter:
+			for c in w.activity_area:
+				var sp := Vector2(c) * TILE
+				draw_rect(Rect2(sp + Vector2(3, 3), Vector2(5, 2)), Color(0.9, 0.95, 0.6, 0.8))
 		# 野火：燃烧树覆盖层+橙色警报框
 		for c in w.fires:
 			var fp := Vector2(c) * TILE
@@ -638,6 +830,48 @@ class CursorLayer extends Node2D:
 		if w == null:
 			return
 		var cell: Vector2i = view.mouse_cell()
+		# 拖拽批量绘制：整体虚线框 + 每格蓝图预览 + 格数提示
+		if view.drag_paint and not view.paint_cells.is_empty():
+			var a: Vector2i = view.paint_start
+			var b: Vector2i = view.paint_now
+			var r0 := Vector2(mini(a.x, b.x), mini(a.y, b.y)) * TILE
+			var r1 := Vector2(maxi(a.x, b.x), maxi(a.y, b.y)) * TILE + Vector2(TILE, TILE)
+			var rect := Rect2(r0, r1 - r0)
+			draw_rect(rect, Color(0.45, 0.9, 0.45, 0.10), true)
+			draw_rect(rect, Color(0.5, 0.95, 0.5, 0.85), false, 1.6)
+			var n: int = view.paint_cells.size()
+			if view.mode == view.Mode.BUILD and n <= 400:
+				var rc: Rect2 = view.atlas_map.get(Defs.SPRITE_OF_BUILDING.get(view.mode_def, ""), Rect2())
+				var okc := Color(1, 1, 1, 0.5)
+				for c in view.paint_cells:
+					okc = Color(0.45, 0.95, 0.45, 0.35) if w.can_build_at(c, view.mode_def) else Color(0.95, 0.3, 0.3, 0.35)
+					draw_texture_rect_region(view.atlas_tex, Rect2(Vector2(c) * TILE, Vector2(TILE, TILE)), rc, okc)
+			elif view.mode == view.Mode.ZONE_STOCK or view.mode == view.Mode.PASTURE \
+					or view.mode == view.Mode.ZONE_FARM or view.mode == view.Mode.ZONE_AREA:
+				for c2 in view.paint_cells:
+					draw_rect(Rect2(Vector2(c2) * TILE, Vector2(TILE, TILE)), Color(0.45, 0.85, 0.95, 0.18), true)
+			if n > 1:
+				var f := ThemeDB.fallback_font
+				draw_string(f, r0 + Vector2(4, -4), "%d 格" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 1, 0.85, 0.95))
+		# Sprint C：世界空间的地图标记脉冲圈（本地与队友都可见）
+		var now_ms := Time.get_ticks_msec()
+		for pg in Net.pings:
+			var pcell: Vector2i = pg.get("cell", Vector2i.ZERO)
+			var left: float = float(int(pg.get("until", 0)) - now_ms) / 3000.0
+			if left <= 0.0:
+				continue
+			var pcol: Color = pg.get("color", Color(1, 0.9, 0.4))
+			var center := Vector2(pcell) * TILE + Vector2(TILE * 0.5, TILE * 0.5)
+			var rad: float = TILE * (0.7 + (1.0 - left) * 1.8)
+			draw_arc(center, rad, 0.0, TAU, 28, Color(pcol.r, pcol.g, pcol.b, left), 2.0)
+			draw_circle(center, 2.5, Color(pcol.r, pcol.g, pcol.b, left))
+		# 队友视角框（联机协作）
+		for pid in Net.peer_cursors:
+			var cur: Dictionary = Net.peer_cursors[pid]
+			var ccell: Vector2i = cur.get("cell", Vector2i.ZERO)
+			var ccol: Color = Net.COLORS[int(cur.get("color", 0)) % Net.COLORS.size()]
+			draw_rect(Rect2(Vector2(ccell) * TILE, Vector2(TILE * 12, TILE * 7)),
+				Color(ccol.r, ccol.g, ccol.b, 0.5), false, 1.4)
 		if w.in_bounds(cell):
 			var pos := Vector2(cell) * TILE
 			var ok := true

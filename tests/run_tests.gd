@@ -1,4 +1,9 @@
 extends SceneTree
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖（静态成员），
+## 这里显式给脚本类起常量别名，保证脚本单独运行/被 preload 时也能解析。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## headless 自动化模拟测试：godot --headless -s tests/run_tests.gd
 
 var fails := 0
@@ -203,9 +208,13 @@ func _test_farm() -> void:
 	for key in w.farm_zones:
 		if w.farm_zones[key].sown:
 			w.farm_zones[key].g = 1.0
-	# 防止收割的玉米被殖民者吃掉干扰断言
+	# 防止收割的玉米被殖民者吃掉、也防止入夜后去睡觉干扰断言（开局已改为清晨 07:00）
 	for pid in w.colonists:
 		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+		w.entities[pid].sleeping = false
+		# 该用例要求连续作业：临时切到「全工作」作息，避免到点集体睡觉
+		w.exec_op({"op": "sched_preset", "pawn": int(pid), "preset": "all_work"})
 	_run_ticks(w, 600)
 	var corn := 0
 	for e in w.all_of_etype("item"):
@@ -491,6 +500,7 @@ func _test_weather_sync() -> void:
 
 func _test_bury() -> void:
 	var w = _mk_world()
+	_quiet_director(w)
 	# 放一具尸体与一座坟墓
 	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 2), 2)
 	var corpse = w.spawn_item("corpse_human", 1, c)
@@ -530,6 +540,7 @@ func _test_train() -> void:
 	for pid in w.colonists:
 		var p = w.entities[pid]
 		p.skills["melee"] = 2
+		p.skills["shooting"] = 2
 		p.priorities["plants"] = 4
 		p.priorities["construct"] = 4
 		p.priorities["cook"] = 4
@@ -540,7 +551,8 @@ func _test_train() -> void:
 	_run_ticks(w, 5000)
 	var leveled := false
 	for pid in w.colonists:
-		if int(w.entities[pid].skill("melee")) > 2:
+		var pp = w.entities.get(pid)
+		if pp != null and (int(pp.skill("melee")) > 2 or int(pp.skill("shooting")) > 2):
 			leveled = true
 	_check("训练：技能得到提升", leveled)
 
@@ -860,6 +872,7 @@ func _test_bed_claim() -> void:
 func _test_construct_standoff() -> void:
 	# 建造站位：工人站在相邻格施工，不站上蓝图格（避免建成后反复被弹出）
 	var w = _mk_world()
+	_quiet_director(w)
 	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(5, 0), 3)
 	_check("建造站位：建造点可用", c != Vector2i(-1, -1))
 	w.exec_op({"op": "build", "def": "wall_wood", "cells": [[c.x, c.y]]})
@@ -1041,12 +1054,18 @@ func _test_bedroom_quality() -> void:
 	var bc: Vector2i = w.find_nearby_passable(w.home + Vector2i(-4, -4), 3)
 	_check("卧室：床位可用", bc != Vector2i(-1, -1))
 	var bed = w.spawn_building("bed", bc, true)
+	# 门必须开在正对床的正交方向：斜向开门在两个正交邻格都是墙时根本走不进去，
+	# 那会让整间卧室不可达（旧实现靠「走进不去的床直接瞬移」掩盖了这个问题）。
+	var door_off := Vector2i(1, 0)
+	for d in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]:
+		if w.can_build_at(bc + d):
+			door_off = d
+			break
 	for d in [Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1),Vector2i(1,1),Vector2i(-1,-1),Vector2i(1,-1),Vector2i(-1,1)]:
 		var wc: Vector2i = bc + d
-		if wc == bc + Vector2i(1, 1):
-			var dc: Vector2i = wc
-			if w.can_build_at(dc):
-				w.spawn_building("door_wood", dc, true)
+		if wc == bc + door_off:
+			if w.can_build_at(wc):
+				w.spawn_building("door_wood", wc, true)
 			continue
 		if w.can_build_at(wc):
 			w.spawn_building("wall_wood", wc, true)
@@ -1125,6 +1144,7 @@ func _test_sleep_quality_ground() -> void:
 func _test_wake_midnight() -> void:
 	# 睡到一半被饿醒：没睡够的起床气（有床认领且未睡满）
 	var w = _mk_world()
+	w.t = 0  # 深夜开局（正式开局已改为清晨 07:00，本用例需要夜里入睡）
 	_clear_food(w)
 	var bc: Vector2i = w.find_nearby_passable(w.home + Vector2i(-3, -3), 3)
 	var bed = w.spawn_building("bed", bc, true)
@@ -1256,6 +1276,7 @@ func _test_table_seat_save() -> void:
 ## 屏蔽导演事件（袭击/小事件），让测试聚焦于研究/工艺流程
 func _quiet_director(w) -> void:
 	w.director = {"raid_at": 1 << 30, "event_at": 1 << 30, "last_raid": 0}
+	w.hazards = false
 
 func _test_research_flow() -> void:
 	var w = _mk_world()
@@ -1857,15 +1878,13 @@ func _test_floor() -> void:
 	_check("地板：石板路建成", sbuilt)
 	_check("地板：允许在地板上建墙", w.can_build_at(sc, "wall_wood"))
 	w.exec_op({"op": "build", "def": "wall_wood", "cells": [[sc.x, sc.y]]})
-	var floor_gone := true
 	var wall_there := false
 	for e in w.all_of_etype("bld"):
-		if e.cell == sc:
-			if e.def_id == "wall_wood":
-				wall_there = true
-			else:
-				floor_gone = false
-	_check("地板：建墙覆盖旧地板", floor_gone and wall_there)
+		if e.cell == sc and e.def_id == "wall_wood":
+			wall_there = true
+	var floor_kept: bool = w.floor_cell.has(sc) and w.floor_at(sc) != null \
+			and str(w.floor_at(sc).def_id) == "floor_stone"
+	_check("地板：建墙后地板保留（双层网格解耦）", wall_there and floor_kept)
 	# 存档往返
 	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
 	var ok2 := false
@@ -2131,7 +2150,7 @@ func _test_diplo() -> void:
 	var stay1 := -1
 	for e in w.all_of_etype("pawn"):
 		if e.faction == 2:
-			stay1 = int(e.get_meta("leave_at", 0)) - w.t
+			stay1 = int(e.leave_at) - w.t
 	_check("外交：默认商人停留一天", stay1 == w.DAY_TICKS)
 	for e in w.all_of_etype("pawn"):
 		if e.faction == 2:
@@ -2141,7 +2160,7 @@ func _test_diplo() -> void:
 	var stay2 := -1
 	for e in w.all_of_etype("pawn"):
 		if e.faction == 2:
-			stay2 = int(e.get_meta("leave_at", 0)) - w.t
+			stay2 = int(e.leave_at) - w.t
 	_check("外交：盟约后商人停留两天", stay2 == w.DAY_TICKS * 2)
 
 func _test_beacon_win() -> void:

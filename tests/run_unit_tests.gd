@@ -1,0 +1,1488 @@
+extends SceneTree
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖（静态成员），
+## 这里显式给脚本类起常量别名，保证脚本单独运行/被 preload 时也能解析。
+const Defs := preload("res://scripts/data/defs.gd")
+
+## 轻量单元测试（48×48 小地图夹具，目标 < 20 秒）：
+##   godot --headless --path . -s tests/run_unit_tests.gd
+## 覆盖 Phase 0 修复点：铁矿链、搬运送货、耗时结算、睡眠质量、房间正交泛洪、
+## 存档字段往返、联机增量（脏集合/索引/心情格式）、商人死亡统计、灶台进食扣库存等。
+
+var fails := 0
+var passes := 0
+var t0 := 0
+
+func _initialize() -> void:
+	await process_frame
+	t0 = Time.get_ticks_msec()
+	print("=== 新世界 轻量单元测试 ===")
+	_test_world_defaults()
+	_test_iron_mining()
+	_test_iron_tech_gate()
+	_test_job_progress_time()
+	_test_haul_inv_deliver()
+	_test_sleep_quality_repeatable()
+	_test_bush_regrow_speed()
+	_test_room_orthogonal()
+	_test_animal_save_roundtrip()
+	_test_item_save_roundtrip()
+	_test_pawn_save_roundtrip()
+	_test_net_dirty_delta()
+	_test_net_mood_buffs()
+	_test_net_indexes_consistency()
+	_test_merchant_death_not_raider()
+	_test_stove_eat_consumes()
+	_test_rescue_mood_on_bed()
+	_test_save_delete_latest()
+	_test_floor_layer_coexist()
+	_test_floor_speed_bonus()
+	_test_firefight()
+	_test_food_spoilage()
+	_test_bills()
+	_test_work_priority_disable()
+	_test_stock_filters()
+	_test_schedule()
+	_test_shelter_area()
+	_test_health()
+	_test_armor()
+	_test_surgery()
+	_test_defense()
+	_test_raider_roles()
+	_test_factions()
+	_test_caravan()
+	_test_biomes_start()
+	_test_endings()
+	_test_history()
+	_test_audio()
+	_test_coop()
+	# ── Sprint A：P0 回归 ──
+	_test_p0_burner_target()
+	_test_p0_construct_astar()
+	_test_p0_hostile_doors()
+	_test_p0_sleep_wake_loop()
+	_test_p0_carrying_release()
+	_test_p0_cook_guard()
+	# ── Sprint B 早期回归 ──
+	_test_p1_equip_stack()
+	_test_p1_armor_vs_gun()
+	_test_p1_best_weapon()
+	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
+	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
+	quit(1 if fails > 0 else 0)
+
+func _check(name: String, ok: bool) -> void:
+	if ok:
+		passes += 1
+		print("  [通过] ", name)
+	else:
+		fails += 1
+		print("  [失败] ", name)
+
+func _mk_world(seed_v: int = 12345):
+	var W = load("res://scripts/sim/world.gd")
+	var w = W.new()
+	w.size = Vector2i(48, 48)
+	w.hazards = false  # 单测关闭野火/倒树等随机灾害，保证确定性
+	w.generate(seed_v)
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v + 1
+	for i in 3:
+		var data: Dictionary = gen.gen_data(rng, i == 0)
+		var ang := TAU / 3.0 * i
+		var c: Vector2i = w.home + Vector2i(int(cos(ang) * 2.5), int(sin(ang) * 2.5))
+		c = w.find_nearby_passable(c, 3)
+		w.spawn_colonist(data, c)
+	return w
+
+func _run_ticks(w, n: int) -> void:
+	for i in n:
+		if w.over:
+			return
+		w.tick()
+
+# ---------------------------------------------------------------- 基础
+func _test_world_defaults() -> void:
+	var w = load("res://scripts/sim/world.gd").new()
+	_check("默认地图 144×144", w.size == Vector2i(144, 144))
+	_check("开局清晨 07:00（不再午夜开局）", w.t == 700 and w.clock_text().begins_with("07:"))
+	_check("开局为旱季", w.season == "dry")
+
+# ---------------------------------------------------------------- P0-01 铁矿
+func _test_iron_mining() -> void:
+	var w = _mk_world(7001)
+	# 清掉美洲豹等捕食者并冻结事件导演：避免随机袭击/伤病影响采铁产出断言
+	for e in w.all_of_etype("animal"):
+		if e.temper == "predator":
+			w.remove_entity(e)
+	w.director = {"raid_at": 1 << 30, "event_at": 1 << 30, "last_raid": 0}
+	w.research_done.append("i_iron")
+	# 找一块铁矿脉（没有就人造一块）
+	var iron = null
+	for e in w.all_of_etype("item"):
+		if e.item_id == "_boulder_iron":
+			iron = e
+			break
+	if iron == null:
+		var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(5, 5), 3)
+		w.spawn_item("_boulder_iron", 1, c)
+		w.block_cell[c] = w.item_index[c]["_boulder_iron"].id
+		iron = w.item_index[c]["_boulder_iron"]
+	w.exec_op({"op": "mine", "cells": [[iron.cell.x, iron.cell.y]], "on": true})
+	_check("铁矿：可标记开采", w.mine_des.has(iron.cell))
+	for pid in w.colonists:
+		w.entities[pid].priorities["construct"] = 1
+	var iron_before: int = w.count_item("iron")
+	_run_ticks(w, 2400)
+	_check("铁矿：开采产出铁（技能/耗时正常）", w.count_item("iron") > iron_before)
+
+func _test_iron_tech_gate() -> void:
+	var w = _mk_world(7002)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(4, 4), 3)
+	w.spawn_item("_boulder_iron", 1, c)
+	w.block_cell[c] = w.item_index[c]["_boulder_iron"].id
+	var bid: int = w.item_index[c]["_boulder_iron"].id
+	w.exec_op({"op": "mine", "cells": [[c.x, c.y]], "on": true})
+	_check("铁矿：未研究铁器时禁止标记", not w.mine_des.has(c))
+	# 即使强行写入标记，认领后的任务也会被放弃（不会永远卡住）
+	w.mine_des[c] = true
+	w.board.rescan()
+	var j = w.board.jobs.values().filter(func(jj): return str(jj.type) == "mine")
+	_check("铁矿：未研究时不发布采矿任务", j.is_empty())
+	w.mine_des.erase(c)
+	_check("铁矿：矿脉仍在（未被误删）", w.entities.has(bid))
+
+# ---------------------------------------------------------------- P1-03 工作耗时
+func _test_job_progress_time() -> void:
+	var w = _mk_world(7003)
+	# 农田播种：进入 work 阶段后必须先累积工时，不能瞬间完成
+	var c: Vector2i = w.home + Vector2i(2, 2)
+	c = w.find_nearby_passable(c, 2)
+	w.farm_zones[c] = {"crop": "corn", "g": 0.0, "sown": false}
+	var p = w.entities[w.colonists[0]]
+	p.cell = c
+	p.pos = Vector2(c) + Vector2(0.5, 0.5)
+	p.job = {"type": "sow", "target": 0, "cell": [c.x, c.y], "stage": "work", "need": 1.6, "wt": 0.0}
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	AI._do_sow(w, p)
+	_check("播种：首 tick 不会瞬完成", not w.farm_zones[c].sown)
+	for i in 30:
+		if p.job.is_empty():
+			break
+		AI._do_sow(w, p)
+	_check("播种：累积工时后完成", w.farm_zones[c].sown)
+
+# ---------------------------------------------------------------- P0-10 搬运送货
+func _test_haul_inv_deliver() -> void:
+	var w = _mk_world(7004)
+	var stove_pos: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 3), 3)
+	var stove = w.spawn_building("campfire", stove_pos, true)
+	stove.inv["meal"] = 1
+	var dest: Vector2i = w.find_nearby_passable(w.home + Vector2i(4, 0), 2)
+	w.stock_zones.clear()
+	w.stock_zones[dest] = true
+	var p = w.entities[w.colonists[0]]
+	p.cell = dest
+	p.pos = Vector2(dest) + Vector2(0.5, 0.5)
+	p.path.clear()
+	p.carried = ["meal", 1]
+	p.job = {"type": "haul_inv", "target": stove.id, "item": "meal", "stage": "deliver",
+		"cell": [stove.cell.x, stove.cell.y], "dest": [dest.x, dest.y]}
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	# 库存已清零：送货阶段不应把货扔在脚下
+	stove.inv["meal"] = 0
+	for i in 120:
+		if p.job.is_empty():
+			break
+		AI._do_haul_inv(w, p)
+	var at_dest: bool = w.item_index.has(dest) and w.item_index[dest].has("meal")
+	_check("搬运：库存清零仍把货送到储物区", at_dest)
+	_check("搬运：任务正常结束", p.job.is_empty())
+
+# ---------------------------------------------------------------- P1-02 睡眠质量
+func _test_sleep_quality_repeatable() -> void:
+	var w = _mk_world(7005)
+	var p = w.entities[w.colonists[0]]
+	p.set_meta("sleep_quality_done", true)
+	p.set_meta("sleep_quality_until", 0)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	AI._needs(w, p)
+	_check("睡眠质量：冷却到期后会重置判定标记", not bool(p.get_meta("sleep_quality_done", true)))
+
+# ---------------------------------------------------------------- P1-04 再生速度
+func _test_bush_regrow_speed() -> void:
+	var w = _mk_world(7006)
+	var big := 1 << 30
+	w.director["raid_at"] = big
+	w.director["event_at"] = big
+	w.director["last_raid"] = 0
+	var cell: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 1), 2)
+	var bush = w.spawn_item("_berry_bush", 1, cell)
+	bush.has_berries = false
+	bush.regrow = 0.0
+	w.item_index[cell]["_berry_bush"] = bush
+	# 1.2 游戏日 = 2880 tick；_slow_tick 每 10 tick 一次（阈值比较用 >，多跑一点）
+	_run_ticks(w, 2900)
+	_check("灌木：1.2 天内重新结果（原先慢 10 倍）", bush.has_berries)
+
+# ---------------------------------------------------------------- P1-10 房间正交泛洪
+func _test_room_orthogonal() -> void:
+	var w = _mk_world(7007)
+	var base: Vector2i = w.find_nearby_passable(w.home + Vector2i(-6, -6), 4)
+	# 清理 5×5 区域的阻挡植被
+	for dy in range(0, 5):
+		for dx in range(0, 5):
+			var c := base + Vector2i(dx, dy)
+			if w.block_cell.has(c):
+				var tr = w.entities.get(w.block_cell[c])
+				if tr != null:
+					w.remove_entity(tr)
+	# 只围四边、不建四角：4 向泛洪判定应封闭
+	for dx in range(0, 5):
+		for dy in range(0, 5):
+			var edge: bool = dx == 0 or dx == 4 or dy == 0 or dy == 4
+			var corner: bool = (dx == 0 or dx == 4) and (dy == 0 or dy == 4)
+			if edge and not corner:
+				w.spawn_building("wall_wood", base + Vector2i(dx, dy), true)
+	var inner: Vector2i = base + Vector2i(2, 2)
+	var room: Dictionary = w.room_at(inner)
+	_check("房间：无角柱也判为封闭（4 向泛洪）", bool(room.enclosed))
+
+# ---------------------------------------------------------------- P2 存档字段
+func _test_animal_save_roundtrip() -> void:
+	var w = _mk_world(7008)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 3), 2)
+	var a = w.spawn_animal("turkey", c)
+	a.domestic = true
+	a.temper = "docile"
+	a.tame_prog = 1.5
+	a.age = 100.0
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var a2 = w2.entities.get(a.id)
+	_check("存档：动物存在", a2 != null)
+	_check("存档：驯化进度保留", a2 != null and is_equal_approx(float(a2.tame_prog), 1.5))
+	_check("存档：家畜性情恢复温顺", a2 != null and a2.temper == "docile")
+	_check("存档：年龄保留", a2 != null and is_equal_approx(float(a2.age), 100.0))
+
+func _test_item_save_roundtrip() -> void:
+	var w = _mk_world(7009)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 4), 2)
+	var corpse = w.spawn_item("corpse_human", 1, c)
+	corpse.set_meta("who", "测试者")
+	corpse.rot = 333.0
+	var bc: Vector2i = w.find_nearby_passable(w.home + Vector2i(4, 2), 2)
+	var bush = w.spawn_item("_berry_bush", 1, bc)
+	bush.has_berries = false
+	bush.regrow = 777.0
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var c2 = w2.entities.get(corpse.id)
+	_check("存档：尸体腐烂进度保留", c2 != null and is_equal_approx(float(c2.rot), 333.0))
+	_check("存档：逝者姓名保留", c2 != null and str(c2.get_meta("who", "")) == "测试者")
+	var b2 = w2.entities.get(bush.id)
+	_check("存档：灌木再生进度保留", b2 != null and is_equal_approx(float(b2.regrow), 777.0))
+
+func _test_pawn_save_roundtrip() -> void:
+	var w = _mk_world(7010)
+	var p = w.entities[w.colonists[0]]
+	p.leave_at = 99999
+	p.set_meta("wk_plants", 7)
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("存档：技能成长计数保留", p2 != null and int(p2.get_meta("wk_plants", 0)) == 7)
+	_check("存档：商人离开时刻保留", p2 != null and int(p2.leave_at) == 99999)
+
+# ---------------------------------------------------------------- P0-09 增量
+func _test_net_dirty_delta() -> void:
+	var w = _mk_world(7011)
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	var d0: Dictionary = w.delta_dict(-1)
+	client.apply_delta(d0)
+	_check("增量：首包为全量纠偏", d0.ents.size() == w.entities.size())
+	w.net_ack()
+	_check("增量：广播后清空队列", w.dirty_ids.is_empty() and w.removed_ids.is_empty())
+	# 只改一堆物资 → 只应打包该物资（外加动态实体）
+	var pile = null
+	for e in w.all_of_etype("item"):
+		if e.item_id == "wood":
+			pile = e
+			break
+	if pile != null:
+		w.add_item("wood", 5, pile.cell)
+		var d1: Dictionary = w.delta_dict(-1)
+		var has_pile: bool = d1.ents.any(func(ed): return int(ed.i) == int(pile.id))
+		_check("增量：脏物品会被打包", has_pile)
+		w.net_ack()
+		client.apply_delta(d1)
+		_check("增量：客户端物资数量同步", int(client.entities[pile.id].count) == int(pile.count))
+	# 删除同步
+	if pile != null:
+		var pid := int(pile.id)
+		w.remove_entity(pile)
+		var d2: Dictionary = w.delta_dict(-1)
+		_check("增量：删除列表包含被删实体", d2.del.has(pid))
+		client.apply_delta(d2)
+		_check("增量：客户端删除实体并清索引", not client.entities.has(pid)
+			and not client.item_index.get(pile.cell, {}).has("wood"))
+		w.net_ack()
+
+func _test_net_mood_buffs() -> void:
+	var w = _mk_world(7012)
+	var p = w.entities[w.colonists[0]]
+	w.apply_mood_buff(p, "测试增益", 7.5, 1.0)
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	var d: Dictionary = w.delta_dict(-1)
+	client.apply_delta(d)
+	var cp = client.entities[p.id]
+	_check("增量：mood_buffs 还原为字典（信息卡不再崩溃）",
+		not cp.mood_buffs.is_empty() and typeof(cp.mood_buffs[0]) == TYPE_DICTIONARY
+		and str(cp.mood_buffs[0].txt) == "测试增益")
+	# 直接构造压缩数组也要能还原
+	client.entities[p.id].mood_buffs = []
+	var fake: Dictionary = p.net_dict()
+	fake["mb"] = [["压缩测试", 3, 999999]]
+	client._apply_net_fields(client.entities[p.id], fake)
+	_check("增量：压缩数组格式可反序列化",
+		not cp.mood_buffs.is_empty() and str(cp.mood_buffs[0].txt) == "压缩测试"
+		and is_equal_approx(float(cp.mood_buffs[0].val), 3.0))
+
+func _test_net_indexes_consistency() -> void:
+	var w = _mk_world(7013)
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	# 击杀一名袭击者 → 客户端 colonists 不增、实体消失
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(6, 0), 3)
+	var raider = gen.gen_raider(w.rng, w, c, 0)
+	w.entities[raider.id] = raider
+	w.dynamic_ids[raider.id] = true
+	w.on_pawn_death(raider, null)
+	var d: Dictionary = w.delta_dict(-1)
+	client.apply_delta(d)
+	w.net_ack()
+	_check("增量：袭击者死亡后客户端实体移除", not client.entities.has(raider.id))
+	# 殖民者死亡 → 客户端 colonists 同步移除
+	var p = w.entities[w.colonists[0]]
+	var pid := int(p.id)
+	w.on_pawn_death(p, null)
+	var d2: Dictionary = w.delta_dict(-1)
+	client.apply_delta(d2)
+	w.net_ack()
+	_check("增量：殖民者死亡后客户端名单移除", not client.colonists.has(pid))
+
+# ---------------------------------------------------------------- P1-09 商人死亡
+func _test_merchant_death_not_raider() -> void:
+	var w = _mk_world(7014)
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(5, 5), 3)
+	var trader = gen.gen_trader(w.rng, w, c)
+	w.entities[trader.id] = trader
+	var before: int = int(w.stats.get("raiders_slain", 0))
+	w.on_pawn_death(trader, null)
+	_check("死亡统计：商人遇难不计入击毙袭击者",
+		int(w.stats.get("raiders_slain", 0)) == before)
+
+# ---------------------------------------------------------------- P1-08 灶台进食
+func _test_stove_eat_consumes() -> void:
+	var w = _mk_world(7015)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 2), 3)
+	var stove = w.spawn_building("campfire", c, true)
+	stove.inv["meal"] = 3
+	var p = w.entities[w.colonists[0]]
+	p.cell = w.nearest_adjacent(c, w.home)
+	p.pos = Vector2(p.cell) + Vector2(0.5, 0.5)
+	p.carried = ["wood", 2]
+	p.job = {"type": "eat", "target": -int(stove.id), "item": "meal", "stage": "goto"}
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	AI._eat_fetch(w, p)
+	_check("灶台进食：库存扣减一份（不再白嫖）", int(stove.inv.get("meal", 0)) == 2)
+
+# ---------------------------------------------------------------- P1-07 救援
+func _test_rescue_mood_on_bed() -> void:
+	var w = _mk_world(7016)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 1), 3)
+	var bed = w.spawn_building("bed", c, true)
+	if bed == null:
+		_check("救援：缺少床建筑定义（跳过）", false)
+		return
+	var patient = w.entities[w.colonists[1]]
+	var medic = w.entities[w.colonists[0]]
+	patient.downed = true
+	patient.hp = 20.0
+	medic.cell = w.nearest_adjacent(bed.cell, w.home)
+	medic.pos = Vector2(medic.cell) + Vector2(0.5, 0.5)
+	medic.carrying_pawn = int(patient.id)
+	medic.job = {"type": "rescue", "target": int(patient.id), "stage": "drop",
+		"bed": int(bed.id), "cell": [patient.cell.x, patient.cell.y]}
+	var buffs_before: int = patient.mood_buffs.size()
+	var rel_before: float = patient.rel_of(int(medic.id))
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	AI._do_rescue(w, medic)
+	_check("救援：抬回床上也结算心情", patient.mood_buffs.size() > buffs_before)
+	_check("救援：抬回床上也涨好感", patient.rel_of(int(medic.id)) > rel_before)
+
+# ---------------------------------------------------------------- P0-06 存档路径
+func _test_save_delete_latest() -> void:
+	var s = root.get_node("/root/Session")
+	var picked: Array = s.gen_candidates(4)
+	var W = load("res://scripts/sim/world.gd")
+	s.world = W.new()
+	s.world.size = Vector2i(48, 48)
+	s.world.generate(7077)
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	s.world.spawn_colonist(gen.gen_data(rng, true), s.world.home)
+	var slot := "slot6"
+	_check("存档：写入成功", s.save_game(slot, true))
+	_check("存档：文件存在", s.has_save(slot))
+	_check("存档：元数据可读", not s.read_meta(slot).is_empty())
+	_check("存档：「继续」能找到最新槽位", s.latest_slot() != "")
+	_check("存档：删除成功（路径不再多重 saves/）", s.delete_save(slot))
+	_check("存档：删除后文件消失", not s.has_save(slot))
+	s.reset_to_menu()
+
+# ---------------------------------------------------------------- Phase 1：双层地板 / 灭火 / 腐败
+func _test_floor_layer_coexist() -> void:
+	var w = _mk_world(7100)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 3), 3)
+	var f = w.spawn_building("floor_wood", c, false)
+	_check("地板：铺在设计图上", f != null and w.floor_cell.has(c))
+	# 地板上建床：两者共存，地板不丢
+	var bed = w.spawn_building("bed", c, false)
+	_check("地板：可与床共存", bed != null and w.bld_cell.has(c) and w.floor_cell.has(c)
+		and w.bld_at(c) == bed and w.floor_at(c) == f)
+	# 拆除床后地板仍在
+	w.remove_entity(bed)
+	_check("地板：拆掉床后地板保留", w.floor_cell.has(c) and w.floor_at(c) != null)
+	# 建造校验：已有建筑时仍可铺地板，但不能再压普通建筑
+	_check("地板：建筑之上可铺地板", w.can_build_at(c, "floor_stone"))
+	var bed2 = w.spawn_building("bed", c, false)
+	_check("地板：同格不能叠两栋普通建筑", not w.can_build_at(c, "wall_wood"))
+	w.remove_entity(bed2)
+	# 存档往返保留地铁层
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("地板：存档往返保留地板层", w2.floor_cell.has(c) and not w2.bld_cell.has(c)
+		and w2.floor_at(c) != null)
+
+func _test_floor_speed_bonus() -> void:
+	var w = _mk_world(7101)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var c1: Vector2i = w.find_nearby_passable(w.home + Vector2i(1, 1), 2)
+	var c2: Vector2i = w.find_nearby_passable(w.home + Vector2i(-1, 1), 2)
+	w.floor_cell.clear()
+	w.spawn_building("floor_wood", c1, true)
+	w.spawn_building("floor_stone", c2, true)
+	_check("移速：木地板 ×1.15", is_equal_approx(AI.floor_speed_mult(w, c1), 1.15))
+	_check("移速：石板路 ×1.30", is_equal_approx(AI.floor_speed_mult(w, c2), 1.30))
+	# 丛林格减速
+	var jungle := Vector2i(-1, -1)
+	for y in w.size.y:
+		for x in w.size.x:
+			var c := Vector2i(x, y)
+			if w.terrain[w.idx(c)] == Defs.T_JUNGLE and w.terrain_passable(c):
+				jungle = c
+				break
+		if jungle.x >= 0:
+			break
+	_check("移速：丛林 ×0.85", jungle.x >= 0 and is_equal_approx(AI.floor_speed_mult(w, jungle), 0.85))
+
+func _test_firefight() -> void:
+	var w = _mk_world(7102)
+	var big := 1 << 30
+	w.director["raid_at"] = big
+	w.director["event_at"] = big
+	w.director["last_raid"] = 0
+	# 在营地附近点一把火
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 1), 2)
+	w.fires[c] = int(w.DAY_TICKS * 0.8)
+	w.fires_dirty = true
+	for pid in w.colonists:
+		w.entities[pid].priorities["firefight"] = 1
+	w.board.rescan()
+	var has_job: bool = w.board.jobs.values().any(func(j): return str(j.type) == "firefight")
+	_check("灭火：野火会发布灭火任务", has_job)
+	_run_ticks(w, 2000)
+	_check("灭火：殖民者扑灭了营地旁的野火", not w.fires.has(c))
+
+func _test_food_spoilage() -> void:
+	var w = _mk_world(7103)
+	var big := 1 << 30
+	w.director["raid_at"] = big
+	w.director["event_at"] = big
+	w.director["last_raid"] = 0
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(-2, 3), 2)
+	var meat = w.spawn_item("raw_meat", 5, c)
+	_check("保鲜：生肉有保鲜期", meat.fresh > 0.0 and is_equal_approx(float(meat.fresh), 1.5))
+	meat.fresh = 0.05
+	# 旱季腐败加速：50 tick（0.5 天）内应腐坏
+	_run_ticks(w, 100)
+	var rotten_e = w.item_index.get(c, {}).get("rotten")
+	_check("保鲜：过期生肉腐坏为腐坏食物", rotten_e != null and int(rotten_e.count) >= 5)
+	_check("保鲜：腐坏食物不可食用", int(w.find_food(Vector2(c) + Vector2(0.5, 0.5))) == 0
+		or not (w.find_food(Vector2(c) + Vector2(0.5, 0.5)) == int(rotten_e.id)))
+	# 熏肉耐放：30 天保鲜
+	var smoked = w.spawn_item("smoked_meat", 3, w.find_nearby_passable(w.home + Vector2i(-3, 2), 2))
+	_check("保鲜：熏肉可存放 30 天", is_equal_approx(float(smoked.fresh), 30.0))
+
+# ---------------------------------------------------------------- Phase 1：工单（Bills）
+func _test_bills() -> void:
+	var w = _mk_world(7104)
+	var big := 1 << 30
+	w.director["raid_at"] = big
+	w.director["event_at"] = big
+	w.director["last_raid"] = 0
+	w.research_done.append("i_iron")
+	w.research_done.append("i_forge")
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, -3), 3)
+	var forge = w.spawn_building("forge", c, true)
+	w.add_item("iron", 30, w.find_nearby_passable(w.home + Vector2i(2, -2), 2))
+	w.add_item("wood", 30, w.find_nearby_passable(w.home + Vector2i(1, -2), 2))
+	for pid in w.colonists:
+		w.entities[pid].priorities["craft"] = 1
+		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+	# 暂停的工单：不应开产
+	w.exec_op({"op": "bill_add", "bld": int(forge.id), "recipe": "forge_sword", "mode": "times", "qty": 2})
+	w.exec_op({"op": "bill_set", "bld": int(forge.id), "idx": 0, "paused": true})
+	_check("工单：添加后进入队列", forge.bills.size() == 1 and bool(forge.bills[0].paused))
+	var swords0: int = w.count_item("sword")
+	_run_ticks(w, 800)
+	_check("工单：暂停时不生产", int(forge.bills[0].get("done", 0)) == 0
+		and w.count_item("sword") <= swords0)
+	_check("工单：可读取配方列表", w.recipes_for_bld("forge").has("forge_sword"))
+	# 恢复：按次数生产 2 次后自动停产（殖民者会捡走地上的剑，故以工单完成计数为准）
+	w.exec_op({"op": "bill_set", "bld": int(forge.id), "idx": 0, "paused": false})
+	_run_ticks(w, 4000)
+	_check("工单：按次数生产 2 把剑", int(forge.bills[0].get("done", 0)) >= 2)
+	_check("工单：完成计数正确", int(forge.bills[0].get("done", 0)) >= 2)
+	var swords_after: int = w.count_item("sword")
+	var done_after: int = int(forge.bills[0].get("done", 0))
+	_run_ticks(w, 1500)
+	_check("工单：次数用尽后不再继续生产", int(forge.bills[0].get("done", 0)) == done_after
+		and w.count_item("sword") <= swords_after + 1)
+	# 工单存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var f2 = w2.entities.get(forge.id)
+	_check("工单：存档往返保留工单", f2 != null and f2.bills.size() == 1
+		and str(f2.bills[0].recipe) == "forge_sword")
+	# 删除工单
+	w.exec_op({"op": "bill_del", "bld": int(forge.id), "idx": 0})
+	_check("工单：删除生效", forge.bills.is_empty())
+
+func _test_work_priority_disable() -> void:
+	var w = _mk_world(7105)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 1), 2)
+	w.fires[c] = int(w.DAY_TICKS * 0.5)
+	w.fires_dirty = true
+	w.board.rescan()
+	_check("优先级：灭火任务已发布", w.board.jobs.values().any(func(j): return str(j.type) == "firefight"))
+	for pid in w.colonists:
+		for work in Defs.WORKS:
+			w.exec_op({"op": "pri", "pawn": int(pid), "work": str(work), "v": 0})
+		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+	_check("优先级：0 可写入（禁用）",
+		int(w.entities[w.colonists[0]].priorities.get("firefight", 2)) == 0)
+	_run_ticks(w, 300)
+	_check("优先级：禁用灭火时即使有火也不出工", w.fires.has(c))
+
+# ---------------------------------------------------------------- Phase 1：储物区过滤与优先级
+func _test_stock_filters() -> void:
+	var w = _mk_world(7106)
+	w.stock_zones.clear()
+	w.stock_cfg.clear()
+	var a: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 0), 3)
+	var b: Vector2i = w.find_nearby_passable(w.home + Vector2i(-4, -4), 3)
+	w.stock_zones[a] = true
+	w.stock_zones[b] = true
+	# b 设为「只收食物」，且优先级紧急
+	w.exec_op({"op": "stock_cfg", "cell": [b.x, b.y], "cats": ["food", "meal"], "pri": 4})
+	_check("储物：过滤配置写入连通区", w.stock_cfg.has(b) and (w.stock_cfg[b].cats as Array).has("food"))
+	_check("储物：木材不会进食物库", w.find_stock_dest("wood", 4, a) == a)
+	_check("储物：食物优先进紧急食物库", w.find_stock_dest("berries", 4, a) == b)
+	# 优先级：把 a 也设为食物库且更近，b 仍是紧急 → 仍选 b
+	w.exec_op({"op": "stock_cfg", "cell": [a.x, a.y], "cats": [], "pri": 1})
+	_check("储物：低优先级库让位给紧急库", w.find_stock_dest("berries", 4, b + Vector2i(1, 0)) == b)
+	# 存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("储物：过滤配置存档往返", w2.stock_cfg.has(b)
+		and int(w2.stock_cfg[b].get("pri", 0)) == 4
+		and (w2.stock_cfg[b].cats as Array).has("meal"))
+	# 联机增量同步
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	client.apply_delta(w.delta_dict(-1))
+	_check("储物：过滤配置增量同步", client.stock_cfg.has(b)
+		and int(client.stock_cfg[b].get("pri", 0)) == 4)
+
+# ---------------------------------------------------------------- Phase 1：作息排班
+func _test_schedule() -> void:
+	var w = _mk_world(7107)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var p = w.entities[w.colonists[0]]
+	_check("作息：默认排班 24 格", p.schedule.size() == 24)
+	# 默认标准作息：午间工作、深夜睡眠
+	w.t = 10 * 100 + 50  # 10:30（DAY_TICKS=2400 → 每小时 100 tick）
+	_check("作息：10 点应为工作档", AI.sched_now(w, p) == 1)
+	w.t = 23 * 100
+	_check("作息：23 点应为睡眠档", AI.sched_now(w, p) == 3)
+	# 一键模板：全工作 → 深夜也不睡
+	w.exec_op({"op": "sched_preset", "pawn": int(p.id), "preset": "all_work"})
+	_check("作息：模板套用生效", AI.sched_now(w, p) == 1)
+	p.sleep = 80.0
+	p.sleeping = false
+	for i in 80:
+		w.tick()
+	_check("作息：全工作档深夜不入睡", not p.sleeping and p.sleep < 80.0)
+	# 手动改成睡眠档 → 会主动回床
+	w.exec_op({"op": "sched", "pawn": int(p.id), "hour": 23, "v": 3})
+	_check("作息：单格修改生效", AI.sched_now(w, p) == 3)
+	p.sleep = 70.0
+	for i in 200:
+		if p.sleeping:
+			break
+		w.tick()
+	_check("作息：睡眠档会主动入睡", p.sleeping)
+	# 睡到档位结束（次日 06:00）应醒来
+	var woke := false
+	for i in 1200:
+		w.tick()
+		if not p.sleeping and int(w.day_frac() * 24.0) >= 6 and int(w.day_frac() * 24.0) < 12:
+			woke = true
+			break
+	_check("作息：档位结束会起床", woke)
+	# 存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("作息：存档往返保留排班", p2 != null and p2.schedule.size() == 24
+		and int(p2.schedule[23]) == 3)
+
+# ---------------------------------------------------------------- Phase 1：安全区与避难
+func _test_shelter_area() -> void:
+	var w = _mk_world(7108)
+	# 营地周围 5×5 划为安全区
+	var cells: Array = []
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var c: Vector2i = w.home + Vector2i(dx, dy)
+			if w.terrain_passable(c):
+				cells.append([c.x, c.y])
+	w.exec_op({"op": "zone_area", "cells": cells, "on": true})
+	_check("安全区：区域写入", w.activity_area.size() >= 15)
+	_check("安全区：判定生效", w.in_activity_area(w.home))
+	# 找一棵安全区外的树，标记伐木
+	var tree_cell := Vector2i(-1, -1)
+	for c in w.block_cell:
+		if w.entities.has(w.block_cell[c]) and w.entities[w.block_cell[c]].item_id == "_tree" \
+				and not w.in_activity_area(c) \
+				and Vector2(c).distance_to(Vector2(w.home)) < 12.0:
+			tree_cell = c
+			break
+	_check("安全区：找到区外树木", tree_cell.x >= 0)
+	if tree_cell.x < 0:
+		return
+	w.exec_op({"op": "chop", "cells": [[tree_cell.x, tree_cell.y]], "on": true})
+	for pid in w.colonists:
+		w.entities[pid].priorities["plants"] = 1
+		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+	w.exec_op({"op": "shelter", "on": true})
+	_check("安全区：避难模式开启", w.shelter)
+	var tree_id: int = int(w.block_cell[tree_cell])
+	_run_ticks(w, 400)
+	_check("安全区：避难时不去区外伐木", w.entities.has(tree_id)
+		and not w.chop_des.is_empty())
+	var all_inside := true
+	for pid in w.colonists:
+		var pp = w.entities.get(pid)
+		if pp != null and not w.in_activity_area(pp.cell):
+			all_inside = false
+	_check("安全区：平民撤入安全区", all_inside)
+	# 解除避难：伐木恢复
+	w.exec_op({"op": "shelter", "on": false})
+	_run_ticks(w, 1500)
+	_check("安全区：解除避难后恢复区外伐木", not w.entities.has(tree_id))
+	# 存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("安全区：存档往返保留区域", w2.activity_area.size() == w.activity_area.size())
+	_check("安全区：存档往返保留避难状态", w2.shelter == w.shelter)
+
+# ---------------------------------------------------------------- Phase 2：健康与伤病
+func _test_health() -> void:
+	var w = _mk_world(7109)
+	var H = load("res://scripts/sim/health.gd")
+	var p = w.entities[w.colonists[0]]
+	_check("健康：6 个部位初始化", p.health_parts.size() == 6)
+	var attacker = w.entities[w.colonists[1]]
+	attacker.weapon = "arquebus"
+	var hp0 := float(p.hp)
+	w.apply_damage(p, 25.0, attacker)
+	_check("健康：受伤生成伤口", not p.injuries.is_empty())
+	_check("健康：枪伤会流血", H.bleeding(p) > 0.0)
+	_run_ticks(w, 100)
+	_check("健康：流血持续掉血", float(p.hp) < hp0)
+	var bleed_before: float = H.bleeding(p)
+	var doctor = w.entities[w.colonists[2]]
+	w.finish_tend(doctor, p, "herbs")
+	_check("健康：包扎后止血", H.bleeding(p) < bleed_before)
+	# 感染与治疗
+	p.injuries[0]["inf"] = 0.8
+	var inf_before := float(p.injuries[0].inf)
+	w.finish_tend(doctor, p, "medicine")
+	_check("健康：治疗降低感染", float(p.injuries[0].get("inf", 0.0)) < inf_before)
+	# 热带病：掉血并在疗程结束后痊愈
+	H.add_disease(p, "malaria", 0.2)
+	_check("健康：可染上疟疾", p.diseases.has("malaria"))
+	var hp_d := float(p.hp)
+	_run_ticks(w, 600)
+	_check("健康：疟疾会掉血并痊愈", float(p.hp) <= hp_d and not p.diseases.has("malaria"))
+	# 残废部位影响能力（先恢复全部部位与伤口，排除随机命中部位的干扰）
+	for part in H.PARTS:
+		p.health_parts[part] = float(H.PART_MAX[part])
+	p.injuries = []
+	var wm0: float = p.work_mult("construct")
+	p.health_parts["l_arm"] = 0.0
+	_check("健康：残臂降低工作速度", p.work_mult("construct") < wm0)
+	var ms0: float = p.move_speed()
+	p.health_parts["l_leg"] = 0.0
+	_check("健康：残腿降低移动速度", p.move_speed() < ms0)
+	# 存档 & 增量同步（在死亡用例之前验证）
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("健康：存档往返保留伤口", p2 != null and p2.injuries.size() == p.injuries.size())
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	var cp = client.entities.get(p.id)
+	_check("健康：增量同步伤口与疾病", cp != null and cp.injuries.size() == p.injuries.size())
+	# 失血过多死亡
+	var q = w.entities[w.colonists[1]]
+	q.hp = 3.0
+	q.injuries.append({"part": "torso", "kind": "gunshot", "sev": 1.0,
+		"bleed": 2.0, "band": 0, "inf": 0.0})
+	_run_ticks(w, 80)
+	_check("健康：失血过多会死亡", q.dead)
+
+# ---------------------------------------------------------------- Phase 2：服装与护甲
+func _test_armor() -> void:
+	var w = _mk_world(7111)
+	var H = load("res://scripts/sim/health.gd")
+	var p = w.entities[w.colonists[0]]
+	var attacker = w.entities[w.colonists[1]]
+	attacker.weapon = "sword"
+	# 无甲参考伤害
+	p.hp = p.max_hp
+	p.injuries = []
+	w.apply_damage(p, 20.0, attacker)
+	var hp_no_armor: float = p.max_hp - float(p.hp)
+	# 穿上铁胸甲后同样的攻击伤害更低
+	p.hp = p.max_hp
+	p.injuries = []
+	_check("护甲：可装备胸甲", H.equip_gear(p, "iron_breastplate") == "body")
+	w.apply_damage(p, 20.0, attacker)
+	var hp_armor: float = p.max_hp - float(p.hp)
+	_check("护甲：铁胸甲显著减伤", hp_armor < hp_no_armor * 0.8)
+	_check("护甲：装备有耐久记录", float(p.gear_dur.get("body", 0.0)) > 0.0)
+	# 耐久耗尽后装备损坏
+	p.gear_dur["body"] = 2.0
+	w.apply_damage(p, 20.0, attacker)
+	_check("护甲：耐久耗尽后损坏", p.body_item == "")
+	# 自动拾取并装备更好的护甲
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 1), 2)
+	w.spawn_item("leather_armor", 1, c)
+	for pid in w.colonists:
+		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+	var equipped := false
+	for i in 600:
+		w.tick()
+		if str(p.body_item) == "leather_armor":
+			equipped = true
+			break
+	_check("护甲：闲置时会自动装备更好的护甲", equipped)
+	# 存档 / 网络同步
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("护甲：存档往返保留装备", p2 != null and str(p2.body_item) == str(p.body_item))
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	var cp = client.entities.get(p.id)
+	_check("护甲：增量同步装备", cp != null and str(cp.body_item) == str(p.body_item))
+	# 配方产出
+	var tc: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 3), 2)
+	var tan = w.spawn_building("tannery", tc, true)
+	w.research_done.append("s_tan")
+	tan.inv["leather"] = 6
+	w.finish_craft(tan, "leather_coat")
+	_check("护甲：制皮架可缝制皮衣", int(tan.inv.get("leather_coat", 0)) >= 1)
+
+# ---------------------------------------------------------------- Phase 2：外科手术与义肢
+func _test_surgery() -> void:
+	var w = _mk_world(7112)
+	var H = load("res://scripts/sim/health.gd")
+	var p = w.entities[w.colonists[0]]
+	p.health_parts["l_arm"] = 0.0
+	var wm_before: float = p.work_mult("construct")
+	_check("手术：残臂被识别", H.missing_limbs(p).has("l_arm"))
+	# 没有手术台：手术被拒绝
+	w.exec_op({"op": "surgery", "pawn": int(p.id), "part": "l_arm"})
+	_check("手术：无手术台时无法安装义肢", not p.prosthetics.has("l_arm"))
+	# 建手术台 + 铁材料 → 安装铁钩手
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, -2), 3)
+	_check("手术：手术台可建造", w.spawn_building("surgery_table", c, true) != null)
+	w.add_item("iron", 6, w.find_nearby_passable(w.home + Vector2i(-2, 2), 2))
+	w.exec_op({"op": "surgery", "pawn": int(p.id), "part": "l_arm"})
+	_check("手术：安装铁钩手", str(p.prosthetics.get("l_arm", "")) == "iron_hook")
+	_check("手术：义肢恢复部分工作能力", p.work_mult("construct") > wm_before)
+	_check("手术：材料被消耗", w.count_item("iron") < 6)
+	# 腿部：木腿需要木材
+	var q = w.entities[w.colonists[1]]
+	q.health_parts["r_leg"] = 0.0
+	var ms_before: float = q.move_speed()
+	w.add_item("wood", 8, w.find_nearby_passable(w.home + Vector2i(-3, 1), 2))
+	w.exec_op({"op": "surgery", "pawn": int(q.id), "part": "r_leg"})
+	_check("手术：安装木腿并恢复移动", str(q.prosthetics.get("r_leg", "")) == "wooden_leg"
+		and q.move_speed() > ms_before)
+	# 存档 / 网络同步
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("手术：存档往返保留义肢", p2 != null and str(p2.prosthetics.get("l_arm", "")) == "iron_hook")
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	var cp = client.entities.get(p.id)
+	_check("手术：增量同步义肢", cp != null and str(cp.prosthetics.get("l_arm", "")) == "iron_hook")
+
+# ---------------------------------------------------------------- Phase 2：城防工事与战斗
+func _test_defense() -> void:
+	var w = _mk_world(7120)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var shooter = w.entities[w.colonists[0]]
+	shooter.weapon = "arquebus"
+	shooter.skills["shooting"] = 8
+	var target = w.entities[w.colonists[1]]
+	var far: Vector2i = w.find_nearby_passable(target.cell + Vector2i(6, 0), 3)
+	target.cell = far
+	target.pos = Vector2(far) + Vector2(0.5, 0.5)
+	target.rpos = target.pos
+	var ch0: float = AI.hit_chance(w, shooter, target)
+	_check("城防：无掩体时命中率正常", ch0 > 0.4)
+	var bag = w.spawn_building("sandbags", target.cell, true)
+	_check("城防：沙袋可建造", bag != null)
+	_check("城防：沙袋提供掩体值", w.cover_value(target.cell) >= 0.5)
+	var ch1: float = AI.hit_chance(w, shooter, target)
+	_check("城防：掩体显著降低命中率", ch1 < ch0 * 0.8)
+	# 尖桩阵持续扎伤但有冷却
+	var spike_cell: Vector2i = w.find_nearby_passable(w.home + Vector2i(-4, 0), 2)
+	w.spawn_building("caltrops", spike_cell, true)
+	var sp = w.entities[w.colonists[2]]
+	sp.hp = sp.max_hp
+	sp.cell = spike_cell
+	w.check_trap(sp)
+	_check("城防：尖桩阵扎伤踩踏者", float(sp.hp) < float(sp.max_hp))
+	_check("城防：尖桩阵不会一次性消失", w.bld_at(spike_cell) != null)
+	var hp2: float = float(sp.hp)
+	w.check_trap(sp)
+	_check("城防：尖桩阵有短暂冷却", is_equal_approx(float(sp.hp), hp2))
+	# 火焰烧毁木质建筑
+	var wc: Vector2i = w.find_nearby_passable(w.home + Vector2i(4, 4), 2)
+	var wall = w.spawn_building("wall_wood", wc, true)
+	_check("城防：木墙可建造", wall != null)
+	var wall_hp: float = float(wall.hp)
+	w.fires[wc] = int(w.DAY_TICKS * 0.5)
+	w.fires_dirty = true
+	for i in 40:
+		w.tick()
+	_check("城防：火焰会烧毁木墙", not w.entities.has(wall.id) or float(wall.hp) < wall_hp)
+
+# ---------------------------------------------------------------- Phase 2：袭击者兵种与俘虏
+func _test_raider_roles() -> void:
+	var w = _mk_world(7121)
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(6, 0), 3)
+	var dart = gen.gen_raider(w.rng, w, c, 0, "dart")
+	_check("兵种：吹箭伏击手使用吹箭筒", str(dart.weapon) == "blowpipe" and str(dart.ai_role) == "dart")
+	var des = gen.gen_raider(w.rng, w, c, 1, "deserter")
+	_check("兵种：西班牙逃兵装备护甲", str(des.body_item) != "")
+	# 纵火工兵会拆烧木墙
+	var burner = gen.gen_raider(w.rng, w, c, 2, "burner")
+	w.adopt_entity(burner)
+	var wc: Vector2i = w.find_nearby_passable(burner.cell + Vector2i(1, 0), 2)
+	var wall = w.spawn_building("wall_wood", wc, true)
+	var wall_hp: float = float(wall.hp) if wall != null else 0.0
+	var burn_ok := false
+	for i in 500:
+		w.tick()
+		if wall == null or not w.entities.has(wall.id) or float(wall.hp) < wall_hp or w.fires.has(wc):
+			burn_ok = true
+			break
+	_check("兵种：纵火工兵拆烧木墙", burn_ok)
+	# 重伤袭击者倒地 → 招降为殖民者
+	var p2 = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(-5, 0), 3), 3, "brute")
+	w.adopt_entity(p2)
+	p2.hp = 20.0
+	w.apply_damage(p2, 12.0, null)
+	_check("俘虏：重伤袭击者会倒地", bool(p2.downed) and not bool(p2.dead))
+	var recruited := false
+	for attempt in 30:
+		w.exec_op({"op": "recruit", "id": int(p2.id)})
+		if int(p2.faction) == 0:
+			recruited = true
+			break
+	_check("俘虏：可招降为殖民者", recruited and w.colonists.has(int(p2.id)))
+	# 放走俘虏
+	var p3 = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(5, 0), 3), 4, "brute")
+	w.adopt_entity(p3)
+	p3.hp = 10.0
+	p3.downed = true
+	var rid3 := int(p3.id)
+	w.exec_op({"op": "release", "id": rid3})
+	_check("俘虏：放走俘虏会离场", not w.entities.has(rid3))
+	# 兵种存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var b2 = w2.entities.get(burner.id)
+	_check("兵种：存档保留 AI 角色", b2 != null and str(b2.ai_role) == "burner")
+
+# ---------------------------------------------------------------- Phase 3：多派系外交
+func _test_factions() -> void:
+	var w = _mk_world(7130)
+	var F = load("res://scripts/sim/factions.gd")
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	_check("外交：四大派系初始化", w.faction_rel.size() == 4)
+	_check("外交：羽蛇部族初始敌对", F.status(F.rel(w, "serpent")) == "敌对")
+	_check("外交：默认袭击者来自羽蛇部族", F.pick_raider_faction(w) == "serpent")
+	# 击毙袭击者 → 关系下降
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(6, 0), 3)
+	var raider = gen.gen_raider(w.rng, w, c, 0, "brute")
+	raider.faction_id = "serpent"
+	w.adopt_entity(raider)
+	var before: float = F.rel(w, "serpent")
+	w.on_pawn_death(raider, null)
+	_check("外交：击毙袭击者降低关系", F.rel(w, "serpent") < before)
+	# 放归俘虏 → 关系上升
+	var p2 = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(-5, 0), 3), 1, "brute")
+	p2.faction_id = "serpent"
+	w.adopt_entity(p2)
+	p2.hp = 10.0
+	p2.downed = true
+	var r2: float = F.rel(w, "serpent")
+	w.exec_op({"op": "release", "id": int(p2.id)})
+	_check("外交：放归俘虏提升关系", F.rel(w, "serpent") > r2)
+	# 赠礼
+	w.add_item("gold", 5, w.find_nearby_passable(w.home + Vector2i(-2, 1), 2))
+	var r3: float = F.rel(w, "serpent")
+	w.exec_op({"op": "gift", "faction": "serpent", "item": "gold", "n": 2})
+	_check("外交：赠礼提升关系并消耗物资", F.rel(w, "serpent") > r3 and w.count_item("gold") == 3)
+	# 未接触的派系不能赠礼
+	var r4: float = F.rel(w, "empire")
+	w.exec_op({"op": "gift", "faction": "empire", "item": "gold", "n": 1})
+	_check("外交：未接触派系无法赠礼", is_equal_approx(F.rel(w, "empire"), r4))
+	# 派信使请商队（需部落外交 + 友善 + 黄金）
+	w.research_done.append("x_diplo")
+	F.add_rel(w, "tribe", 20.0)
+	_check("外交：关系达到友善", F.rel(w, "tribe") >= 25.0)
+	w.add_item("gold", 3, w.find_nearby_passable(w.home + Vector2i(1, 2), 2))
+	w.exec_op({"op": "call_trader", "faction": "tribe"})
+	var trader = null
+	for e in w.pawn_list:
+		if int(e.faction) == 2:
+			trader = e
+			break
+	_check("外交：请来的商队带有派系货单", trader != null
+		and str(trader.faction_id) == "tribe" and not trader.trade_offers.is_empty())
+	if trader != null and not trader.trade_offers.is_empty():
+		# 按动态货单交易并提升关系
+		var off: Dictionary = trader.trade_offers[0]
+		w.add_item(str(off.give), int(off.give_n) + 2, w.find_nearby_passable(w.home + Vector2i(-1, 3), 2))
+		var rel_t: float = F.rel(w, "tribe")
+		var get_before: int = w.count_item(str(off.get))
+		w.exec_op({"op": "trade", "merchant": int(trader.id), "give": off.give,
+			"give_n": int(off.give_n), "get": off.get, "get_n": int(off.get_n)})
+		_check("外交：动态货单可成交", w.count_item(str(off.get)) >= get_before + int(off.get_n))
+		_check("外交：交易提升派系关系", F.rel(w, "tribe") > rel_t)
+	# 存档 / 增量同步
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("外交：存档往返保留关系", is_equal_approx(F.rel(w2, "tribe"), F.rel(w, "tribe"))
+		and bool(w2.factions_met.get("empire", true)) == false)
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	_check("外交：增量同步关系", is_equal_approx(F.rel(client, "serpent"), F.rel(w, "serpent")))
+
+# ---------------------------------------------------------------- Phase 3：世界大地图远征商队
+func _test_caravan() -> void:
+	var w = _mk_world(7140)
+	var C = load("res://scripts/sim/caravan.gd")
+	var food_cell: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 1), 2)
+	w.add_item("meal", 60, food_cell)
+	var ids: Array = [int(w.colonists[0]), int(w.colonists[1])]
+	var before_colonists: int = w.colonists.size()
+	var meals_before: int = w.count_item("meal")
+	var res: Dictionary = C.start(w, "market", ids)
+	_check("远征：出发成功", bool(res.ok) and w.caravans.size() == 1)
+	_check("远征：成员离开殖民地", w.colonists.size() == before_colonists - 2
+		and not w.entities.has(ids[0]))
+	# P1-07：口粮按「人数 × 天数」装包，必须真的从库存里扣掉
+	_check("远征：口粮被消耗", w.count_item("meal") < meals_before)
+	if w.caravans.size() == 1:
+		var packed: int = 0
+		for k in w.caravans[0].cargo:
+			if k in ["meal", "smoked_meat", "berries", "corn", "cassava", "fish", "egg"]:
+				packed += int(w.caravans[0].cargo[k])
+		var days_n: int = int(C.DESTS["market"].get("days", 2))
+		_check("远征：口粮按人数与天数缩放", packed >= 2 * 2 * days_n)
+	# 存档往返（途中）
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("远征：存档保留途中商队", w2.caravans.size() == 1
+		and (w2.caravans[0].members as Array).size() == 2)
+	# 抵达并归来
+	var cv: Dictionary = w.caravans[0]
+	cv["arrive_t"] = int(w.t)
+	C.tick(w)
+	_check("远征：抵达后进入返程", str(cv.phase) == "return" and cv.has("loot"))
+	cv["return_t"] = int(w.t)
+	C.tick(w)
+	_check("远征：归来后成员归队", w.caravans.is_empty()
+		and w.colonists.size() == before_colonists)
+	_check("远征：带回了战利品", w.events_log.any(func(ev): return str(ev.txt).contains("归来了")))
+	# 缺粮：成员挨饿受伤
+	var ids2: Array = [int(w.colonists[0]), int(w.colonists[1])]
+	w.add_item("meal", 40, food_cell)
+	C.start(w, "market", ids2)
+	var cv2: Dictionary = w.caravans[0]
+	cv2["cargo"] = {}
+	cv2["arrive_t"] = int(w.t)
+	C.tick(w)
+	_check("远征：缺粮被记录", bool(cv2.get("shortage", false)))
+	cv2["return_t"] = int(w.t)
+	C.tick(w)
+	var starved := false
+	for pid in w.colonists:
+		var pp = w.entities.get(pid)
+		if pp == null:
+			continue
+		for b in pp.mood_buffs:
+			if str(b.txt) == "远征挨饿":
+				starved = true
+	_check("远征：缺粮归来带有减益", starved)
+	# 人数不足被拒绝
+	var r3: Dictionary = C.start(w, "ruins", [int(w.colonists[0])])
+	_check("远征：人数不足被拒绝", not bool(r3.ok))
+	# UI 摘要与客户端同步
+	var ids3: Array = [int(w.colonists[0]), int(w.colonists[1])]
+	w.add_item("meal", 40, food_cell)
+	C.start(w, "ruins", ids3)
+	_check("远征：进行中摘要可供 UI 使用", not C.summary(w).is_empty())
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	_check("远征：增量同步进行中远征", client.caravans.size() == 1
+		and int(client.caravans[0].get("members_n", 0)) == 2)
+
+# ---------------------------------------------------------------- Phase 3：生物群系与自定义开局
+func _test_biomes_start() -> void:
+	var W = load("res://scripts/sim/world.gd")
+	var stats := {}
+	for bid in ["rainforest", "highlands", "coast", "volcanic"]:
+		var w = W.new()
+		w.size = Vector2i(96, 96)
+		w.hazards = false
+		w.biome = str(bid)
+		w.difficulty = 1
+		w.generate(5000)
+		var water := 0
+		var rock := 0
+		for i in w.terrain.size():
+			if int(w.terrain[i]) == Defs.T_WATER:
+				water += 1
+			elif int(w.terrain[i]) == Defs.T_ROCK:
+				rock += 1
+		var trees: int = 0
+		for cell_map in w.item_index.values():
+			if cell_map.has("_tree"):
+				trees += 1
+		stats[bid] = {"water": water, "rock": rock, "trees": trees}
+	_check("群系：海岸水域多于高地",
+		int(stats.coast.water) > int(stats.highlands.water))
+	_check("群系：高地岩石多于海岸",
+		int(stats.highlands.rock) > int(stats.coast.rock))
+	_check("群系：雨林树木多于高地",
+		int(stats.rainforest.trees) > int(stats.highlands.trees))
+	# 群系特产与难度物资
+	var wv = W.new()
+	wv.size = Vector2i(96, 96)
+	wv.biome = "volcanic"
+	wv.difficulty = 1
+	wv.generate(5001)
+	var wr = W.new()
+	wr.size = Vector2i(96, 96)
+	wr.biome = "rainforest"
+	wr.difficulty = 1
+	wr.generate(5001)
+	_check("群系：火山灰原开局黄金更多", wv.count_item("gold") > wr.count_item("gold"))
+	var easy = W.new()
+	easy.size = Vector2i(96, 96)
+	easy.biome = "rainforest"
+	easy.difficulty = 0
+	easy.generate(5002)
+	var hard = W.new()
+	hard.size = Vector2i(96, 96)
+	hard.biome = "rainforest"
+	hard.difficulty = 2
+	hard.generate(5002)
+	var easy_food: int = easy.count_item("meal") + easy.count_item("berries")
+	var hard_food: int = hard.count_item("meal") + hard.count_item("berries")
+	_check("难度：平稳开局物资更多", easy_food > hard_food)
+	var Director = load("res://scripts/sim/director.gd")
+	_check("难度：铁血袭击规模更大", Director._raid_size(hard) > Director._raid_size(easy))
+	# 存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(wv.to_dict())
+	_check("群系：存档保留群系与难度", str(w2.biome) == "volcanic" and int(w2.difficulty) == 1)
+
+# ---------------------------------------------------------------- Phase 3：多结局
+func _test_endings() -> void:
+	var F = load("res://scripts/sim/factions.gd")
+	var w = _mk_world(7150)
+	w.won = true
+	F.add_rel(w, "serpent", 130.0)
+	w.exec_op({"op": "depart"})
+	_check("结局：羽蛇同盟", bool(w.over) and str(w.ending_id) == "serpent")
+	var w2 = _mk_world(7151)
+	w2.won = true
+	w2.exec_op({"op": "declare_free"})
+	_check("结局：自由之城", bool(w2.over) and str(w2.ending_id) == "free_city")
+	var w3 = _mk_world(7152)
+	w3.won = true
+	w3.exec_op({"op": "depart"})
+	_check("结局：默认归途", bool(w3.over) and str(w3.ending_id) == "return")
+	var w4 = _mk_world(7153)
+	w4.won = true
+	F.meet(w4, "empire")
+	F.add_rel(w4, "empire", 70.0)
+	w4.exec_op({"op": "depart"})
+	_check("结局：黄金之臣", bool(w4.over) and str(w4.ending_id) == "empire")
+	var w5 = load("res://scripts/sim/world.gd").from_dict(w4.to_dict())
+	_check("结局：存档保留结局标识", str(w5.ending_id) == "empire")
+
+# ---------------------------------------------------------------- Phase 4：统计与历史
+func _test_history() -> void:
+	var w = _mk_world(7160)
+	_check("统计：开局记录首日快照", w.history.size() >= 1 and int(w.history[-1].d) == 1)
+	w.t = w.DAY_TICKS - 1
+	w.tick()
+	_check("统计：跨日自动记录新快照", w.history.size() >= 2 and int(w.history[-1].d) == 2)
+	var e: Dictionary = w.history[-1]
+	_check("统计：快照含人口/食物/心情/财富",
+		e.has("pop") and e.has("food") and e.has("mood") and e.has("wealth"))
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("统计：存档保留历史快照", w2.history.size() == w.history.size())
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	_check("统计：增量同步历史快照", client.history.size() == w.history.size())
+
+# ---------------------------------------------------------------- Phase 4：音频与设置
+func _test_audio() -> void:
+	var sfx = root.get_node_or_null("Sfx")
+	_check("音频：单例与三条子总线就绪", sfx != null
+		and AudioServer.get_bus_index("Music") >= 0
+		and AudioServer.get_bus_index("Ambient") >= 0
+		and AudioServer.get_bus_index("SFX") >= 0)
+	if sfx == null:
+		return
+	_check("音频：战斗/建造音效已合成", sfx._streams.has("shot") and sfx._streams.has("hit")
+		and sfx._streams.has("arrow") and sfx._streams.has("build"))
+	_check("音频：背景音乐与音效池就绪", sfx.music_player != null
+		and sfx.music_player.stream != null and sfx._pool.size() == 6)
+	_check("音频：界面音效池与 UI 总线独立", sfx._ui_pool.size() == 3
+		and AudioServer.get_bus_index("UI") >= 0)
+	# 动态 BGM：四情景切换
+	sfx.set_music_scene("raid")
+	_check("音频：切换袭击 BGM", str(sfx.music_scene()) == "raid"
+		and sfx._music_streams.has("raid") and sfx.music_player.stream != null)
+	sfx.set_music_scene("victory")
+	_check("音频：切换胜利 BGM", str(sfx.music_scene()) == "victory"
+		and sfx._music_streams.has("victory"))
+	sfx.set_music_scene("night")
+	_check("音频：切换夜晚 BGM", str(sfx.music_scene()) == "night"
+		and sfx._music_streams.has("night"))
+	# 环境音随天气/群系/昼夜切换
+	var w = _mk_world(7170)
+	w.weather = "rain"
+	sfx.set_ambience_for(w)
+	_check("音频：雨天切到雨声环境", str(sfx._ambient_kind) == "rain"
+		and sfx.ambient_player.stream != null)
+	w.weather = "clear"
+	w.biome = "coast"
+	sfx.set_ambience_for(w)
+	_check("音频：海岸切到海潮环境", str(sfx._ambient_kind) == "coast")
+	w.biome = "highlands"
+	sfx.set_ambience_for(w)
+	_check("音频：高地切到风声环境", str(sfx._ambient_kind) == "wind")
+	# 音量设置联动 Master 总线
+	var sets = root.get_node_or_null("AppSettings")
+	_check("音频：设置单例可用", sets != null)
+	if sets == null:
+		return
+	var old_master: float = sets.audio_master
+	sets.set_master_volume(0.5)
+	var idx := AudioServer.get_bus_index("Master")
+	_check("音频：主音量实时作用于 Master 总线",
+		absf(AudioServer.get_bus_volume_db(idx) - linear_to_db(0.5)) < 0.1)
+	sets.set_master_volume(old_master)
+	_check("音频：设置包含音乐/环境/音效/界面音量字段", float(sets.audio_music_volume) >= 0.0
+		and float(sets.audio_ambient_volume) >= 0.0 and float(sets.audio_sfx_volume) >= 0.0
+		and float(sets.audio_ui_volume) >= 0.0)
+	# 播放接口在 headless 下应安全空操作
+	sfx.play("shot")
+	sfx.play_fx("hit")
+	_check("音频：headless 播放接口不崩溃", true)
+
+# ---------------------------------------------------------------- Phase 4：联机协作
+func _test_coop() -> void:
+	var net = root.get_node_or_null("Net")
+	_check("协作：联机单例与四色主题", net != null and net.COLORS.size() == 4)
+	if net == null:
+		return
+	net.pings.clear()
+	net.send_ping(Vector2i(3, 4))
+	_check("协作：单机标记本地可见", net.pings.size() == 1
+		and net.pings[0].cell == Vector2i(3, 4))
+	_check("协作：标记带玩家名与颜色", str(net.pings[0].name) != ""
+		and net.pings[0].color is Color)
+	net._process(0.016)
+	_check("协作：标记清理逻辑安全", net.pings.size() == 1)
+	# 队友光标结构
+	net.peer_cursors.clear()
+	net.peer_cursors[2] = {"cell": Vector2i(8, 9), "at": Time.get_ticks_msec(), "color": 1}
+	_check("协作：队友光标可存储", net.peer_cursors.size() == 1
+		and net.peer_cursors[2].cell == Vector2i(8, 9))
+	net.peer_cursors.clear()
+	net.pings.clear()
+	# 玩家列表载荷（名字+颜色）
+	net.players.clear()
+	net.player_colors.clear()
+	net.players[1] = "总督"
+	net.player_colors[1] = 0
+	var payload: Array = net._players_payload()
+	_check("协作：玩家列表载荷为名字+颜色", payload.size() == 1
+		and (payload[0] as Array).size() == 2)
+	net.players.clear()
+	net.player_colors.clear()
+
+# ================================================================ P0 回归（Sprint A）
+# 每项都是《开发计划》3.1 中 P0 缺陷的最小复现用例，修复后必须长期为绿。
+
+func _test_p0_burner_target() -> void:
+	var w = _mk_world(4401)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var Gen = load("res://scripts/sim/pawn_gen.gd")
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(4, 0), 3)
+	var r = Gen.gen_raider(w.rng, w, c, 2, "burner")
+	w.adopt_entity(r)
+	var cp = w.entities[int(w.colonists[0])]
+	# 模拟普通袭击流程把目标设成殖民者：纵火 AI 必须丢弃这个非法目标而不是访问 .state 崩溃
+	r.combat_target = int(cp.id)
+	var handled: bool = AI._burner_ai(w, r)
+	_check("P0-09 纵火工兵盯殖民者不崩溃且丢弃非法目标", int(r.combat_target) == 0)
+	_check("P0-09 无可燃目标时回退普通袭击 AI", handled == false)
+	# 有可燃建筑时正常锁定并点燃
+	var bc: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 2), 3)
+	var b = w.spawn_building("bed", bc, true)
+	if b != null:
+		r.combat_target = 0
+		r.think_cd = 0.0
+		AI._burner_ai(w, r)
+		_check("P0-09 可燃建筑可被纵火工兵锁定", int(r.combat_target) == int(b.id))
+		# 近身点火：把袭击者放到床边再走一 tick
+		r.cell = w.nearest_adjacent(b.cell, r.cell)
+		r.pos = Vector2(r.cell) + Vector2(0.5, 0.5)
+		r.set_meta("burn_cd", 0)
+		AI._burner_ai(w, r)
+		_check("P0-09 近身攻击后不崩溃（建筑可能已损坏）", true)
+
+func _test_p0_construct_astar() -> void:
+	var w = _mk_world(4402)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 3), 4)
+	var b = w.spawn_building("wall_wood", c, false)
+	_check("P0-10 蓝图已放置", b != null)
+	if b == null:
+		return
+	w._ensure_astar()
+	_check("P0-10 蓝图阶段寻路图仍可通行", not w._astar_p.is_point_solid(c))
+	w.finish_construct(b)
+	w._ensure_astar()
+	_check("P0-10 墙体完工后 A* 立即变为不可通行", w._astar_p.is_point_solid(c))
+	_check("P0-10 完工后区域图同步为不可通行", not w._region_pass_p(c))
+
+func _test_p0_hostile_doors() -> void:
+	var w = _mk_world(4403)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	# 铺出一块 7x7 的干净空地
+	var c0: Vector2i = w.clamp_cell(w.home + Vector2i(-12, -12))
+	for y in range(c0.y, c0.y + 7):
+		for x in range(c0.x, c0.x + 7):
+			var cc := Vector2i(x, y)
+			w.block_cell.erase(cc)
+			w.terrain[w.idx(cc)] = Defs.T_DIRT
+	var inner: Vector2i = c0 + Vector2i(3, 3)
+	# 围一圈木墙，东侧留一个门
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if dx == 0 and dy == 0:
+				continue
+			var wc: Vector2i = inner + Vector2i(dx, dy)
+			var def_id := "wall_wood"
+			if dx == 1 and dy == 0:
+				def_id = "door_wood"
+			var wb = w.spawn_building(def_id, wc, true)
+			_check("P0-11 围墙放置 %s" % def_id, wb != null)
+	w._regions_mark_dirty()
+	w._ensure_astar()
+	var outsider: Vector2i = inner + Vector2i(3, 0)
+	var colonist = w.entities[int(w.colonists[0])]
+	var raider = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, outsider, 0, "brute")
+	w.adopt_entity(raider)
+	# 殖民者可以穿自家门
+	var cp_path: Array = w.find_path(outsider, inner, colonist)
+	_check("P0-11 殖民者可穿门进入营地", not cp_path.is_empty())
+	# 袭击者不会开门：必须判不可达（从而触发拆门/拆墙分支）
+	var rp_path: Array = w.find_path(outsider, inner, raider)
+	_check("P0-11 袭击者不能穿门（寻路应为空）", rp_path.is_empty())
+	# 破墙分支：直线上的门会被 find_blocker_near 找到
+	var blocker = w.find_blocker_near(outsider, inner)
+	_check("P0-11 直线上能识别出需要撞开的建筑", blocker != null)
+
+func _test_p0_sleep_wake_loop() -> void:
+	var w = _mk_world(4404)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var p = w.entities[int(w.colonists[0])]
+	# 先造一张床并让他睡上去
+	var bed = w.spawn_building("bed", w.find_nearby_passable(p.cell + Vector2i(0, 1), 3), true)
+	_check("P0-12 床铺就位", bed != null)
+	if bed == null:
+		return
+	p.bed_id = int(bed.id)
+	bed.bed_user = int(p.id)
+	p.sleeping = true
+	p.sleep = 20.0
+	p.hunger = 1.0
+	AI._sleeping(w, p)
+	_check("P0-12 饿醒后不再入睡", p.sleeping == false)
+	# 关键：下一 tick 的 _needs 不能马上把人塞回床上
+	AI._needs(w, p)
+	_check("P0-12 惊醒冷却阻止秒睡（不会每 tick 睡↔醒）", p.sleeping == false)
+	_check("P0-12 唤醒时写入了冷却时间", int(p.get_meta("wake_guard_until", 0)) > int(w.t))
+
+func _test_p0_carrying_release() -> void:
+	var w = _mk_world(4405)
+	var a = w.entities[int(w.colonists[0])]
+	var b = w.entities[int(w.colonists[1])]
+	b.downed = true
+	a.carrying_pawn = int(b.id)
+	a.job = {"type": "rescue", "target": int(b.id), "stage": "tobed"}
+	w.release_job(a)
+	_check("P0-13 中止救援后 carrying_pawn 清零", int(a.carrying_pawn) == 0)
+	_check("P0-13 被搬运者被安全放到救人者所在格", b.cell == a.cell)
+	# 征召时同样要放下
+	a.carrying_pawn = int(b.id)
+	w.exec_op({"op": "draft", "ids": [int(a.id)], "on": true})
+	_check("P0-13 被征召时自动放下伤员", int(a.carrying_pawn) == 0 and not bool(a.drafted) == false)
+	# _move 中校验被搬运者已自愈 → 自动放下
+	a.carrying_pawn = int(b.id)
+	b.downed = false
+	AI_move_probe(w, a)
+	_check("P0-13 搬运目标自愈后自动放下", int(a.carrying_pawn) == 0)
+
+## 直接驱动 _move 的搬运校验分支（不移动也要过一遍）
+func AI_move_probe(w, p) -> void:
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	p.path = [p.cell]
+	AI._move(w, p)
+
+func _test_p0_cook_guard() -> void:
+	var w = _mk_world(4406)
+	var sc: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 0), 3)
+	var stove = w.spawn_building("stove", sc, true)
+	_check("P0-14 灶台就位", stove != null)
+	if stove == null:
+		return
+	# 只有熏肉：不能凭空产出炖菜
+	stove.inv["smoked_meat"] = 10
+	w.finish_cook(stove)
+	_check("P0-14 熏肉不会被当作生食刷炖菜", int(stove.inv.get("meal", 0)) == 0
+		and int(stove.inv.get("smoked_meat", 0)) == 10)
+	# 5 份生肉：正常产出 2 份炖菜并消耗原料
+	stove.inv["raw_meat"] = 5
+	w.finish_cook(stove)
+	_check("P0-14 5 份生食正常产出 2 份炖菜", int(stove.inv.get("meal", 0)) == 2)
+	_check("P0-14 生食按量扣减", int(stove.inv.get("raw_meat", 0)) == 0)
+	# 技能键：未知技能不再崩溃，合法技能正常成长
+	var p = w.entities[int(w.colonists[0])]
+	var lv0: int = p.skill("shooting")
+	for i in 96:
+		w.finish_work(p, "hunt")
+	_check("P0-14 finish_work 未知技能 96 次不崩溃", true)
+	_check("P0-14 未知技能不会再污染其它技能", p.skill("shooting") == lv0)
+	for i in 12:
+		w.finish_work(p, "shooting")
+	_check("P0-14 合法技能 12 次后 +1 级", p.skill("shooting") == lv0 + 1)
+
+func _test_p1_equip_stack() -> void:
+	var w = _mk_world(4407)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var p = w.entities[int(w.colonists[0])]
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(1, 1), 3)
+	var stack = w.spawn_item("arquebus", 2, c)
+	p.cell = c
+	p.pos = Vector2(c) + Vector2(0.5, 0.5)
+	p.path = []
+	p.job = {"type": "equip", "target": int(stack.id), "stage": "goto"}
+	AI._do_equip(w, p)
+	_check("P1-01 拾取武器只拿一件", str(p.weapon) == "arquebus")
+	var left = w.entities.get(int(stack.id))
+	_check("P1-01 整堆武器不会被一起删除", left != null and int(left.count) == 1)
+
+func _test_p1_armor_vs_gun() -> void:
+	var w = _mk_world(4408)
+	var Health = load("res://scripts/sim/health.gd")
+	var p = w.entities[int(w.colonists[0])]
+	p.body_item = "iron_breastplate"
+	p.gear_dur = {"body": 180.0, "head": 0.0}
+	var v_gun: float = Health.armor_value(p, "gunshot")
+	var v_pierce: float = Health.armor_value(p, "pierce")
+	_check("P1-02 枪伤与穿刺共用护甲系数", is_equal_approx(v_gun, v_pierce))
+	_check("P1-02 铁胸甲对火绳枪有效（>40%）", v_gun > 0.4)
+	_check("P1-02 枪伤伤害确实被减免", Health.reduce_damage(p, 20.0, "gunshot") < 20.0)
+
+func _test_p1_best_weapon() -> void:
+	var w = _mk_world(4409)
+	var p = w.entities[int(w.colonists[0])]
+	p.weapon = ""  # 徒手：任何武器都更优
+	# 清掉开局自带的武器，避免干扰
+	for e in w.entities.values().duplicate():
+		if e.etype == "item" and Defs.WEAPONS.has(str(e.item_id)):
+			w.remove_entity(e)
+	var near_c: Vector2i = w.find_nearby_passable(p.cell + Vector2i(1, 0), 3)
+	var far_c: Vector2i = w.find_nearby_passable(p.cell + Vector2i(6, 0), 3)
+	_check("P1-12 远近两格均已找到", near_c != Vector2i(-1, -1) and far_c != Vector2i(-1, -1)
+		and near_c != far_c)
+	var club = w.spawn_item("club", 1, near_c)
+	var gun = w.spawn_item("arquebus", 1, far_c)
+	_check("P1-12 测试用武器已就位", club != null and gun != null)
+	var best: int = w.find_best_weapon_item(p)
+	_check("P1-12 远处火绳枪优于近处木棒（先比档次再比距离）", best == int(gun.id))

@@ -12,15 +12,90 @@ var camera_pan_speed := 1.0        # 0.6 ~ 2.0
 var camera_smooth_zoom := true
 var audio_master := 0.8            # 0.0 ~ 1.0
 var audio_ui := true               # 界面音效开关
+var audio_music := true            # 背景音乐
+var audio_music_volume := 0.55     # 0.0 ~ 1.0
+var audio_ambient := true          # 环境音（雨/风/海潮/虫鸣）
+var audio_ambient_volume := 0.65
+var audio_sfx_volume := 0.85       # 战斗/建造音效
+var audio_ui_volume := 0.75        # 界面点击/悬停音效
 var autosave_enabled := true
 var autosave_days := 1             # 每 N 天自动存档
 var ui_no_anim := false            # 减少界面动效
 var ui_show_fps := false
 
+# ---------------------------------------------------------------- 键位（Sprint C）
+## 可自定义快捷键：action -> Key
+const DEFAULT_KEYS := {
+	"pause": KEY_SPACE,
+	"speed1": KEY_1,
+	"speed2": KEY_2,
+	"speed3": KEY_3,
+	"draft": KEY_R,
+	"colonists": KEY_C,
+	"ping": KEY_G,
+	"minimap": KEY_M,
+	"help": KEY_H,
+	"menu": KEY_ESCAPE,
+}
+const KEY_ACTIONS := ["pause", "speed1", "speed2", "speed3", "draft", "colonists",
+	"ping", "minimap", "help", "menu"]
+const KEY_NAMES := {
+	"pause": "暂停/继续", "speed1": "1 倍速", "speed2": "2 倍速", "speed3": "3 倍速",
+	"draft": "征召/解除", "colonists": "人物管理", "ping": "地图标记",
+	"minimap": "小地图", "help": "帮助", "menu": "菜单/ESC",
+}
+var keys := {}
+
+## 仅补齐默认值（不写盘）：供查询接口使用
+func _ensure_keys() -> void:
+	if keys.is_empty():
+		keys = DEFAULT_KEYS.duplicate()
+
+func key_of(action: String) -> int:
+	_ensure_keys()
+	return int(keys.get(action, DEFAULT_KEYS.get(action, 0)))
+
+## 该键当前被哪个动作占用（无冲突返回空串）
+func key_owner(keycode: int, except_action := "") -> String:
+	_ensure_keys()
+	for a in keys:
+		if str(a) == except_action:
+			continue
+		if int(keys[a]) == keycode:
+			return str(a)
+	return ""
+
+## 设置键位；与其它动作冲突时返回 false 且不写入
+func set_key(action: String, keycode: int) -> bool:
+	if not DEFAULT_KEYS.has(action):
+		return false
+	_ensure_keys()
+	if key_owner(keycode, action) != "":
+		return false
+	keys[action] = keycode
+	save_settings()
+	changed.emit("keys")
+	return true
+
+func reset_keys() -> void:
+	keys = DEFAULT_KEYS.duplicate()
+	save_settings()
+	changed.emit("keys")
+
+func key_text(action: String) -> String:
+	return OS.get_keycode_string(key_of(action) as Key)
+
 func _ready() -> void:
+	_ensure_keys()
 	load_settings()
 	apply_display()
 	apply_audio()
+
+func _exit_tree() -> void:
+	# 释放 UI 主题静态缓存（否则退出时 Theme/字体/StyleBox 会被判定为泄漏）
+	var TU := load("res://scripts/ui/theme_util.gd")
+	if TU != null:
+		TU.clear_cache()
 
 # ---------------------------------------------------------------- 读取/保存
 func load_settings() -> void:
@@ -36,10 +111,23 @@ func load_settings() -> void:
 	camera_smooth_zoom = bool(d.get("smooth_zoom", camera_smooth_zoom))
 	audio_master = clampf(float(d.get("master_volume", audio_master)), 0.0, 1.0)
 	audio_ui = bool(d.get("ui_sfx", audio_ui))
+	audio_music = bool(d.get("music", audio_music))
+	audio_music_volume = clampf(float(d.get("music_volume", audio_music_volume)), 0.0, 1.0)
+	audio_ambient = bool(d.get("ambient", audio_ambient))
+	audio_ambient_volume = clampf(float(d.get("ambient_volume", audio_ambient_volume)), 0.0, 1.0)
+	audio_sfx_volume = clampf(float(d.get("sfx_volume", audio_sfx_volume)), 0.0, 1.0)
+	audio_ui_volume = clampf(float(d.get("ui_volume", audio_ui_volume)), 0.0, 1.0)
 	autosave_enabled = bool(d.get("autosave", autosave_enabled))
 	autosave_days = clampi(int(d.get("autosave_days", autosave_days)), 1, 5)
 	ui_no_anim = bool(d.get("ui_no_anim", ui_no_anim))
 	ui_show_fps = bool(d.get("show_fps", ui_show_fps))
+	# 键位（缺字段时保持默认）
+	if typeof(d.get("keys", null)) == TYPE_DICTIONARY:
+		for a in KEY_ACTIONS:
+			if (d.keys as Dictionary).has(a):
+				var kc: int = int(d.keys[a])
+				if kc > 0 and key_owner(kc, a) == "":
+					keys[a] = kc
 
 func save_settings() -> void:
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
@@ -49,8 +137,12 @@ func save_settings() -> void:
 		"fullscreen": display_fullscreen, "vsync": display_vsync,
 		"pan_speed": camera_pan_speed, "smooth_zoom": camera_smooth_zoom,
 		"master_volume": audio_master, "ui_sfx": audio_ui,
+		"music": audio_music, "music_volume": audio_music_volume,
+		"ambient": audio_ambient, "ambient_volume": audio_ambient_volume,
+		"sfx_volume": audio_sfx_volume, "ui_volume": audio_ui_volume,
 		"autosave": autosave_enabled, "autosave_days": autosave_days,
 		"ui_no_anim": ui_no_anim, "show_fps": ui_show_fps,
+		"keys": keys.duplicate(),
 	}, "  "))
 	f.close()
 
@@ -75,8 +167,46 @@ func set_master_volume(v: float) -> void:
 
 func set_ui_sfx(on: bool) -> void:
 	audio_ui = on
+	# P1-21：原先只改字段不应用，关闭后再打开界面音效永远无声
+	apply_audio()
 	save_settings()
 	changed.emit("ui_sfx")
+
+func set_music(on: bool) -> void:
+	audio_music = on
+	apply_audio()
+	save_settings()
+	changed.emit("music")
+
+func set_music_volume(v: float) -> void:
+	audio_music_volume = clampf(v, 0.0, 1.0)
+	apply_audio()
+	save_settings()
+	changed.emit("music_volume")
+
+func set_ui_volume(v: float) -> void:
+	audio_ui_volume = clampf(v, 0.0, 1.0)
+	apply_audio()
+	save_settings()
+	changed.emit("ui_volume")
+
+func set_ambient(on: bool) -> void:
+	audio_ambient = on
+	apply_audio()
+	save_settings()
+	changed.emit("ambient")
+
+func set_ambient_volume(v: float) -> void:
+	audio_ambient_volume = clampf(v, 0.0, 1.0)
+	apply_audio()
+	save_settings()
+	changed.emit("ambient_volume")
+
+func set_sfx_volume(v: float) -> void:
+	audio_sfx_volume = clampf(v, 0.0, 1.0)
+	apply_audio()
+	save_settings()
+	changed.emit("sfx_volume")
 
 func set_pan_speed(v: float) -> void:
 	camera_pan_speed = clampf(v, 0.4, 2.5)
@@ -123,3 +253,6 @@ func apply_audio() -> void:
 	if idx >= 0:
 		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(0.0001, audio_master)))
 		AudioServer.set_bus_mute(idx, audio_master <= 0.001)
+	var sfx = get_node_or_null("/root/Sfx")
+	if sfx != null:
+		sfx.apply_audio()

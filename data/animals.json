@@ -1,0 +1,43 @@
+{
+  "deer": {
+    "name": "鹿",
+    "hp": 45,
+    "speed": 3.8,
+    "temper": "flee",
+    "meat": 35,
+    "hides": 1,
+    "hunt_work": 1.0,
+    "tame_feeds": 3
+  },
+  "boar": {
+    "name": "野猪",
+    "hp": 60,
+    "speed": 3.0,
+    "temper": "retaliate",
+    "dmg": 8,
+    "meat": 40,
+    "hides": 1,
+    "hunt_work": 1.0,
+    "tame_feeds": 4
+  },
+  "jaguar": {
+    "name": "美洲豹",
+    "hp": 90,
+    "speed": 3.6,
+    "temper": "predator",
+    "dmg": 12,
+    "meat": 25,
+    "hides": 2,
+    "hunt_work": 1.2
+  },
+  "turkey": {
+    "name": "火鸡",
+    "hp": 25,
+    "speed": 3.4,
+    "temper": "flee",
+    "meat": 15,
+    "hides": 0,
+    "hunt_work": 0.8,
+    "tame_feeds": 2
+  }
+}

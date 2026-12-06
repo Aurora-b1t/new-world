@@ -1,4 +1,9 @@
 extends Node
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## Session — 自动加载单例：持有世界、驱动tick、应用指令、存档读档。
 ## 存档为多槽位：auto=自动存档 / quick=快捷保存 / slot1..slot6=手动存档。
 
@@ -45,19 +50,22 @@ func _process(delta: float) -> void:
 				accum -= float(steps)
 			for i in steps:
 				world.tick()
-				if world.won and not win_emitted:
-					win_emitted = true
-					win_reached.emit()
-				if world.over and not over_emitted:
-					over_emitted = true
-					if world.won:
-						colony_win.emit()
-					else:
-						colony_over.emit()
-					world.speed = 0
+				if world.over:
 					break
 			if steps > 0:
 				_autosave_check()
+		# P1-16：结算判定必须与暂停无关。旧实现把判定塞进 tick 循环里，
+		# 于是暂停状态下点「启程回国 / 自由城邦」永远不会弹结算画面。
+		if world.won and not win_emitted:
+			win_emitted = true
+			win_reached.emit()
+		if world.over and not over_emitted:
+			over_emitted = true
+			if world.won:
+				colony_win.emit()
+			else:
+				colony_over.emit()
+			world.speed = 0
 		if Net.active and Net.is_server:
 			delta_accum += delta
 			if delta_accum >= 0.25:
@@ -66,6 +74,8 @@ func _process(delta: float) -> void:
 				last_delta_ev = world.ev_seq - 1
 				d["players"] = Net.players.values()
 				Net.broadcast_delta(d)
+				# 广播成功后清空脏集合/删除表/特效队列，避免包体随局长线性膨胀
+				world.net_ack()
 
 func _autosave_check() -> void:
 	if world == null or not AppSettings.autosave_enabled:
@@ -85,11 +95,16 @@ func gen_candidates(n: int) -> Array:
 		out.append(gen.gen_data(rng, i == 0))
 	return out
 
-func start_new(seed_v: int, picked: Array) -> void:
+func start_new(seed_v: int, picked: Array, p_biome := "rainforest", p_difficulty := 1) -> void:
 	var W = load("res://scripts/sim/world.gd")
+	_drop_world()
 	world = W.new()
 	world.is_authority = true
 	world.on_event = _on_world_event
+	# 自定义开局：生物群系 + 难度剧本（Phase 3）
+	world.biome = str(p_biome)
+	world.difficulty = clampi(int(p_difficulty), 0, 2)
+	world.ending_id = ""
 	world.generate(seed_v)
 	var gen = load("res://scripts/sim/pawn_gen.gd")
 	var rng := RandomNumberGenerator.new()
@@ -103,6 +118,7 @@ func start_new(seed_v: int, picked: Array) -> void:
 			c = world.home
 		world.spawn_colonist(data, c)
 	mode = "host" if Net.active and Net.is_server else "single"
+	play_secs = 0.0
 	_after_world_entered()
 	if Net.active and Net.is_server:
 		last_delta_ev = world.ev_seq - 1
@@ -114,11 +130,17 @@ func _on_world_event(text: String, kind: String) -> void:
 # ---------------------------------------------------------------- 客户端
 func start_client_from_snapshot(snap: Dictionary) -> void:
 	var W = load("res://scripts/sim/world.gd")
+	# P1-16：主机读档后会重发快照，客户端必须先彻底释放旧世界并重置结算标记，
+	# 否则旧世界泄漏、通关/陷落弹窗再也不会出现。
+	_drop_world()
 	world = W.from_dict(snap)
 	world.is_authority = false
 	world.on_event = _on_world_event
 	mode = "client"
 	last_ev_sent = world.ev_seq - 1
+	last_delta_ev = world.ev_seq - 1
+	over_emitted = false
+	win_emitted = bool(world.won)
 	game_started.emit()
 
 func client_apply_delta(d: Dictionary) -> void:
@@ -147,14 +169,30 @@ func request_command(cmd: Dictionary) -> void:
 	else:
 		Net.send_command(cmd)
 
-func apply_command(cmd: Dictionary, _from_peer := 0) -> void:
+func apply_command(cmd: Dictionary, from_peer := 0) -> void:
 	if world == null or not world.is_authority:
 		return
+	# Sprint C：房主的暂停/变速权限锁定（0 = 本地/主机自己）
+	var op := str(cmd.get("op", ""))
+	var actor: int = 1 if from_peer == 0 else from_peer
+	if op == "speed":
+		var v: int = int(cmd.get("v", 1))
+		if v == 0:
+			if Net.active and Net.is_server and not Net.can_pause(actor):
+				return
+		elif Net.active and Net.is_server and not Net.can_change_speed(actor):
+			return
 	world.exec_op(cmd)
 
 # ---------------------------------------------------------------- 存档
 func _slot_path(slot: String) -> String:
 	return "%s/colony_%s.json" % [SAVE_DIR, slot]
+
+## 丢弃当前世界：先显式断环再释放，避免 RefCounted 循环引用把整图留在内存里
+func _drop_world() -> void:
+	if world != null:
+		world.dispose()
+		world = null
 
 func _ensure_save_dir() -> void:
 	var dir := DirAccess.open("user://")
@@ -166,6 +204,7 @@ func _make_meta() -> Dictionary:
 	var w = world
 	var stats: Dictionary = w.stats if w != null else {}
 	return {
+		"ver": 2,
 		"day": w.day(),
 		"clock": w.clock_text(),
 		"colonists": w.colonists.size(),
@@ -240,11 +279,12 @@ func read_meta(slot: String) -> Dictionary:
 func delete_save(slot: String) -> bool:
 	if not has_save(slot):
 		return false
+	# SAVE_DIR 已是 user://saves：这里只传文件名，不能带 "saves/" 前缀
 	var d := DirAccess.open(SAVE_DIR)
-	if d != null:
-		d.remove(_slot_path(slot).trim_prefix("user://"))
-		return true
-	return false
+	if d == null:
+		return false
+	var err := d.remove(_slot_path(slot).get_file())
+	return err == OK
 
 ## 最近有存档的槽位（主菜单「继续」用；无存档返回 ""）
 func latest_slot() -> String:
@@ -260,13 +300,10 @@ func latest_slot() -> String:
 	return best
 
 func _mtime(slot: String) -> float:
-	var d := DirAccess.open(SAVE_DIR)
-	if d == null:
+	var path := _slot_path(slot)
+	if not FileAccess.file_exists(path):
 		return -1.0
-	var path := _slot_path(slot).trim_prefix("user://")
-	if not d.file_exists(path):
-		return -1.0
-	return float(FileAccess.get_modified_time(_slot_path(slot)))
+	return float(FileAccess.get_modified_time(path))
 
 func load_game(slot := SLOT_QUICK) -> bool:
 	if not has_save(slot):
@@ -283,6 +320,7 @@ func load_game(slot := SLOT_QUICK) -> bool:
 	if parsed.has("world") and typeof(parsed.world) == TYPE_DICTIONARY:
 		world_d = parsed.world
 	var W = load("res://scripts/sim/world.gd")
+	_drop_world()
 	world = W.from_dict(world_d)
 	world.is_authority = true
 	world.on_event = _on_world_event
@@ -292,6 +330,10 @@ func load_game(slot := SLOT_QUICK) -> bool:
 	var meta: Dictionary = parsed.get("meta", {}) if typeof(parsed) == TYPE_DICTIONARY else {}
 	if meta.has("play_secs"):
 		play_secs = float(meta.play_secs)
+	# 联机读档：主机必须把新世界重新广播给已在房间里的客户端
+	if Net.active and Net.is_server:
+		last_delta_ev = world.ev_seq - 1
+		Net.broadcast_snapshot(world.to_dict())
 	return true
 
 ## 世界就绪后的公共初始化（新开局/读档共用）
@@ -317,7 +359,7 @@ func _sfx():
 	return null
 
 func reset_to_menu() -> void:
-	world = null
+	_drop_world()
 	mode = "menu"
 	accum = 0.0
 	over_emitted = false

@@ -1,4 +1,9 @@
 extends "res://scripts/ui/ui_window.gd"
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 研究窗口：科技树面板（按分支分组，点选设定研究目标）。
 ## 现代重制版：分支分节卡片 + 状态徽标 + 平滑进度条。
 
@@ -10,6 +15,10 @@ var prog_label: Label
 var prog_bar = null
 var rows := {}          # tech -> {"btn": Button, "st": Label}
 var _sig := ""
+var tree_canvas = null
+var tree_scroll: ScrollContainer
+var detail_label: Label
+const TechTreeCanvas := preload("res://scripts/ui/tech_tree_canvas.gd")
 
 func _ready() -> void:
 	super()
@@ -18,8 +27,27 @@ func _ready() -> void:
 	content.add_child(prog_label)
 	prog_bar = TU.bar(TU.COL_ACCENT, 560.0, 8.0)
 	content.add_child(prog_bar)
+	# 图形化科技树（Phase 4）：横向滚动画布 + 前置连线 + 状态着色
+	var legend := TU.label("✓ 已完成　● 可研究　🔒 前置未满足　（点击节点设为研究目标）",
+		11, TU.COL_TEXT_DIM)
+	content.add_child(legend)
+	tree_scroll = ScrollContainer.new()
+	tree_scroll.custom_minimum_size = Vector2(580, 300)
+	tree_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	tree_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(tree_scroll)
+	tree_canvas = TechTreeCanvas.new()
+	tree_canvas.on_pick = func(tech: String) -> void:
+		Session.request_command({"op": "set_research", "tech": tech})
+	tree_canvas.hover_cb = func(tech: String) -> void:
+		_update_detail(tech)
+	tree_scroll.add_child(tree_canvas)
+	detail_label = TU.label("悬停查看科技详情；点击可研究（灰色为前置未满足）。", 12, TU.COL_TEXT_DIM)
+	detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_label.custom_minimum_size = Vector2(560, 34)
+	content.add_child(detail_label)
 	scroll = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(580, 410)
+	scroll.custom_minimum_size = Vector2(580, 230)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	content.add_child(scroll)
@@ -66,6 +94,8 @@ func _rebuild(w) -> void:
 		tree_box.remove_child(c)
 		c.queue_free()
 	rows.clear()
+	if tree_canvas != null:
+		tree_canvas.setup(w)
 	# 按分支分组渲染
 	var by_branch := {}
 	for tech in Defs.RESEARCH:
@@ -78,6 +108,20 @@ func _rebuild(w) -> void:
 		tree_box.add_child(sec)
 		for tech in by_branch[br]:
 			tree_box.add_child(_tech_row(w, str(tech)))
+
+func _update_detail(tech: String) -> void:
+	if tech == "" or not Defs.RESEARCH.has(tech):
+		detail_label.text = "悬停查看科技详情；点击可研究（灰色为前置未满足）。"
+		return
+	var d: Dictionary = Defs.RESEARCH[tech]
+	var req_names: Array = []
+	var w = Session.world
+	for r in d.get("req", []):
+		var rn: String = str(Defs.RESEARCH.get(str(r), {}).get("name", r))
+		var done: bool = w != null and w.research_done.has(str(r))
+		req_names.append(("✓" if done else "·") + rn)
+	detail_label.text = "%s（%d）— %s%s" % [str(d.name), int(d.cost), str(d.get("desc", "")),
+		"" if req_names.is_empty() else "　前置：" + "、".join(req_names)]
 
 func by_branch_add(m: Dictionary, tech: String) -> void:
 	var br: String = str(Defs.RESEARCH[tech].branch)

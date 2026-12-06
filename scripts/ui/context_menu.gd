@@ -1,4 +1,9 @@
 extends Control
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 右键上下文菜单：根据点击目标的类型提供针对性操作。
 ## 顶部有拖动手柄，可把菜单挪开避免遮挡；打开带滑入动画。
 
@@ -104,6 +109,39 @@ func _add_cell_items(w, gv, cell: Vector2i, exclude_item := "") -> void:
 			box.add_child(TU.label("……同格还有更多", 11, TU.COL_TEXT_DIM))
 			break
 
+## 储物区过滤与优先级（作用于与点击格连通的一整片储物区）
+const STOCK_CATS := [["mat", "材料"], ["food", "生食"], ["meal", "熟食"],
+	["medicine", "药品"], ["weapon", "武器"], ["luxury", "贵重"],
+	["corpse", "尸体"], ["waste", "废弃物"], ["apparel", "服饰"]]
+const STOCK_PRI_NAMES := {1: "低", 2: "普通", 3: "重要", 4: "紧急"}
+
+func _stock_items(w, cell: Vector2i) -> void:
+	_section("—— 储物区设置 ——")
+	var cfg: Dictionary = w.stock_cfg.get(cell, {})
+	var cats: Array = (cfg.get("cats", []) as Array).duplicate()
+	var pri: int = int(cfg.get("pri", 2))
+	box.add_child(TU.label("全部分类都接受" if cats.is_empty()
+		else "只存放勾选分类（空地清单只列当前格）", 11, TU.COL_TEXT_DIM))
+	for pair in STOCK_CATS:
+		var cat: String = str(pair[0])
+		var on: bool = cats.is_empty() or cats.has(cat)
+		_item(("✔ " if on else "✘ ") + str(pair[1]), func() -> void:
+			var next: Array = cats.duplicate()
+			if cats.is_empty():
+				next = [cat]  # 从「全收」切换为白名单：先只留这一项
+			elif next.has(cat):
+				next.erase(cat)
+			else:
+				next.append(cat)
+			Session.request_command({"op": "stock_cfg", "cell": [cell.x, cell.y],
+				"cats": next, "pri": pri}))
+	_item("优先级：%s（点击提高）" % str(STOCK_PRI_NAMES.get(pri, "普通")), func() -> void:
+		Session.request_command({"op": "stock_cfg", "cell": [cell.x, cell.y],
+			"cats": cats, "pri": (pri % 4) + 1}))
+	_item("恢复全收（清除过滤）", func() -> void:
+		Session.request_command({"op": "stock_cfg", "cell": [cell.x, cell.y],
+			"cats": [], "pri": 2}))
+
 ## target: 实体（可为null=点地面）；screen_pos: 鼠标位置；cell: 点击的格子（格内物资列表用）
 func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 	for c in box.get_children():
@@ -120,13 +158,20 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 	# 选中的是床：允许在有人被选中的状态下指派床位
 	var bed_target: bool = target != null and target.etype == "bld" and target.state == "ok" \
 			and bool(Defs.BUILDINGS[target.def_id].get("bed", false))
-	# 征召中的殖民者：右键直接下令（除非目标是商人/床）
-	if not sel_cols.is_empty() and not has_merchant and not bed_target:
+	# 只有「已征召」的殖民者才走右键直接下令分支，普通选中不能拦截菜单：
+	# 否则未征召殖民者被选中时永远弹不出「装备给选中的殖民者」等菜单项。
+	var drafted_cols: Array = []
+	for cp0 in sel_cols:
+		if bool(cp0.drafted):
+			drafted_cols.append(cp0)
+	if not drafted_cols.is_empty() and not has_merchant and not bed_target:
 		return
 	if target == null:
 		# 点空地：列出该格全部物资（储物区混放时一眼看全）
 		if cell.x >= 0:
 			_add_cell_items(w, gv, cell)
+			if w.stock_zones.has(cell):
+				_stock_items(w, cell)
 		if box.get_child_count() == 0:
 			return
 	else:
@@ -139,7 +184,7 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 					if target.downed:
 						box.add_child(TU.label("倒地中——等待队友救援", 12, TU.COL_DANGER))
 					if not target.dead:
-						_item("征召/解除 (D)", func() -> void:
+						_item("征召/解除 (R)", func() -> void:
 							Session.request_command({"op": "draft", "ids": [target.id], "on": not target.drafted}))
 						_item("人物管理（属性/优先级/床位）", func() -> void:
 							hud.open_priority_for(int(target.id)))
@@ -147,6 +192,11 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 					_item("选中（敌人）", func() -> void:
 						gv.selection = [target.id]
 						gv.hud_refresh_selection())
+					if bool(target.downed):
+						_item("尝试招降（转为殖民者）", func() -> void:
+							Session.request_command({"op": "recruit", "id": int(target.id)}))
+						_item("放走俘虏（宽厚待人）", func() -> void:
+							Session.request_command({"op": "release", "id": int(target.id)}))
 					_item("征召并攻击", func() -> void:
 						var ids: Array = []
 						for pid in w.colonists:
@@ -258,5 +308,15 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 	TU.appear(panel, 0.13, Vector2(0, 6))
 
 func _unhandled_input(event: InputEvent) -> void:
-	if panel.visible and event is InputEventMouseButton and event.pressed:
+	if not panel.visible:
+		return
+	# 只有点在面板之外才关闭；点面板本身（含拖动条）不应让菜单消失（P0-03）
+	if event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		var inside: bool = panel.get_global_rect().has_point(mb.position)
+		if not inside:
+			panel.visible = false
+			get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		panel.visible = false
+		get_viewport().set_input_as_handled()

@@ -1,11 +1,26 @@
 extends RefCounted
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 工作板：任务生成与认领（仅权威端）。
 
-var w = null
+const Health := preload("res://scripts/sim/health.gd")
+
+## 弱引用持有 SimWorld：SimWorld → JobBoard 为强引用，反向必须弱引用，
+## 否则 RefCounted 循环引用会让整张世界图（含 3,700+ 实体）永远无法释放。
+var _w_ref: WeakRef = null
+var w:
+	get:
+		return _w_ref.get_ref() if _w_ref != null else null
+	set(value):
+		_w_ref = weakref(value) if value != null else null
 var jobs := {}   # id -> job dict
 var next_id := 1
 
 const WORK_TYPES := {
+	"firefight": ["firefight"],
 	"construct": ["construct", "deconstruct", "mine"],
 	"plants": ["chop", "sow", "harvest", "harvest_bush", "harvest_herb", "clear_bush"],
 	"cook": ["cook", "butcher", "slaughter"],
@@ -18,11 +33,13 @@ const WORK_TYPES := {
 
 func rescan() -> void:
 	for id in jobs.keys():
-		if int(jobs[id].get("claimed", 0)) == 0:
+		# 玩家手动下达的任务（如「安葬于此」）不会被每秒重扫清掉
+		if int(jobs[id].get("claimed", 0)) == 0 and not bool(jobs[id].get("manual", false)):
 			jobs.erase(id)
 	_scan_blueprints()
 	_scan_decon()
 	_scan_designations()
+	_scan_fires()
 	_scan_farm()
 	_scan_bushes()
 	_scan_clear()
@@ -40,14 +57,25 @@ func rescan() -> void:
 	_scan_stove_inv()
 
 func _add(type: String, target: int, cell: Vector2i, extra: Dictionary = {}) -> void:
+	# P1-10：同一目标/格子上已有同类任务（含已被认领的）就不再重复发布。
+	# rescan 每秒执行一次，旧实现不查重，正在施工的建筑会不断堆出重复工单，
+	# 认领后又被回收，形成「认领→中止→再认领」的空转。
+	for j in jobs.values():
+		if str(j.type) != type:
+			continue
+		if target != 0 and int(j.get("target", 0)) == target:
+			return
+		var jc = j.get("cell", null)
+		if jc != null and int(jc[0]) == cell.x and int(jc[1]) == cell.y:
+			return
 	var j := {"id": next_id, "type": type, "target": target, "cell": [cell.x, cell.y], "claimed": 0}
 	j.merge(extra, true)
 	jobs[next_id] = j
 	next_id += 1
 
 func _scan_blueprints() -> void:
-	for e in w.entities.values():
-		if e.etype != "bld" or e.state != "bp":
+	for e in w.bld_list:
+		if e.state != "bp":
 			continue
 		var missing := false
 		for item in e.cost():
@@ -70,8 +98,38 @@ func _scan_designations() -> void:
 		if w.block_cell.has(c) and w.entities.has(w.block_cell[c]):
 			_add("chop", w.block_cell[c], c)
 	for c in w.mine_des:
-		if w.block_cell.has(c) and w.entities.has(w.block_cell[c]):
-			_add("mine", w.block_cell[c], c)
+		if not w.block_cell.has(c) or not w.entities.has(w.block_cell[c]):
+			continue
+		# 铁矿脉受「铁器」科技门控：未研究时跳过（科技完成后重扫自动放行）
+		var b = w.entities[w.block_cell[c]]
+		if str(b.item_id) == "_boulder_iron" and not w.tech_done("i_iron"):
+			continue
+		_add("mine", w.block_cell[c], c)
+
+## 灭火：营地周边（30 格内）的野火按距离由近到远发布，最多同时派出与殖民者数量相当的队伍，
+## 避免大范围火场一次生成上百个任务把所有人手全部钉死在救火上。
+func _scan_fires() -> void:
+	if w.fires.is_empty():
+		return
+	var busy := {}
+	for j in jobs.values():
+		if str(j.type) == "firefight":
+			busy["%d,%d" % [int(j.cell[0]), int(j.cell[1])]] = true
+	var cand: Array = []
+	for c in w.fires:
+		var d: float = Vector2(c).distance_to(Vector2(w.home))
+		if d > 30.0:
+			continue
+		var key := "%d,%d" % [c.x, c.y]
+		if busy.has(key):
+			continue
+		cand.append([d, c])
+	if cand.is_empty():
+		return
+	cand.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	var slots: int = maxi(1, w.colonists.size()) - busy.size()
+	for i in mini(slots, cand.size()):
+		_add("firefight", 0, cand[i][1])
 
 func _scan_farm() -> void:
 	for c in w.farm_zones:
@@ -82,19 +140,16 @@ func _scan_farm() -> void:
 			_add("harvest", 0, c)
 
 func _scan_bushes() -> void:
-	for cell_map in w.item_index.values():
-		if cell_map.has("_berry_bush"):
-			var e = cell_map["_berry_bush"]
+	for bid in w.bush_ids:
+		var e = w.entities.get(int(bid))
+		if e == null or not e.has_berries or w.clear_bush_des.has(e.cell):
+			continue
+		if e.item_id == "_berry_bush":
 			# 仅营地近旁的灌木自动采收，避免全员整天在野外摘浆果；更远靠玩家标记
-			# 已被标记「清除」的灌木不再发布采集
-			if e.has_berries and Vector2(e.cell).distance_to(Vector2(w.home)) < 12.0 \
-					and not w.clear_bush_des.has(e.cell):
+			if Vector2(e.cell).distance_to(Vector2(w.home)) < 12.0:
 				_add("harvest_bush", e.id, e.cell)
-		if cell_map.has("_herb_bush"):
-			var e2 = cell_map["_herb_bush"]
-			if e2.has_berries and Vector2(e2.cell).distance_to(Vector2(w.home)) < 16.0 \
-					and not w.clear_bush_des.has(e2.cell):
-				_add("harvest_herb", e2.id, e2.cell)
+		elif Vector2(e.cell).distance_to(Vector2(w.home)) < 16.0:
+			_add("harvest_herb", e.id, e.cell)
 	# 玩家用「采集」指令圈定的灌木（不限距离）
 	for c in w.forage_des:
 		if not w.item_index.has(c):
@@ -118,52 +173,99 @@ func _scan_clear() -> void:
 func _scan_cooking() -> void:
 	var target: int = w.colonists.size() * 2 + 4
 	var stoves: Array = []
-	for e in w.entities.values():
-		if e.etype == "bld" and e.state == "ok" and float(Defs.BUILDINGS[e.def_id].get("cook", 0)) > 0:
+	for e in w.bld_list:
+		if e.state == "ok" and float(Defs.BUILDINGS[e.def_id].get("cook", 0)) > 0:
 			stoves.append(e)
 	if stoves.is_empty():
 		return
-	# 按灶台去重：已有 cook/butcher 任务在身（或被认领）的灶台不重复发布，
+	# 灶台去重：已有 cook/butcher 任务在身（或被认领）的灶台不重复发布，
 	# 否则 rescan 每秒全量补发会导致全员反复认领→中止→再认领的振荡
 	var busy := {}
 	for j in jobs.values():
 		if j.type == "cook" or j.type == "butcher":
 			busy[int(j.target)] = true
-	if w.meals_count() < target:
-		# 只有存在生食来源（灶台已备料 ≥5 或地上有生食）才发布烹饪任务，
-		# 否则派去的人只能原地中止 → 空闲，下个周期又来：全员「空闲↔烹饪」
-		var have_raw := false
-		for s in stoves:
-			if _stove_raw_count(s) >= 5:
-				have_raw = true
-				break
-		if not have_raw and w.find_raw_food(Vector2(w.home)) != 0:
-			have_raw = true
-		if have_raw:
-			for s in stoves:
-				if not busy.has(int(s.id)):
-					_add("cook", s.id, s.cell)
+	# P1-04：
+	#   ① 按「每台灶」独立判定工单，不能因为有一台灶设了工单就让其余灶台全线停产；
+	#   ② 灶台没备料但地上有生食时也要发布烹饪任务——「取料」正是烹饪任务的第一阶段，
+	#      否则玩家给空灶台下了工单，厨师永远等不到派工（永久死锁）。
+	var have_raw_ground: bool = w.find_raw_food(Vector2(w.home)) != 0
+	for s in stoves:
+		if busy.has(int(s.id)):
+			continue
+		var has_bill: bool = not s.bills.is_empty()
+		if has_bill:
+			if not _cook_bill_active(s):
+				continue
+		else:
+			# 没有工单的灶台：仅在全村熟食不足时自动补给
+			if w.meals_count() >= target:
+				continue
+		if _stove_raw_count(s) >= 5 or have_raw_ground:
+			_add("cook", s.id, s.cell)
 	# 屠宰：有可屠宰尸体即可（每灶台一个）
 	if w.find_corpse(Vector2(w.home)) != 0:
 		for s in stoves:
 			if not busy.has(int(s.id)):
 				_add("butcher", s.id, s.cell)
 
+## 灶台工单是否还想继续做炖菜（times 未完成 / maintain 库存不足 / forever）
+func _cook_bill_active(stove) -> bool:
+	for bill in stove.bills:
+		if str(bill.get("recipe", "")) != "cook":
+			continue
+		if bool(bill.get("paused", false)):
+			continue
+		var mode := str(bill.get("mode", "forever"))
+		if mode == "times" and int(bill.get("done", 0)) >= int(bill.get("qty", 1)):
+			continue
+		if mode == "maintain" and w.meals_count() >= int(bill.get("qty", 1)):
+			continue
+		return true
+	return false
+
 func _stove_raw_count(stove) -> int:
 	var n := 0
 	for k in stove.inv:
-		if Defs.ITEMS.get(k, {}).get("cat", "") == "food":
+		if Defs.RAW_FOODS.has(str(k)):
 			n += int(stove.inv[k])
 	return n
 
 # 产出上限：避免无节制生产占满储物区
-const CRAFT_CAPS := {"sword": 6, "crossbow": 6, "arquebus": 4, "medicine": 12, "leather": 14, "cloth": 14}
+const CRAFT_CAPS := {"sword": 6, "crossbow": 6, "arquebus": 4, "medicine": 12, "leather": 14, "cloth": 14,
+	"work_clothes": 16, "leather_coat": 6, "leather_armor": 6, "iron_breastplate": 4, "morion": 4}
 
 ## 选定某工艺建筑下一个可执行的配方（原料够、科技已研究、产出未超上限）
+## 有玩家工单时严格按工单顺序执行；没有工单才回退到按建筑固定的自动配方顺序。
 func _pick_recipe(e) -> String:
+	if not e.bills.is_empty():
+		for bill in e.bills:
+			if bool(bill.get("paused", false)):
+				continue
+			var rid := str(bill.get("recipe", ""))
+			if rid == "" or not Defs.RECIPES.has(rid):
+				continue
+			if not w.tech_done(str(Defs.RECIPE_TECH.get(rid, ""))):
+				continue
+			var mode := str(bill.get("mode", "forever"))
+			if mode == "times" and int(bill.get("done", 0)) >= int(bill.get("qty", 1)):
+				continue
+			var r0: Dictionary = Defs.RECIPES[rid]
+			if mode == "maintain":
+				var out_ok := true
+				for k in r0["out"]:
+					# count_item 已包含建筑库存，不能再加一次 e.inv（P1-05 双倍计数）
+					if w.count_item(k) >= int(bill.get("qty", 1)):
+						out_ok = false
+						break
+				if not out_ok:
+					continue
+			if _can_craft(e, r0):
+				return rid
+		return ""
 	var order := {
-		"smoker": ["smoke"], "tannery": ["tan", "clothes"],
-		"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus"],
+		"smoker": ["smoke"], "tannery": ["tan", "clothes", "leather_coat", "leather_armor"],
+		"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus",
+			"forge_breastplate", "forge_morion"],
 	}
 	for rid in order.get(str(e.def_id), []):
 		if not w.tech_done(str(Defs.RECIPE_TECH.get(rid, ""))):
@@ -171,7 +273,8 @@ func _pick_recipe(e) -> String:
 		var r: Dictionary = Defs.RECIPES[rid]
 		var ok := true
 		for k in r["in"]:
-			if w.count_item(k) + int(e.inv.get(k, 0)) < int(r["in"][k]):
+			# count_item 已包含建筑库存（含本台），不能重复叠加
+			if w.count_item(k) < int(r["in"][k]):
 				ok = false
 				break
 		if ok:
@@ -183,14 +286,21 @@ func _pick_recipe(e) -> String:
 			return rid
 	return ""
 
+## 原料是否充足（不计产出上限：工单由玩家显式指定要产多少）
+## count_item 已统计全部地面堆 + 所有建筑库存，不能再加一次 e.inv（P1-05）
+func _can_craft(e, r: Dictionary) -> bool:
+	for k in r["in"]:
+		if w.count_item(k) < int(r["in"][k]):
+			return false
+	return true
+
 func _scan_crafts() -> void:
 	var busy := {}
 	for j in jobs.values():
 		if str(j.type) == "craft":
 			busy[int(j.target)] = true
-	for e in w.entities.values():
-		if e.etype != "bld" or e.state != "ok" \
-				or not Defs.BUILDINGS[e.def_id].has("craft"):
+	for e in w.bld_list:
+		if e.state != "ok" or not Defs.BUILDINGS[e.def_id].has("craft"):
 			continue
 		if busy.has(int(e.id)):
 			continue
@@ -203,9 +313,8 @@ func _scan_research() -> void:
 	if w.research_target == "" or not w.tech_available(w.research_target):
 		return
 	var table = null
-	for e in w.entities.values():
-		if e.etype == "bld" and e.state == "ok" \
-				and bool(Defs.BUILDINGS[e.def_id].get("research", false)):
+	for e in w.bld_list:
+		if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("research", false)):
 			table = e
 			break
 	if table == null:
@@ -216,20 +325,33 @@ func _scan_research() -> void:
 	_add("research", int(table.id), table.cell)
 
 func _scan_haul() -> void:
-	for cell_map in w.item_index.values():
-		for e in cell_map.values():
-			if e.item_id.begins_with("_"):
+	for gid in w.ground_item_ids:
+		var e = w.entities.get(int(gid))
+		if e == null:
+			continue
+		# 人类尸体只走安葬流程，不进储物区
+		if e.item_id == "corpse_human":
+			continue
+		if int(e.count) <= int(e.reserved):
+			continue
+		# P1-06：库内物品也要能被重新搬运。
+		# 旧实现直接 `if stock_zones.has(cell): continue`，导致调整过滤器/优先级后，
+		# 以及食物腐坏成 rotten 之后，物品永远留在不合适的储物格里无人处理。
+		if w.stock_zones.has(e.cell):
+			var cur_ok: bool = w.stock_accepts(e.cell, str(e.item_id))
+			var cur_pri: int = int(w.stock_cfg.get(e.cell, {}).get("pri", 2))
+			var dst: Vector2i = w.find_stock_dest(e.item_id, int(e.count), e.cell, e.cell)
+			if dst == Vector2i(-1, -1):
 				continue
-			# 人类尸体只走安葬流程，不进储物区
-			if e.item_id == "corpse_human":
-				continue
-			if w.stock_zones.has(e.cell):
-				continue
-			if int(e.count) <= int(e.reserved):
-				continue
-			if w.find_stock_dest(e.item_id, int(e.count), e.cell) == Vector2i(-1, -1):
+			var dst_pri: int = int(w.stock_cfg.get(dst, {}).get("pri", 2))
+			# 当前格不再接受它 → 必须搬走；仍接受但存在更高优先级的库位 → 也可搬
+			if cur_ok and dst_pri <= cur_pri:
 				continue
 			_add("haul", e.id, e.cell)
+			continue
+		if w.find_stock_dest(e.item_id, int(e.count), e.cell) == Vector2i(-1, -1):
+			continue
+		_add("haul", e.id, e.cell)
 
 func _scan_medical() -> void:
 	for pid in w.colonists:
@@ -242,8 +364,24 @@ func _scan_medical() -> void:
 		if p.downed and not in_bed_now:
 			_add("rescue", pid, p.cell)
 		# 受伤且未在治疗冷却 → 治疗
-		elif float(p.hp) < float(p.max_hp) * 0.75 and int(p.tended_until) <= w.t:
+		# P1-10：判据改为「生命不满 / 有流血 / 有感染 / 有病」，不再只看 hp<75%，
+		# 否则一个 76% 生命却在流血感染的殖民者永远不会被治疗。
+		elif int(p.tended_until) <= w.t and _needs_medical(p):
 			_add("tend", pid, p.cell)
+
+## 该殖民者是否需要医生（生命损失、流血、感染、疾病任一成立）
+func _needs_medical(p) -> bool:
+	if float(p.hp) < float(p.max_hp) * 0.75:
+		return true
+	if Health.bleeding(p) > 0.0 or Health.infected(p):
+		return true
+	if p.diseases != null and not p.diseases.is_empty():
+		return true
+	# 有未包扎的伤口也要处理（即使生命还高）
+	for inj in p.injuries:
+		if int(inj.get("band", 0)) == 0:
+			return true
+	return false
 
 func _scan_hunt() -> void:
 	for id in w.hunt_des:
@@ -278,10 +416,10 @@ func _scan_fishing() -> void:
 
 func _scan_bury() -> void:
 	# 人类尸体 + 有空坟墓 → 安葬任务
-	for cell_map in w.item_index.values():
-		if not cell_map.has("corpse_human"):
+	for cid in w.corpse_ids:
+		var c = w.entities.get(int(cid))
+		if c == null or c.item_id != "corpse_human":
 			continue
-		var c = cell_map["corpse_human"]
 		if Vector2(c.cell).distance_to(Vector2(w.home)) > 40.0:
 			continue
 		var g = w.nearest_free_grave(c.cell)
@@ -296,8 +434,8 @@ func _scan_train() -> void:
 	if hour < 8.0 or hour > 18.0:
 		return
 	var dummies: Array = []
-	for e in w.entities.values():
-		if e.etype == "bld" and e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("train", false)):
+	for e in w.bld_list:
+		if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("train", false)):
 			dummies.append(e)
 	if dummies.is_empty():
 		return
@@ -321,29 +459,39 @@ func _scan_train() -> void:
 
 func _scan_stove_inv() -> void:
 	# 灶台/工艺建筑库存搬到储物区（烹饪产出与误存的原料都入库统一管理）
-	for e in w.entities.values():
-		if e.etype != "bld" or e.state != "ok":
+	for e in w.bld_list:
+		if e.state != "ok":
 			continue
 		var is_cook: bool = float(Defs.BUILDINGS[e.def_id].get("cook", 0)) > 0.0
 		var is_craft: bool = Defs.BUILDINGS[e.def_id].has("craft")
 		if not is_cook and not is_craft:
 			continue
-		# 工艺建筑：已研究配方的原料留在台内备料，其余搬走
+		# 工艺建筑：只保留「正在做/即将被自动选中」的配方原料，其余全部运回储物区
 		var keep := {}
-		if is_craft:
-			var order := {
-				"smoker": ["smoke"], "tannery": ["tan", "clothes"],
-				"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus"],
-			}
-			for rid in order.get(str(e.def_id), []):
-				if w.tech_done(str(Defs.RECIPE_TECH.get(rid, ""))):
-					for k in Defs.RECIPES[rid]["in"]:
-						keep[k] = true
+		if is_cook:
+			# 灶台保留生食（烹饪原料）；熟食等其它物品照常入库
+			for k in Defs.RAW_FOODS:
+				keep[str(k)] = true
+		for bill in e.bills:
+			if bool(bill.get("paused", false)):
+				continue
+			var brid := str(bill.get("recipe", ""))
+			if Defs.RECIPES.has(brid):
+				for k in Defs.RECIPES[brid]["in"]:
+					keep[str(k)] = true
+		if e.bills.is_empty() and is_craft:
+			# P1-05：无工单的工艺台不再死守整套自动配方原料。
+			# 旧实现把皮革/生肉等原料长期锁在台内，别的工位（锻炉制弩、熏制台）永远取不到，
+			# 于是「备料→找不到原料→中止」每秒循环。这里只保留当前自动选中的那一份配方原料。
+			var auto_rid := _pick_recipe(e)
+			if Defs.RECIPES.has(auto_rid):
+				for k in Defs.RECIPES[auto_rid]["in"]:
+					keep[str(k)] = true
 		for k in e.inv.keys():
 			if int(e.inv[k]) <= 0:
 				continue
 			# 烹饪原料留在灶台：正在烧（或等着烧）时搬走会造成原料/库存来回倒腾
-			if is_cook and Defs.ITEMS.get(k, {}).get("cat", "") == "food":
+			if is_cook and Defs.RAW_FOODS.has(str(k)):
 				continue
 			if keep.has(k):
 				continue
@@ -360,12 +508,19 @@ func acquire(p, work: String) -> Dictionary:
 		if int(j.claimed) != 0 or not types.has(j.type):
 			continue
 		# 此前寻路失败的目标：短时间内不再认领，避免原地反复中止卡死
-		if int(fails.get("t%d" % int(j.target), 0)) > now:
+		# P1-10：target==0 的任务没有 "t0" 键，不能因为格子坐标以外的原因被连坐
+		var jtgt: int = int(j.get("target", 0))
+		if jtgt != 0 and int(fails.get("t%d" % jtgt, 0)) > now:
 			continue
 		if j.has("cell") and int(fails.get("c%d,%d" % [int(j.cell[0]), int(j.cell[1])], 0)) > now:
 			continue
 		if not w.job_valid(p, j):
 			continue
+		# 避难模式：未征召平民只接安全区内的工作（救援/治疗/安葬除外）
+		if w.shelter_restricted(p) and not (str(j.type) in ["rescue", "tend", "bury"]):
+			var jc: Vector2i = Vector2i(_job_pos(j))
+			if not w.area_allows(p, jc):
+				continue
 		if j.type == "hunt" and (p.weapon == "" or not bool(p.weapon_stats().ranged)):
 			continue
 		if j.type == "haul_bp" and int(j.get("reserved_n", 0)) > 0:

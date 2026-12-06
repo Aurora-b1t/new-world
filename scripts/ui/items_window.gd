@@ -1,11 +1,16 @@
 extends "res://scripts/ui/ui_window.gd"
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 物资窗口：全殖民地物资总账（地面散落 / 建筑库存 / 合计），
 ## 按数量排序、支持名称过滤，并给出储物区概况与食物储备天数。
 
 
 const CAT_NAMES := {
 	"mat": "材料", "food": "食物", "meal": "熟食", "weapon": "武器",
-	"medicine": "药品", "luxury": "贵重", "corpse": "尸体",
+	"medicine": "药品", "luxury": "贵重", "corpse": "尸体", "apparel": "服饰",
 }
 
 var hud

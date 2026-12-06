@@ -1,0 +1,272 @@
+{
+  "wood": {
+    "name": "木材",
+    "stack": 60,
+    "cat": "mat",
+    "desc": "最常用的建材，砍树获得"
+  },
+  "stone": {
+    "name": "石块",
+    "stack": 60,
+    "cat": "mat",
+    "desc": "开采巨石获得，可砌更坚固的墙"
+  },
+  "berries": {
+    "name": "浆果",
+    "stack": 40,
+    "cat": "food",
+    "nutrition": 30,
+    "shelf": 3.0,
+    "desc": "野外采集的野果，放三天就会坏"
+  },
+  "corn": {
+    "name": "玉米",
+    "stack": 40,
+    "cat": "food",
+    "nutrition": 35,
+    "shelf": 12.0,
+    "desc": "农田主打作物，可烹饪，干燥耐放"
+  },
+  "cassava": {
+    "name": "木薯",
+    "stack": 40,
+    "cat": "food",
+    "nutrition": 35,
+    "shelf": 12.0,
+    "desc": "成熟较快的块茎作物，耐存放"
+  },
+  "raw_meat": {
+    "name": "生肉",
+    "stack": 40,
+    "cat": "food",
+    "nutrition": 30,
+    "shelf": 1.5,
+    "desc": "狩猎所得，一天半就会变质，建议尽快下锅"
+  },
+  "meal": {
+    "name": "炖菜",
+    "stack": 20,
+    "cat": "meal",
+    "nutrition": 75,
+    "shelf": 2.5,
+    "desc": "热腾腾的炖菜，吃完心情大好，但两天半就会馊"
+  },
+  "hide": {
+    "name": "兽皮",
+    "stack": 40,
+    "cat": "mat",
+    "desc": "屠宰野兽获得，部落商人很想要"
+  },
+  "gold": {
+    "name": "黄金",
+    "stack": 40,
+    "cat": "luxury",
+    "desc": "稀有矿物，可换购火绳枪"
+  },
+  "herbs": {
+    "name": "草药",
+    "stack": 30,
+    "cat": "medicine",
+    "desc": "治疗伤员的必需品"
+  },
+  "club": {
+    "name": "木棒",
+    "stack": 5,
+    "cat": "weapon",
+    "weapon": "club",
+    "desc": "简陋的近战武器"
+  },
+  "spear": {
+    "name": "长矛",
+    "stack": 5,
+    "cat": "weapon",
+    "weapon": "spear",
+    "desc": "比木棒强些的近战武器"
+  },
+  "sword": {
+    "name": "铁剑",
+    "stack": 5,
+    "cat": "weapon",
+    "weapon": "sword",
+    "desc": "可靠的近战利器"
+  },
+  "arquebus": {
+    "name": "火绳枪",
+    "stack": 5,
+    "cat": "weapon",
+    "weapon": "arquebus",
+    "desc": "威力巨大的远程武器"
+  },
+  "blowpipe": {
+    "name": "吹箭筒",
+    "stack": 5,
+    "cat": "weapon",
+    "weapon": "blowpipe",
+    "desc": "袭击者常用的远程武器"
+  },
+  "corpse_animal": {
+    "name": "兽尸",
+    "stack": 1,
+    "cat": "corpse",
+    "meat": 35,
+    "hides": 1,
+    "desc": "搬至灶台可屠宰"
+  },
+  "corpse_human": {
+    "name": "尸体",
+    "stack": 1,
+    "cat": "corpse",
+    "human": true,
+    "desc": "逝者应入土为安（右键安葬）"
+  },
+  "smoked_meat": {
+    "name": "熏肉",
+    "stack": 40,
+    "cat": "food",
+    "nutrition": 60,
+    "shelf": 30.0,
+    "desc": "熏制过的肉，能存一个月，吃着也香"
+  },
+  "leather": {
+    "name": "皮革",
+    "stack": 40,
+    "cat": "mat",
+    "desc": "鞣制过的兽皮，可缝制衣物"
+  },
+  "cloth": {
+    "name": "布匹",
+    "stack": 40,
+    "cat": "mat",
+    "desc": "棉田收成织成的布匹，可做绷带与衣物"
+  },
+  "medicine": {
+    "name": "药剂",
+    "stack": 20,
+    "cat": "medicine",
+    "desc": "熬制的伤药，疗效远胜生草药"
+  },
+  "iron": {
+    "name": "铁矿石",
+    "stack": 40,
+    "cat": "mat",
+    "desc": "锻炉的原料，开采铁矿脉获得"
+  },
+  "tobacco": {
+    "name": "烟叶",
+    "stack": 40,
+    "cat": "luxury",
+    "desc": "高价经济作物，部落商人抢着要"
+  },
+  "crossbow": {
+    "name": "弩",
+    "stack": 5,
+    "cat": "weapon",
+    "weapon": "crossbow",
+    "desc": "中距远程武器，精准可靠"
+  },
+  "fish": {
+    "name": "生鱼",
+    "stack": 40,
+    "cat": "food",
+    "nutrition": 30,
+    "shelf": 1.5,
+    "desc": "池塘捕来的鱼，一天半就会坏，炖煮后更香"
+  },
+  "egg": {
+    "name": "蛋",
+    "stack": 30,
+    "cat": "food",
+    "nutrition": 25,
+    "shelf": 6.0,
+    "desc": "火鸡下的蛋，可以直接吃也能入炖菜"
+  },
+  "rotten": {
+    "name": "腐坏食物",
+    "stack": 40,
+    "cat": "waste",
+    "desc": "已经变质，不能再吃（可堆在倾倒区）"
+  },
+  "relic": {
+    "name": "古物",
+    "stack": 10,
+    "cat": "luxury",
+    "desc": "失落遗迹里的羽蛇神像与金饰，商人愿意出高价"
+  },
+  "work_clothes": {
+    "name": "亚麻工装",
+    "stack": 10,
+    "cat": "apparel",
+    "slot": "body",
+    "dur": 60,
+    "armor": {
+      "slash": 0.08,
+      "pierce": 0.05,
+      "blunt": 0.04,
+      "bite": 0.1,
+      "burn": 0.05
+    },
+    "rain": 0.5,
+    "desc": "布料缝制的工装：挡雨、御寒，聊胜于无"
+  },
+  "leather_coat": {
+    "name": "熟皮外衣",
+    "stack": 10,
+    "cat": "apparel",
+    "slot": "body",
+    "dur": 90,
+    "armor": {
+      "slash": 0.22,
+      "pierce": 0.12,
+      "blunt": 0.1,
+      "bite": 0.2,
+      "burn": 0.08
+    },
+    "rain": 0.7,
+    "desc": "鞣制皮革外衣，能挡住刀刃与爪牙"
+  },
+  "leather_armor": {
+    "name": "皮甲",
+    "stack": 10,
+    "cat": "apparel",
+    "slot": "body",
+    "dur": 130,
+    "armor": {
+      "slash": 0.35,
+      "pierce": 0.25,
+      "blunt": 0.18,
+      "bite": 0.2,
+      "burn": 0.12
+    },
+    "desc": "多层硬皮甲，兼顾灵活与防护"
+  },
+  "iron_breastplate": {
+    "name": "西班牙铁胸甲",
+    "stack": 6,
+    "cat": "apparel",
+    "slot": "body",
+    "dur": 180,
+    "armor": {
+      "slash": 0.42,
+      "pierce": 0.52,
+      "blunt": 0.28,
+      "bite": 0.35,
+      "burn": 0.15
+    },
+    "desc": "旧大陆带来的铁胸甲，几乎是火绳枪的克星"
+  },
+  "morion": {
+    "name": "莫里翁钢盔",
+    "stack": 6,
+    "cat": "apparel",
+    "slot": "head",
+    "dur": 120,
+    "armor": {
+      "slash": 0.4,
+      "pierce": 0.45,
+      "blunt": 0.3,
+      "bite": 0.25,
+      "burn": 0.18
+    },
+    "desc": "带高脊的钢盔，护住头部要害"
+  }
+}

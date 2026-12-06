@@ -1,4 +1,9 @@
 extends RefCounted
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 野生动物行为。w=SimWorld，a=animal 实例。
 
 const DT := 0.1
@@ -8,6 +13,11 @@ static func tick(w, a) -> void:
 		return
 	if a.attack_cd > 0.0:
 		a.attack_cd -= DT
+	# P1-09：游荡/逃跑冷却必须每 tick 统一递减。
+	# 旧实现只在 _wander() 里递减，而逃跑中的鹿不会进入 _wander，
+	# 于是 wander_cd 永远停在 1.0，逃跑一次就冻僵在原地。
+	if a.wander_cd > 0.0:
+		a.wander_cd -= DT
 	if a.domestic:
 		_domestic(w, a)
 	else:
@@ -46,7 +56,7 @@ static func _skittish(w, a) -> void:
 	if a.hp < a.max_hp and a.flee_from != Vector2i(-9999, -9999):
 		if a.path.is_empty() or a.state != "flee":
 			_flee_from(w, a, a.flee_from)
-		return
+			return
 	var thr = _nearest_threat(w, a)
 	if thr != null:
 		_flee_from(w, a, thr.cell)
@@ -81,7 +91,10 @@ static func _wanderer(w, a) -> void:
 					w.apply_damage(t, 8.0 * w.rng.randf_range(0.85, 1.15), a)
 			else:
 				a.state = "chase"
-				if a.path.is_empty():
+				# 追击重寻路节流：目标每 tick 移动会不断生成新 key，
+				# 寻路失败时若每 tick 重算整张 A* 会吃掉上百毫秒（性能基准头号热点）。
+				if a.path.is_empty() and a.wander_cd <= 0.0:
+					a.wander_cd = 0.8
 					var dst: Vector2i = w.nearest_adjacent(t.cell, a.cell)
 					if dst != Vector2i(-1, -1):
 						a.path = w.find_path_animal(a.cell, dst)
@@ -113,7 +126,9 @@ static func _predator(w, a) -> void:
 				w.apply_damage(thr, 12.0 * w.rng.randf_range(0.85, 1.15), a)
 		else:
 			a.state = "chase"
-			if a.path.is_empty():
+			# 同上：追击重寻路节流，避免每 tick 全图 A*
+			if a.path.is_empty() and a.wander_cd <= 0.0:
+				a.wander_cd = 0.8
 				var dst: Vector2i = w.nearest_adjacent(thr.cell, a.cell)
 				if dst != Vector2i(-1, -1):
 					a.path = w.find_path_animal(a.cell, dst)
@@ -122,7 +137,6 @@ static func _predator(w, a) -> void:
 	_wander(w, a)
 
 static func _wander(w, a) -> void:
-	a.wander_cd -= DT
 	if a.wander_cd > 0.0 or not a.path.is_empty():
 		return
 	a.wander_cd = w.rng.randf_range(2.0, 6.0)
@@ -134,7 +148,6 @@ static func _wander(w, a) -> void:
 
 ## 家畜游走：以 pen（无则以营地）为中心 ±4 格
 static func _wander_pen(w, a) -> void:
-	a.wander_cd -= DT
 	if a.wander_cd > 0.0 or not a.path.is_empty():
 		return
 	a.wander_cd = w.rng.randf_range(2.0, 6.0)

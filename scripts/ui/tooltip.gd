@@ -1,8 +1,14 @@
 extends Control
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 悬停工具提示：跟随鼠标，展示所指实体/地块的关键信息。
 ## 现代重制版：深色卡片 + 金标题 + 出现动画（只在新目标时触发）。
 
 const TU := preload("res://scripts/ui/theme_util.gd")
+const Health := preload("res://scripts/sim/health.gd")
 
 var hud
 var panel: PanelContainer
@@ -11,6 +17,12 @@ var body_l: Label
 var _last_key := ""
 
 const TERRAIN_NAMES := ["草地", "丛林", "泥地", "水面", "岩壁"]
+const CAT_NAMES := {
+	"mat": "材料", "food": "生食", "meal": "熟食", "medicine": "药品",
+	"weapon": "武器", "luxury": "贵重", "corpse": "尸体", "waste": "废弃物",
+	"apparel": "服饰",
+}
+const PRI_NAMES := {1: "低", 2: "普通", 3: "重要", 4: "紧急"}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -64,6 +76,13 @@ func refresh() -> void:
 							parts.append(Defs.TRAITS[t].name)
 						lines.append("特性：" + "、".join(parts))
 					lines.append(str(e.job_label) if str(e.job_label) != "" else "空闲")
+					lines.append("装备：" + Health.outfit_text(e))
+					if Health.injured(e) or not e.diseases.is_empty():
+						lines.append("健康：" + Health.parts_summary(e))
+						if Health.injured(e):
+							lines.append(Health.injuries_text(e))
+						if not e.diseases.is_empty():
+							lines.append("疾病：" + Health.diseases_text(e))
 				elif int(e.faction) == 1:
 					title = "部落袭击者"
 					lines.append("生命 %d/%d" % [int(ceil(e.hp)), int(e.max_hp)])
@@ -74,9 +93,22 @@ func refresh() -> void:
 			"animal":
 				title = str(Defs.ANIMALS[e.species].name)
 				lines.append("生命 %d/%d" % [int(ceil(e.hp)), int(e.max_hp)])
-				var temper: String = {"flee": "温顺", "retaliate": "易怒", "predator": "猛兽（危险！）"}[e.temper]
+				var temper: String = {"flee": "温顺", "retaliate": "易怒",
+						"predator": "猛兽（危险！）", "docile": "家畜（温顺）"}.get(str(e.temper), "未知")
 				lines.append("性情：" + temper)
-				if w.hunt_des.has(e.id):
+				if bool(e.domestic):
+					lines.append("状态：家畜 · %s" % ("成年" if e.is_adult() else "幼崽"))
+					var pen: Vector2i = e.pen
+					if pen.x >= 0:
+						lines.append("围栏：(%d, %d)" % [pen.x, pen.y])
+					else:
+						lines.append("围栏：营地周边")
+					var out_d: Dictionary = Defs.ANIMAL_OUTPUT.get(str(e.species), {})
+					if not out_d.is_empty():
+						var out_name: String = str(Defs.ITEMS.get(str(out_d.item), {}).get("name", str(out_d.item)))
+						lines.append("产出：每 %.1f 天 %s×%d" % [float(out_d.days), out_name, int(out_d.n)])
+					lines.append("右键可屠宰 / 取消屠宰")
+				elif w.hunt_des.has(e.id):
 					lines.append("已标记狩猎")
 				else:
 					lines.append("右键可标记狩猎")
@@ -96,6 +128,11 @@ func refresh() -> void:
 					title = str(def.get("name", "")) + " ×%d" % int(e.count)
 					if def.has("nutrition"):
 						lines.append("食物：恢复%d点饥饿" % int(def.nutrition))
+					if def.has("shelf") and e.fresh > 0.0:
+						lines.append("新鲜度：还剩 %.1f 天%s" % [e.fresh,
+							"（旱季腐败更快／阴凉储藏室可保鲜）" if w.season == "dry" else ""])
+					elif str(e.item_id) == "rotten":
+						lines.append("已经腐坏，不能食用")
 					if def.get("cat", "") == "medicine":
 						lines.append("医疗物资：治疗伤员所需")
 					if def.get("cat", "") == "corpse":
@@ -103,6 +140,16 @@ func refresh() -> void:
 					if Defs.WEAPONS.has(e.item_id):
 						var wd: Dictionary = Defs.WEAPONS[e.item_id]
 						lines.append("伤害 %d · 射程 %s · %s" % [int(wd.dmg), "近战" if not wd.ranged else str(wd.range) + "格", "命中率%d%%" % int(wd.acc * 100)])
+					if def.get("cat", "") == "apparel":
+						var arm: Dictionary = def.get("armor", {})
+						lines.append("护甲：近战减伤 %d%% · 远程减伤 %d%% · 耐久 %d" % [
+							int((float(arm.get("slash", 0.0)) + float(arm.get("pierce", 0.0))) * 50.0),
+							int(float(arm.get("pierce", 0.0)) * 100.0),
+							int(def.get("dur", 0))])
+						if str(def.get("slot", "")) == "head":
+							lines.append("头部护具（自动装备）")
+						else:
+							lines.append("身体护具（自动装备）")
 					if w.stock_zones.has(e.cell):
 						lines.append("位于储物区")
 			"bld":
@@ -147,7 +194,20 @@ func refresh() -> void:
 			return
 		title = TERRAIN_NAMES[w.terrain[w.idx(cell)]]
 		if w.stock_zones.has(cell):
-			lines.append("储物区（搬运工会把物资存到这里）")
+			var cfg: Dictionary = w.stock_cfg.get(cell, {})
+			var cats: Array = cfg.get("cats", [])
+			var line := "储物区（搬运工会把物资存到这里）"
+			if not cats.is_empty():
+				var names: Array = []
+				for cat in cats:
+					names.append(str(CAT_NAMES.get(str(cat), str(cat))))
+				line += "·只收：" + "、".join(names)
+			var pri: int = int(cfg.get("pri", 2))
+			if pri != 2:
+				line += "·优先级：" + str(PRI_NAMES.get(pri, "普通"))
+			lines.append(line)
+		if w.activity_area.has(cell):
+			lines.append("安全区（避难时平民会撤入这里）" if w.shelter else "安全区（避难按钮可让平民撤入）")
 		if w.farm_zones.has(cell):
 			var z: Dictionary = w.farm_zones[cell]
 			if z.sown:

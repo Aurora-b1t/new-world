@@ -54,4 +54,11 @@ func _initialize() -> void:
 	var ok3: bool = int(world.entities[pid].priorities["haul"]) == 4 \
 			and int(world.entities[pid].priorities["plants"]) == 2
 	print("结果: 独立生效=%s 轮转=%s 其他格不受影响=%s" % [ok1, ok2, ok3])
+	# 退出前释放 UI 与世界，避免误报内存泄漏
+	if hud != null:
+		hud.queue_free()
+		hud = null
+	root.get_node("/root/Session").reset_to_menu()
+	for i in 4:
+		await process_frame
 	quit(0 if (ok_open and ok1 and ok2 and ok3) else 1)

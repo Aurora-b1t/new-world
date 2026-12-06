@@ -28,7 +28,8 @@ var saves_win = null
 func _ready() -> void:
 	get_window().theme = TU.build()
 	ui_layer = CanvasLayer.new()
-	ui_layer.layer = 10
+	# P0-05：模态层（暂停菜单/设置/存档/结算/主菜单）必须盖住 HUD（HUD.layer = 10）
+	ui_layer.layer = 20
 	add_child(ui_layer)
 	menu = MainMenu.new()
 	intro = Intro.new()
@@ -38,21 +39,23 @@ func _ready() -> void:
 		ui_layer.add_child(s)
 		s.visible = false
 	menu.start_intro.connect(_goto_intro)
-	menu.start_load.connect(_enter_game)
+	# 「继续上次游戏」经由 Session.load_game → game_started 进入，不能再额外连接一次，
+	# 否则读档会连续调用两次 _enter_game()（重复重建 GameView/HUD）
+	menu.start_load.connect(func() -> void: pass)
 	menu.quit_game.connect(func() -> void: get_tree().quit())
 	intro.proceed.connect(func() -> void: _show_select())
-	select.launch.connect(func(picked: Array) -> void:
+	select.launch.connect(func(picked: Array, biome: String, difficulty: int) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.randomize()
-		Session.start_new(rng.randi(), picked))
+		Session.start_new(rng.randi(), picked, biome, difficulty))
 	Session.game_started.connect(_on_game_started)
 	Session.colony_over.connect(_on_colony_over)
 	Session.colony_win.connect(_on_colony_win)
 	Session.win_reached.connect(_on_win_reached)
 	Session.back_to_menu.connect(_show_menu)
-	Net.server_gone.connect(func(reason: String) -> void:
-		_show_menu()
-		Session.alert.emit(reason, "danger"))
+	# P1-15：Net 已经在 _abort_connection 里调用 Session.client_drop() 完成退菜单+释放世界+提示，
+	# 这里只兜底保证主菜单可见，避免重复报警把真正原因吞掉。
+	Net.server_gone.connect(func(_reason: String) -> void: _show_menu())
 	Net.join_ok.connect(func() -> void: pass)
 	_show_menu()
 	if OS.get_environment("NW_SHOT") != "":
@@ -119,7 +122,7 @@ func _shot_driver(dir: String) -> void:
 		var c: Vector2i = Session.world.home + Vector2i(6 + i, 2)
 		c = Session.world.find_nearby_passable(c, 3)
 		var r = gen.gen_raider(Session.world.rng, Session.world, c, i)
-		Session.world.entities[r.id] = r
+		Session.world.adopt_entity(r)
 	Session.world.push_event("第%d天 %s — 3名部落袭击者从东北方袭来！" % [Session.world.day(), Session.world.clock_text()], "danger")
 	await _wait(2.2)
 	await _snap(dir + "/10_combat.png")
@@ -154,9 +157,9 @@ func _shot_driver(dir: String) -> void:
 	var tc: Vector2i = Session.world.find_nearby_passable(Session.world.home + Vector2i(5, 1), 3)
 	if tc != Vector2i(-1, -1):
 		var trader = gen2.gen_trader(Session.world.rng, Session.world, tc)
-		trader.set_meta("leave_at", Session.world.t + 100000)
+		trader.leave_at = Session.world.t + 100000
 		trader.order_cell = tc
-		Session.world.entities[trader.id] = trader
+		Session.world.adopt_entity(trader)
 		hud.open_trade(trader.id)
 		await _wait(0.4)
 		await _snap(dir + "/16_trade.png")
@@ -227,11 +230,18 @@ func _show_menu() -> void:
 	if hud != null:
 		hud.queue_free()
 		hud = null
+	# P1-21：退回主菜单必须停掉局内的雨声/战鼓，背景音乐回到和平曲
+	var sfx = get_node_or_null("/root/Sfx")
+	if sfx != null and sfx.has_method("on_return_to_menu"):
+		sfx.on_return_to_menu()
 	_close_overlays()
 	_show_screen(menu)
 
 func _goto_intro() -> void:
 	_show_screen(intro)
+	# 每次进入开场都从头播放（P1-19）
+	if intro != null and intro.has_method("restart"):
+		intro.restart()
 
 func _show_select() -> void:
 	select.populate()
@@ -246,10 +256,14 @@ func _enter_game() -> void:
 		game_view = GameView.new()
 		add_child(game_view)
 	game_view.rebuild()
-	if hud == null:
-		hud = HUD.new()
-		hud.main = self
-		ui_layer.add_child(hud)
+	# P1-20：读档会再次进入这里。HUD 必须整体重建，否则旧子窗口、旧缓存签名与旧选中态
+	# 会残留在新世界上（表现是「读档后窗口还开着、信息卡显示上一局的死人」）。
+	if hud != null:
+		hud.queue_free()
+		hud = null
+	hud = HUD.new()
+	hud.main = self
+	ui_layer.add_child(hud)
 	if settings_win == null:
 		settings_win = SettingsWindow.new()
 		ui_layer.add_child(settings_win)
@@ -309,6 +323,8 @@ func _build_win_banner() -> Control:
 		_close_win_banner(), Vector2(240, 42)))
 	box.add_child(TU.btn("启程回国（结算通关）", func() -> void:
 		Session.request_command({"op": "depart"}), Vector2(240, 42)))
+	box.add_child(TU.btn("留下建立自由城邦（结局）", func() -> void:
+		Session.request_command({"op": "declare_free"}), Vector2(240, 42)))
 	layer.modulate.a = 0.0
 	var tw := create_tween()
 	tw.tween_property(layer, "modulate:a", 1.0, 0.35)
@@ -364,10 +380,23 @@ func _build_win_overlay() -> Control:
 	var box := TU.vbox(16)
 	center.add_child(box)
 	var gold := Color(0.95, 0.80, 0.35)
-	var t1 := TU.title("归  途  已  开", 46, gold)
+	var ending: String = str(Session.world.ending_id) if Session.world != null else "return"
+	var title_txt := "归  途  已  开"
+	var body_txt := "狼烟升起，鹰旗终于向东而来。\n帝国远征军找到了这座灯塔般的营地——\n远征队带着幸存者踏上归途。"
+	match ending:
+		"serpent":
+			title_txt = "羽  蛇  之  盟"
+			body_txt = "殖民者与羽蛇部族歃血为盟。\n你们不再是入侵者，而是雨林的一部分——\n祭司为这座营地刻下了新的图腾。"
+		"empire":
+			title_txt = "黄  金  之  臣"
+			body_txt = "内陆黄金帝国的使者带来了金箔与羽冠。\n殖民地宣誓归顺黄金之城，\n你们的传奇将被刻进帝国的石壁。"
+		"free_city":
+			title_txt = "自  由  之  城"
+			body_txt = "你们没有回国，也没有归顺任何帝国。\n殖民者在新大陆竖起自己的旗帜——\n自由之城从此出现在海图上。"
+	var t1 := TU.title(title_txt, 46, gold)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t1)
-	var t2 := TU.label("狼烟升起，鹰旗终于向东而来。\n帝国远征军找到了这座灯塔般的营地——\n远征队带着幸存者踏上归途。", 18, TU.COL_TEXT)
+	var t2 := TU.label(body_txt, 18, TU.COL_TEXT)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t2)
 	var t3 := TU.title(_stats_line(), 15, TU.COL_ACCENT)
@@ -391,15 +420,34 @@ func _close_overlays() -> void:
 		esc_menu = null
 
 # ---------------------------------------------------------------- ESC 菜单
+## ESC 层级退出（P1-18）：结算画面 → 不响应；设置/存档窗 → 关闭；HUD 子窗口 → 关闭；否则开关暂停菜单
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		if Session.world == null:
-			return
-		if esc_menu != null:
-			_toggle_esc()
-		else:
-			_toggle_esc()
+	if not (event is InputEventKey and event.pressed and not event.echo \
+			and (event as InputEventKey).keycode == AppSettings.key_of("menu")):
+		return
+	if Session.world == null:
+		return
+	# 结算/失败画面是模态的：ESC 不应在其上再叠一个暂停菜单
+	if over_overlay != null:
 		get_viewport().set_input_as_handled()
+		return
+	if esc_menu != null:
+		_toggle_esc()
+		get_viewport().set_input_as_handled()
+		return
+	if settings_win != null and settings_win.visible:
+		settings_win.close_win()
+		get_viewport().set_input_as_handled()
+		return
+	if saves_win != null and saves_win.visible:
+		saves_win.close_win()
+		get_viewport().set_input_as_handled()
+		return
+	if hud != null and hud.close_menus():
+		get_viewport().set_input_as_handled()
+		return
+	_toggle_esc()
+	get_viewport().set_input_as_handled()
 
 func _toggle_esc() -> void:
 	if esc_menu != null:
@@ -447,14 +495,41 @@ func _build_esc_menu() -> Control:
 		if Session.world.won and not Session.world.over:
 			box.add_child(TU.btn("启程回国（结算通关）", func() -> void:
 				Session.request_command({"op": "depart"}), Vector2(260, 40)))
+			# P1-18：关闭帝国抵达横幅后，「自由城邦」结局不能就此永久失去入口
+			box.add_child(TU.btn("留下建立自由城邦（结局）", func() -> void:
+				Session.request_command({"op": "declare_free"}), Vector2(260, 40)))
 	var info_txt := "游戏模式 · 单人（存档保存在本机）"
 	if Net.active:
-		info_txt = "游戏模式 · 联机（在线：%s）" % ", ".join(Net.players.values())
+		info_txt = "游戏模式 · 联机「%s」（在线：%s）" % [Net.room_name, ", ".join(Net.player_names())]
 	if Session.world != null and not Session.world.is_authority:
 		info_txt += "（副总督视角，存档由总督负责）"
 	var info := TU.label(info_txt, 12, TU.COL_TEXT_DIM)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
+	# 主机房管理（Sprint C）：暂停/变速权限锁定 + 踢人
+	if Net.active and Net.is_server:
+		var mgmt := TU.hbox(6)
+		mgmt.alignment = BoxContainer.ALIGNMENT_CENTER
+		box.add_child(mgmt)
+		mgmt.add_child(TU.btn("变速锁定：" + ("开" if Net.speed_locked else "关"), func() -> void:
+			Net.set_speed_locked(not Net.speed_locked)
+			_toggle_esc()
+			_toggle_esc(), Vector2(120, 28)))
+		mgmt.add_child(TU.btn("暂停锁定：" + ("开" if Net.pause_locked else "关"), func() -> void:
+			Net.set_pause_locked(not Net.pause_locked)
+			_toggle_esc()
+			_toggle_esc(), Vector2(120, 28)))
+		for pid in Net.players.keys():
+			if int(pid) == 1:
+				continue
+			var peer_id := int(pid)
+			var pname := str(Net.players[pid])
+			var kick := TU.btn("踢出 " + pname, func() -> void:
+				Net.kick_peer(peer_id)
+				_toggle_esc()
+				_toggle_esc(), Vector2(110, 28))
+			kick.add_theme_color_override("font_color", TU.COL_DANGER)
+			box.add_child(kick)
 	box.add_child(TU.btn("存档管理……", func() -> void:
 		_toggle_esc()
 		saves_win.open_game_mode(), Vector2(260, 40)))

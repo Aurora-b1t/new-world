@@ -1,13 +1,20 @@
 extends Control
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 开局选人：从8名随机幸存者中挑选3-6名。卡片悬停微亮、选中金框徽标。
 
-signal launch(picked: Array)
+signal launch(picked: Array, biome: String, difficulty: int)
 
 const TU := preload("res://scripts/ui/theme_util.gd")
 
 const MAX_PICK := 6
 
 var picked: Array = []
+var biome_opt: OptionButton
+var diff_opt: OptionButton
 var cards := {}   # index -> card panel
 var _built := false
 
@@ -46,6 +53,24 @@ func populate() -> void:
 	var rand_btn := TU.btn("🎲 随机选人", func() -> void: _random_pick(), Vector2(120, 36))
 	rand_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(rand_btn)
+	# 生物群系 / 难度剧本（自定义开局）
+	var opt_row := TU.hbox(8)
+	opt_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(opt_row)
+	opt_row.add_child(TU.label("群系", 12, TU.COL_TEXT_DIM))
+	biome_opt = OptionButton.new()
+	for bid in Defs.BIOME_ORDER:
+		biome_opt.add_item(str(Defs.BIOMES[bid].name))
+	biome_opt.selected = 0
+	biome_opt.tooltip_text = "不同群系的资源分布、疾病与火险不同"
+	opt_row.add_child(biome_opt)
+	opt_row.add_child(TU.label("难度", 12, TU.COL_TEXT_DIM))
+	diff_opt = OptionButton.new()
+	for i in 3:
+		diff_opt.add_item(str(Defs.DIFFICULTIES[i].name))
+	diff_opt.selected = 1
+	diff_opt.tooltip_text = "难度影响开局物资、袭击规模/频率、疾病与腐败"
+	opt_row.add_child(diff_opt)
 	# 卡片
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -85,7 +110,21 @@ func _random_pick() -> void:
 	for i in n:
 		picked.append(int(order[i]))
 		_set_selected(int(order[i]), true, cards[order[i]])
+	_refresh_tips()
 	_update_count()
+
+## 按当前选择顺序刷新卡片角标：第 1 位即总督
+func _refresh_tips() -> void:
+	for idx in cards.keys():
+		var panel: PanelContainer = cards[idx]
+		var tip := panel.get_node_or_null("VBox/Tip")
+		if tip == null:
+			continue
+		var order: int = picked.find(int(idx))
+		if order >= 0:
+			(tip as Label).text = "第%d位（%s）" % [order + 1, "总督" if order == 0 else "队员"]
+		else:
+			(tip as Label).text = ""
 
 func _make_card(idx: int, data: Dictionary) -> PanelContainer:
 	var panel := PanelContainer.new()
@@ -155,6 +194,7 @@ func _toggle(idx: int, data: Dictionary, panel: PanelContainer) -> void:
 	if order >= 0:
 		var tip := panel.get_node("VBox/Tip") as Label
 		tip.text = "第%d位（%s）" % [order + 1, "总督" if order == 0 else "队员"]
+	_refresh_tips()
 	_update_count()
 
 func _set_selected(idx: int, sel: bool, panel: PanelContainer) -> void:
@@ -187,5 +227,9 @@ func _launch() -> void:
 		return
 	var out: Array = []
 	for i in picked:
-		out.append(Session.candidates[i])
-	launch.emit(out)
+		var data: Dictionary = (Session.candidates[i] as Dictionary).duplicate(true)
+		# 第一位成为总督，其余明确取消总督标记（原先未落实，默认第 0 人未选时整局无总督）
+		data["gv"] = out.is_empty()
+		out.append(data)
+	var biome_id := str(Defs.BIOME_ORDER[clampi(biome_opt.selected, 0, Defs.BIOME_ORDER.size() - 1)])
+	launch.emit(out, biome_id, clampi(diff_opt.selected, 0, 2))

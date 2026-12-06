@@ -19,9 +19,9 @@ const TERRAIN_TILES := {
 }
 
 # ---------------- 工作类型 ----------------
-const WORKS := ["construct", "plants", "cook", "craft", "haul", "hunt", "medical", "research"]
+const WORKS := ["firefight", "construct", "plants", "cook", "craft", "haul", "hunt", "medical", "research"]
 const WORK_NAMES := {
-	"construct": "建造", "plants": "种植", "cook": "烹饪", "craft": "工艺",
+	"firefight": "灭火", "construct": "建造", "plants": "种植", "cook": "烹饪", "craft": "工艺",
 	"haul": "搬运", "hunt": "狩猎", "medical": "医疗", "research": "研究",
 }
 
@@ -33,14 +33,14 @@ const SKILL_NAMES := {
 }
 
 # ---------------- 物品 ----------------
-const ITEMS := {
+const DEF_ITEMS := {
 	"wood": {"name": "木材", "stack": 60, "cat": "mat", "desc": "最常用的建材，砍树获得"},
 	"stone": {"name": "石块", "stack": 60, "cat": "mat", "desc": "开采巨石获得，可砌更坚固的墙"},
-	"berries": {"name": "浆果", "stack": 40, "cat": "food", "nutrition": 30, "desc": "野外采集的野果"},
-	"corn": {"name": "玉米", "stack": 40, "cat": "food", "nutrition": 35, "desc": "农田主打作物，可烹饪"},
-	"cassava": {"name": "木薯", "stack": 40, "cat": "food", "nutrition": 35, "desc": "成熟较快的块茎作物"},
-	"raw_meat": {"name": "生肉", "stack": 40, "cat": "food", "nutrition": 30, "desc": "狩猎所得，建议炖煮后食用"},
-	"meal": {"name": "炖菜", "stack": 20, "cat": "meal", "nutrition": 75, "desc": "热腾腾的炖菜，吃完心情大好"},
+	"berries": {"name": "浆果", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 3.0, "desc": "野外采集的野果，放三天就会坏"},
+	"corn": {"name": "玉米", "stack": 40, "cat": "food", "nutrition": 35, "shelf": 12.0, "desc": "农田主打作物，可烹饪，干燥耐放"},
+	"cassava": {"name": "木薯", "stack": 40, "cat": "food", "nutrition": 35, "shelf": 12.0, "desc": "成熟较快的块茎作物，耐存放"},
+	"raw_meat": {"name": "生肉", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 1.5, "desc": "狩猎所得，一天半就会变质，建议尽快下锅"},
+	"meal": {"name": "炖菜", "stack": 20, "cat": "meal", "nutrition": 75, "shelf": 2.5, "desc": "热腾腾的炖菜，吃完心情大好，但两天半就会馊"},
 	"hide": {"name": "兽皮", "stack": 40, "cat": "mat", "desc": "屠宰野兽获得，部落商人很想要"},
 	"gold": {"name": "黄金", "stack": 40, "cat": "luxury", "desc": "稀有矿物，可换购火绳枪"},
 	"herbs": {"name": "草药", "stack": 30, "cat": "medicine", "desc": "治疗伤员的必需品"},
@@ -51,16 +51,39 @@ const ITEMS := {
 	"blowpipe": {"name": "吹箭筒", "stack": 5, "cat": "weapon", "weapon": "blowpipe", "desc": "袭击者常用的远程武器"},
 	"corpse_animal": {"name": "兽尸", "stack": 1, "cat": "corpse", "meat": 35, "hides": 1, "desc": "搬至灶台可屠宰"},
 	"corpse_human": {"name": "尸体", "stack": 1, "cat": "corpse", "human": true, "desc": "逝者应入土为安（右键安葬）"},
-	"smoked_meat": {"name": "熏肉", "stack": 40, "cat": "food", "nutrition": 60, "desc": "熏制过的肉，更耐存放，吃着也香"},
+	"smoked_meat": {"name": "熏肉", "stack": 40, "cat": "food", "nutrition": 60, "shelf": 30.0, "desc": "熏制过的肉，能存一个月，吃着也香"},
 	"leather": {"name": "皮革", "stack": 40, "cat": "mat", "desc": "鞣制过的兽皮，可缝制衣物"},
 	"cloth": {"name": "布匹", "stack": 40, "cat": "mat", "desc": "棉田收成织成的布匹，可做绷带与衣物"},
 	"medicine": {"name": "药剂", "stack": 20, "cat": "medicine", "desc": "熬制的伤药，疗效远胜生草药"},
 	"iron": {"name": "铁矿石", "stack": 40, "cat": "mat", "desc": "锻炉的原料，开采铁矿脉获得"},
 	"tobacco": {"name": "烟叶", "stack": 40, "cat": "luxury", "desc": "高价经济作物，部落商人抢着要"},
 	"crossbow": {"name": "弩", "stack": 5, "cat": "weapon", "weapon": "crossbow", "desc": "中距远程武器，精准可靠"},
-	"fish": {"name": "生鱼", "stack": 40, "cat": "food", "nutrition": 30, "desc": "池塘捕来的鱼，炖煮后更香"},
-	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
+	"fish": {"name": "生鱼", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 1.5, "desc": "池塘捕来的鱼，一天半就会坏，炖煮后更香"},
+	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "shelf": 6.0, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
+	"rotten": {"name": "腐坏食物", "stack": 40, "cat": "waste", "desc": "已经变质，不能再吃（可堆在倾倒区）"},
+	"relic": {"name": "古物", "stack": 10, "cat": "luxury", "desc": "失落遗迹里的羽蛇神像与金饰，商人愿意出高价"},
+	# ── 服装与护甲（Phase 2）：slot=body/head，armor 为各类伤害减免比例，dur 为耐久
+	"work_clothes": {"name": "亚麻工装", "stack": 10, "cat": "apparel", "slot": "body",
+		"dur": 60, "armor": {"slash": 0.08, "pierce": 0.05, "blunt": 0.04, "bite": 0.10, "burn": 0.05},
+		"rain": 0.5, "desc": "布料缝制的工装：挡雨、御寒，聊胜于无"},
+	"leather_coat": {"name": "熟皮外衣", "stack": 10, "cat": "apparel", "slot": "body",
+		"dur": 90, "armor": {"slash": 0.22, "pierce": 0.12, "blunt": 0.10, "bite": 0.20, "burn": 0.08},
+		"rain": 0.7, "desc": "鞣制皮革外衣，能挡住刀刃与爪牙"},
+	"leather_armor": {"name": "皮甲", "stack": 10, "cat": "apparel", "slot": "body",
+		"dur": 130, "armor": {"slash": 0.35, "pierce": 0.25, "blunt": 0.18, "bite": 0.20, "burn": 0.12},
+		"desc": "多层硬皮甲，兼顾灵活与防护"},
+	"iron_breastplate": {"name": "西班牙铁胸甲", "stack": 6, "cat": "apparel", "slot": "body",
+		"dur": 180, "armor": {"slash": 0.42, "pierce": 0.52, "blunt": 0.28, "bite": 0.35, "burn": 0.15},
+		"desc": "旧大陆带来的铁胸甲，几乎是火绳枪的克星"},
+	"morion": {"name": "莫里翁钢盔", "stack": 6, "cat": "apparel", "slot": "head",
+		"dur": 120, "armor": {"slash": 0.40, "pierce": 0.45, "blunt": 0.30, "bite": 0.25, "burn": 0.18},
+		"desc": "带高脊的钢盔，护住头部要害"},
 }
+
+## 可下锅的「生食」白名单（P0-14）：
+## 熏肉虽然同属 cat="food"，但它已经是成品、下锅会被灶台忽略，
+## 若把它算进生食就会「零消耗产出炖菜」——必须显式区分。
+const RAW_FOODS := ["berries", "corn", "cassava", "raw_meat", "fish", "egg"]
 
 const SPRITE_OF_ITEM := {
 	"wood": "it_wood", "stone": "it_stone", "berries": "it_berries",
@@ -71,7 +94,10 @@ const SPRITE_OF_ITEM := {
 	"corpse_animal": "corpse_animal", "corpse_human": "corpse_human",
 	"smoked_meat": "it_smoked_meat", "leather": "it_leather", "cloth": "it_cloth",
 	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
-	"fish": "it_fish", "egg": "it_egg",
+	"fish": "it_fish", "egg": "it_egg", "rotten": "it_rotten",
+	"work_clothes": "it_work_clothes", "leather_coat": "it_leather_coat",
+	"leather_armor": "it_leather_armor", "iron_breastplate": "it_iron_breastplate",
+	"morion": "it_morion", "relic": "it_relic",
 }
 
 # ---------------- 植被（世界物件，可点选查看） ----------------
@@ -85,18 +111,20 @@ const FLORA := {
 }
 
 # ---------------- 武器 ----------------
-const WEAPONS := {
-	"club": {"name": "木棒", "dmg": 8, "range": 1.6, "cd": 1.0, "ranged": false, "acc": 1.0},
-	"spear": {"name": "长矛", "dmg": 11, "range": 1.6, "cd": 1.1, "ranged": false, "acc": 1.0},
-	"sword": {"name": "铁剑", "dmg": 15, "range": 1.6, "cd": 0.9, "ranged": false, "acc": 1.0},
-	"blowpipe": {"name": "吹箭筒", "dmg": 7, "range": 7.0, "cd": 1.6, "ranged": true, "acc": 0.65},
-	"crossbow": {"name": "弩", "dmg": 14, "range": 8.0, "cd": 2.0, "ranged": true, "acc": 0.78},
-	"arquebus": {"name": "火绳枪", "dmg": 24, "range": 9.0, "cd": 3.4, "ranged": true, "acc": 0.70},
+# kind：伤害类型（slash/pierce/blunt/bite/burn），护甲减伤按它查表。
+# 枪伤/箭伤在 health.armor_kind() 里归一化为 pierce，避免绕过护甲（P1-02）。
+const DEF_WEAPONS := {
+	"club": {"name": "木棒", "dmg": 8, "range": 1.6, "cd": 1.0, "ranged": false, "acc": 1.0, "kind": "blunt"},
+	"spear": {"name": "长矛", "dmg": 11, "range": 1.6, "cd": 1.1, "ranged": false, "acc": 1.0, "kind": "pierce"},
+	"sword": {"name": "铁剑", "dmg": 15, "range": 1.6, "cd": 0.9, "ranged": false, "acc": 1.0, "kind": "slash"},
+	"blowpipe": {"name": "吹箭筒", "dmg": 7, "range": 7.0, "cd": 1.6, "ranged": true, "acc": 0.65, "kind": "arrow"},
+	"crossbow": {"name": "弩", "dmg": 14, "range": 8.0, "cd": 2.0, "ranged": true, "acc": 0.78, "kind": "arrow"},
+	"arquebus": {"name": "火绳枪", "dmg": 24, "range": 9.0, "cd": 3.4, "ranged": true, "acc": 0.70, "kind": "gunshot"},
 }
-const UNARMED := {"name": "拳头", "dmg": 4, "range": 1.4, "cd": 1.2, "ranged": false, "acc": 1.0}
+const UNARMED := {"name": "拳头", "dmg": 4, "range": 1.4, "cd": 1.2, "ranged": false, "acc": 1.0, "kind": "blunt"}
 
 # ---------------- 建筑 ----------------
-const BUILDINGS := {
+const DEF_BUILDINGS := {
 	"wall_wood": {"name": "木墙", "cost": {"wood": 4}, "hp": 140, "passable": false, "sight": true, "work": 4.0},
 	"wall_stone": {"name": "石墙", "cost": {"stone": 5}, "hp": 320, "passable": false, "sight": true, "work": 6.0},
 	"door_wood": {"name": "木门", "cost": {"wood": 4}, "hp": 110, "passable": false, "sight": true, "door": true, "work": 4.0},
@@ -111,6 +139,15 @@ const BUILDINGS := {
 	"door_stone": {"name": "石门", "cost": {"stone": 6}, "hp": 260, "passable": false, "sight": true, "door": true, "work": 7.0, "tech": "b_masonry"},
 	"brazier": {"name": "火盆", "cost": {"stone": 4, "wood": 2}, "hp": 60, "passable": true, "sight": false, "light": 2, "work": 3.0, "tech": "b_light"},
 	"trap": {"name": "陷阱", "cost": {"wood": 4, "stone": 2}, "hp": 40, "passable": true, "sight": false, "trap": true, "work": 2.5, "tech": "b_trap"},
+	# ── 城防工事（Phase 2）：cover 为远程掩体闪避率
+	"sandbags": {"name": "沙袋", "cost": {"wood": 3}, "hp": 90, "passable": true, "sight": false,
+		"cover": 0.55, "work": 3.0},
+	"stakes": {"name": "木拒马", "cost": {"wood": 4}, "hp": 120, "passable": false, "sight": false,
+		"cover": 0.55, "work": 4.0},
+	"arrow_slit": {"name": "射箭孔墙", "cost": {"wood": 2, "stone": 4}, "hp": 220, "passable": false,
+		"sight": false, "cover": 0.45, "work": 6.0, "tech": "b_masonry"},
+	"caltrops": {"name": "尖桩阵", "cost": {"wood": 2}, "hp": 50, "passable": true, "sight": false,
+		"spike": true, "work": 2.5},
 	"smoker": {"name": "熏制台", "cost": {"wood": 10, "stone": 2}, "hp": 80, "passable": false, "sight": false, "craft": "smoke", "light": 1, "work": 7.0, "tech": "s_smoke"},
 	"tannery": {"name": "制皮架", "cost": {"wood": 8}, "hp": 60, "passable": false, "sight": false, "craft": "tan", "work": 5.0, "tech": "s_tan"},
 	"apothecary": {"name": "药剂台", "cost": {"wood": 8, "stone": 2}, "hp": 70, "passable": false, "sight": false, "craft": "apothecary", "work": 6.0, "tech": "m_apoth"},
@@ -120,9 +157,10 @@ const BUILDINGS := {
 	"watchtower": {"name": "瞭望塔", "cost": {"stone": 8, "wood": 6}, "hp": 320, "passable": true, "sight": false, "light": 2, "tower": true, "work": 9.0, "tech": "b_tower"},
 	"dice_table": {"name": "骰子桌", "cost": {"wood": 6}, "hp": 60, "passable": true, "sight": false, "entertain": "dice", "work": 3.5},
 	"lute": {"name": "琴乐架", "cost": {"wood": 3}, "hp": 50, "passable": true, "sight": false, "entertain": "lute", "work": 2.5},
+	"surgery_table": {"name": "外科手术台", "cost": {"wood": 12, "stone": 6, "cloth": 2}, "hp": 110, "passable": false, "sight": false, "surgery": true, "work": 10.0, "tech": "m_surgery"},
 	"beacon": {"name": "帝国信标", "cost": {"wood": 20, "stone": 15, "gold": 12, "cloth": 5}, "hp": 260, "passable": false, "sight": false, "light": 3, "beacon": true, "work": 14.0, "tech": "x_camp"},
 }
-const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "watchtower", "floor_wood", "floor_stone", "beacon"]
+const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "sandbags", "stakes", "arrow_slit", "caltrops", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon"]
 
 const SPRITE_OF_BUILDING := {
 	"wall_wood": "b_wall_wood", "wall_stone": "b_wall_stone", "door_wood": "b_door",
@@ -132,33 +170,100 @@ const SPRITE_OF_BUILDING := {
 	"trap": "b_trap", "smoker": "b_smoker", "tannery": "b_tannery",
 	"apothecary": "b_apothecary", "forge": "b_forge",
 	"floor_wood": "f_floor_wood", "floor_stone": "f_floor_stone",
-	"watchtower": "b_watchtower", "beacon": "b_beacon",
+	"watchtower": "b_watchtower", "beacon": "b_beacon", "surgery_table": "b_surgery_table",
+	"sandbags": "b_sandbags", "stakes": "b_stakes", "arrow_slit": "b_arrow_slit",
+	"caltrops": "b_caltrops",
 	"dice_table": "b_dice", "lute": "b_lute",
 }
 
 # 配方：带 craft 键的建筑可执行的加工（殖民者备齐原料→送到建筑→施工产出）
-const RECIPES := {
+const DEF_RECIPES := {
 	"smoke": {"bld": "smoker", "name": "熏肉", "in": {"raw_meat": 3, "wood": 1}, "out": {"smoked_meat": 2}, "work": 5.0},
 	"tan": {"bld": "tannery", "name": "鞣皮", "in": {"hide": 2}, "out": {"leather": 1}, "work": 3.0},
-	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {},
+	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {"work_clothes": 1},
 		"mood": ["穿上新衣", 6.0, 1.0], "work": 5.0},
+	"leather_coat": {"bld": "tannery", "name": "缝皮衣", "in": {"leather": 3}, "out": {"leather_coat": 1}, "work": 6.0},
+	"leather_armor": {"bld": "tannery", "name": "制皮甲", "in": {"leather": 4, "hide": 2}, "out": {"leather_armor": 1}, "work": 8.0},
 	"apothecary": {"bld": "apothecary", "name": "熬药", "in": {"herbs": 2, "cloth": 1}, "out": {"medicine": 1}, "work": 5.0},
 	"forge_sword": {"bld": "forge", "name": "锻剑", "in": {"iron": 2, "wood": 1}, "out": {"sword": 1}, "work": 8.0},
 	"forge_crossbow": {"bld": "forge", "name": "制弩", "in": {"wood": 2, "leather": 1}, "out": {"crossbow": 1}, "work": 8.0},
 	"forge_arquebus": {"bld": "forge", "name": "锻枪", "in": {"iron": 3, "wood": 2}, "out": {"arquebus": 1}, "work": 10.0},
+	"forge_breastplate": {"bld": "forge", "name": "打制胸甲", "in": {"iron": 3}, "out": {"iron_breastplate": 1}, "work": 9.0},
+	"forge_morion": {"bld": "forge", "name": "打制钢盔", "in": {"iron": 2}, "out": {"morion": 1}, "work": 6.0},
 }
 const RECIPE_TECH := {
 	"smoke": "s_smoke", "tan": "s_tan", "clothes": "s_tan",
+	"leather_coat": "s_tan", "leather_armor": "s_tan",
 	"apothecary": "m_apoth", "forge_sword": "i_forge", "forge_crossbow": "i_forge",
-	"forge_arquebus": "i_powder",
+	"forge_arquebus": "i_powder", "forge_breastplate": "i_forge", "forge_morion": "i_forge",
 }
 
 # 心情事件文案
 const BURIED_MOOD := "逝者安息"          # 完成安葬的全员增益
 const UNBURIED_MOOD := "尸骸未葬"        # 营地附近存在人类尸体的持续减益
 
+# ---------------- 生物群系（Phase 3：开局地图与资源分布） ----------------
+const DEF_BIOMES := {
+	"rainforest": {
+		"name": "雨林低地", "desc": "典型的新大陆雨林：林木遮天、浆果丰盛，湿气重、疟疾多。",
+		"water": 5, "ridge": 3, "tree": 1.0, "berry": 1.0, "herb": 1.0,
+		"rock": 1.0, "iron": 1.0, "gold": 1.0, "start_extra": {},
+		"malaria": 1.0, "fire": 1.0, "contact": 0.18,
+		"animals": {"deer": 8, "boar": 5, "turkey": 6, "jaguar": 2},
+	},
+	"highlands": {
+		"name": "云雾高地", "desc": "海拔千米的云雾林与裸岩：石材、铁矿丰富，树木稀少、水源珍贵。",
+		"water": 2, "ridge": 6, "tree": 0.45, "berry": 0.35, "herb": 0.65,
+		"rock": 1.9, "iron": 2.2, "gold": 1.2,
+		"start_extra": {"stone": 20, "iron": 4},
+		"malaria": 0.35, "fire": 0.7, "contact": 0.10,
+		"animals": {"deer": 5, "boar": 7, "turkey": 3, "jaguar": 2},
+	},
+	"coast": {
+		"name": "珊瑚海岸", "desc": "白沙与红树林的海岸：鱼群丰美，更容易遇到失事的西班牙船队。",
+		"water": 11, "ridge": 1, "tree": 0.6, "berry": 0.8, "herb": 0.9,
+		"rock": 0.6, "iron": 0.5, "gold": 0.6,
+		"start_extra": {"fish": 12},
+		"malaria": 0.8, "fire": 1.0, "contact": 0.38,
+		"animals": {"deer": 5, "boar": 3, "turkey": 9, "jaguar": 1},
+	},
+	"volcanic": {
+		"name": "火山灰原", "desc": "火山脚下的肥沃黑土：作物疯长，金矿与铁矿裸露，但野火与野兽同样凶猛。",
+		"water": 3, "ridge": 5, "tree": 0.7, "berry": 0.5, "herb": 0.9,
+		"rock": 1.3, "iron": 1.7, "gold": 2.1,
+		"start_extra": {"gold": 5, "stone": 10},
+		"malaria": 0.5, "fire": 1.9, "contact": 0.12,
+		"animals": {"deer": 4, "boar": 6, "turkey": 4, "jaguar": 3},
+	},
+}
+const BIOME_ORDER := ["rainforest", "highlands", "coast", "volcanic"]
+
+# ---------------- 难度剧本（Phase 3：自定义开局） ----------------
+const DEF_DIFFICULTIES := {
+	0: {
+		"name": "平稳发展", "desc": "袭击更少更弱，病害与腐败更慢，开局物资更多。",
+		"start_mult": 1.35, "raid_bonus": -1, "raid_gap": 1.35,
+		"disease": 0.7, "spoilage": 0.7,
+	},
+	1: {
+		"name": "荒野求生", "desc": "标准体验：资源紧平衡，袭击与病害遵循设计数值。",
+		"start_mult": 1.0, "raid_bonus": 0, "raid_gap": 1.0,
+		"disease": 1.0, "spoilage": 1.0,
+	},
+	2: {
+		"name": "铁血远征", "desc": "袭击更频繁更庞大，疾病与腐败加速，开局物资紧缺。",
+		"start_mult": 0.8, "raid_bonus": 1, "raid_gap": 0.72,
+		"disease": 1.4, "spoilage": 1.4,
+	},
+}
+
+# 可燃建筑（野火/纵火会烧毁它们）
+const FLAMMABLE := ["wall_wood", "door_wood", "bed", "table", "dice_table", "lute",
+	"training_dummy", "research_table", "smoker", "tannery", "apothecary",
+	"sandbags", "stakes", "caltrops", "trap", "watchtower", "brazier"]
+
 # ---------------- 作物 ----------------
-const CROPS := {
+const DEF_CROPS := {
 	"corn": {"name": "玉米", "days": 3.0, "yield_item": "corn", "yield_n": 6, "work": 3.0},
 	"cassava": {"name": "木薯", "days": 2.4, "yield_item": "cassava", "yield_n": 5, "work": 2.5},
 	"tobacco": {"name": "烟草", "days": 3.5, "yield_item": "tobacco", "yield_n": 6, "work": 3.0, "tech": "f_tobacco"},
@@ -170,7 +275,7 @@ const RESEARCH_BRANCHES := {
 	"survival": "生存", "build": "营建", "farm": "农耕",
 	"med": "医道", "iron": "冶金", "exp": "远征",
 }
-const RESEARCH := {
+const DEF_RESEARCH := {
 	"s_smoke": {"name": "熏制技艺", "branch": "survival", "cost": 100.0, "req": [],
 		"desc": "解锁熏制台：生肉熏成熏肉，更耐存放、吃着也香"},
 	"s_tan": {"name": "制皮术", "branch": "survival", "cost": 120.0, "req": ["s_smoke"],
@@ -210,7 +315,7 @@ const RESEARCH := {
 }
 
 # ---------------- 动物 ----------------
-const ANIMALS := {
+const DEF_ANIMALS := {
 	"deer": {"name": "鹿", "hp": 45, "speed": 3.8, "temper": "flee", "meat": 35, "hides": 1, "hunt_work": 1.0, "tame_feeds": 3},
 	"boar": {"name": "野猪", "hp": 60, "speed": 3.0, "temper": "retaliate", "dmg": 8, "meat": 40, "hides": 1, "hunt_work": 1.0, "tame_feeds": 4},
 	"jaguar": {"name": "美洲豹", "hp": 90, "speed": 3.6, "temper": "predator", "dmg": 12, "meat": 25, "hides": 2, "hunt_work": 1.2},
@@ -274,8 +379,11 @@ const JOB_LABELS := {
 	"research": "研究中", "craft_smoke": "熏制", "craft_tan": "鞣皮",
 	"craft_clothes": "缝制衣物", "craft_apothecary": "熬制药剂",
 	"craft_forge_sword": "锻剑", "craft_forge_crossbow": "制弩",
-	"craft_forge_arquebus": "锻枪",
+	"craft_forge_arquebus": "锻枪", "craft_leather_coat": "缝皮衣",
+	"craft_leather_armor": "制皮甲", "craft_forge_breastplate": "打制胸甲",
+	"craft_forge_morion": "打制钢盔",
 	"chat": "与人交谈", "recreate": "消遣中",
+	"firefight": "扑灭野火", "equip_gear": "更换护甲",
 }
 
 # ---------------- 心情与社交 ----------------
@@ -293,3 +401,153 @@ const WEAPON_PREF := ["arquebus", "crossbow", "sword", "spear", "blowpipe", "clu
 # ---------------- 开局 ----------------
 const START_ITEMS := {"wood": 70, "stone": 30, "berries": 25, "meal": 12, "arquebus": 2, "sword": 2, "spear": 1}
 const MAX_COLONISTS := 4  # 随机候选池之外：开局最多挑选人数（实际允许3-6）
+
+# ---------------------------------------------------------------- 运行期数据表（Sprint C）
+# 内置默认表放在 DEF_* 常量里作为兜底；运行期由 res://data/<table>.json 覆盖，
+# 再叠加 user://mods/<mod_id>/data/<table>.json（深合并）。
+# 这样既支持外部数据修改，也保证 JSON 缺失/损坏时游戏仍可启动。
+static var ITEMS: Dictionary = DEF_ITEMS.duplicate(true)
+static var WEAPONS: Dictionary = DEF_WEAPONS.duplicate(true)
+static var BUILDINGS: Dictionary = DEF_BUILDINGS.duplicate(true)
+static var RECIPES: Dictionary = DEF_RECIPES.duplicate(true)
+static var CROPS: Dictionary = DEF_CROPS.duplicate(true)
+static var RESEARCH: Dictionary = DEF_RESEARCH.duplicate(true)
+static var ANIMALS: Dictionary = DEF_ANIMALS.duplicate(true)
+static var BIOMES: Dictionary = DEF_BIOMES.duplicate(true)
+static var DIFFICULTIES: Dictionary = DEF_DIFFICULTIES.duplicate(true)
+
+const DATA_DIR := "res://data"
+const MODS_DIR := "user://mods"
+static var mods_loaded: Array = []      # 已叠加的 Mod id
+static var data_errors: Array = []      # 加载/校验失败信息（设置窗口与门禁可读）
+
+func _ready() -> void:
+	load_data()
+
+## 重新加载全部数据表（先恢复默认，再叠加 JSON 与 Mod）
+static func load_data() -> void:
+	mods_loaded.clear()
+	data_errors.clear()
+	ITEMS = _load_table("items", DEF_ITEMS)
+	WEAPONS = _load_table("weapons", DEF_WEAPONS)
+	BUILDINGS = _load_table("buildings", DEF_BUILDINGS)
+	RECIPES = _load_table("recipes", DEF_RECIPES)
+	CROPS = _load_table("crops", DEF_CROPS)
+	RESEARCH = _load_table("research", DEF_RESEARCH)
+	ANIMALS = _load_table("animals", DEF_ANIMALS)
+	BIOMES = _load_table("biomes", DEF_BIOMES)
+	DIFFICULTIES = _load_table("difficulties", DEF_DIFFICULTIES)
+	_apply_mods()
+	_validate()
+
+static func _table_name(path: String) -> String:
+	return path.get_file().get_basename()
+
+static func _load_table(name: String, fallback: Dictionary) -> Dictionary:
+	var out: Dictionary = fallback.duplicate(true)
+	var path := "%s/%s.json" % [DATA_DIR, name]
+	if FileAccess.file_exists(path):
+		out = _merge_json(out, path)
+	return out
+
+## 读取 user://mods/<mod_id>/data/*.json 并按 mod id 顺序深合并
+static func _apply_mods() -> void:
+	var dir := DirAccess.open(MODS_DIR)
+	if dir == null:
+		return
+	var mods: Array = []
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while entry != "":
+		if dir.current_is_dir() and not entry.begins_with("."):
+			mods.append(entry)
+		entry = dir.get_next()
+	dir.list_dir_end()
+	mods.sort()
+	for mid in mods:
+		var mdir := "%s/%s/data" % [MODS_DIR, mid]
+		if not DirAccess.dir_exists_absolute(mdir):
+			continue
+		var ok_any := false
+		for name in ["items", "weapons", "buildings", "recipes", "crops",
+				"research", "animals", "biomes", "difficulties"]:
+			var mpath := "%s/%s.json" % [mdir, name]
+			if not FileAccess.file_exists(mpath):
+				continue
+			match name:
+				"items":
+					ITEMS = _merge_json(ITEMS, mpath)
+				"weapons":
+					WEAPONS = _merge_json(WEAPONS, mpath)
+				"buildings":
+					BUILDINGS = _merge_json(BUILDINGS, mpath)
+				"recipes":
+					RECIPES = _merge_json(RECIPES, mpath)
+				"crops":
+					CROPS = _merge_json(CROPS, mpath)
+				"research":
+					RESEARCH = _merge_json(RESEARCH, mpath)
+				"animals":
+					ANIMALS = _merge_json(ANIMALS, mpath)
+				"biomes":
+					BIOMES = _merge_json(BIOMES, mpath)
+				"difficulties":
+					DIFFICULTIES = _merge_json(DIFFICULTIES, mpath)
+			ok_any = true
+		if ok_any:
+			mods_loaded.append(str(mid))
+
+## 读一个 JSON 并与 base 深合并；数字按 base 的类型还原（避免 60 变 60.0）
+static func _merge_json(base: Dictionary, path: String) -> Dictionary:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		data_errors.append("JSON 解析失败：%s" % path)
+		return base
+	return _deep_merge(base, parsed)
+
+static func _deep_merge(base: Dictionary, over: Dictionary) -> Dictionary:
+	var out: Dictionary = base.duplicate(true)
+	for k in over:
+		var key := str(k)
+		if out.has(key) and typeof(out[key]) == TYPE_DICTIONARY and typeof(over[k]) == TYPE_DICTIONARY:
+			out[key] = _deep_merge(out[key], over[k])
+		else:
+			out[key] = over[k]
+	return out
+
+## 按模板结构把 JSON 数字还原成 int（模板里是 int 的字段）
+static func _coerce(tpl, val):
+	if typeof(val) == TYPE_DICTIONARY and typeof(tpl) == TYPE_DICTIONARY:
+		var out := {}
+		for k in val:
+			var key := str(k)
+			out[key] = _coerce(tpl.get(key, null), val[k]) if tpl.has(key) else val[k]
+		return out
+	if typeof(val) == TYPE_ARRAY and typeof(tpl) == TYPE_ARRAY:
+		var arr := []
+		for i in (val as Array).size():
+			arr.append(_coerce(tpl[i], val[i]) if i < (tpl as Array).size() else val[i])
+		return arr
+	if typeof(val) == TYPE_FLOAT and typeof(tpl) == TYPE_INT:
+		return int(val)
+	return val
+
+## 极简 schema 校验：表必须是字典，条目必须带 name（缺了就用默认并记录）
+static func _validate() -> void:
+	for pair in [["items", ITEMS], ["weapons", WEAPONS], ["buildings", BUILDINGS],
+			["recipes", RECIPES], ["crops", CROPS], ["research", RESEARCH],
+			["animals", ANIMALS], ["biomes", BIOMES]]:
+		var tname := str(pair[0])
+		var table: Dictionary = pair[1]
+		if table.is_empty():
+			data_errors.append("数据表 %s 为空，已回退默认值" % tname)
+	for b_id in BUILDINGS:
+		if not (BUILDINGS[b_id] as Dictionary).has("name"):
+			data_errors.append("建筑 %s 缺少 name" % b_id)
+	for i_id in ITEMS:
+		if not (ITEMS[i_id] as Dictionary).has("name"):
+			data_errors.append("物品 %s 缺少 name" % i_id)
+	for r_id in RECIPES:
+		var r: Dictionary = RECIPES[r_id]
+		if not (r.has("bld") and r.has("in") and r.has("out")):
+			data_errors.append("配方 %s 缺少 bld/in/out" % r_id)

@@ -42,7 +42,7 @@ func _buttons(ids: Array) -> Array:
 			else:
 				any_undrafted = true
 	if any_undrafted:
-		out.append(["征召 (D)", func() -> void: _set_draft(ids, true)])
+		out.append(["征召 (R)", func() -> void: _set_draft(ids, true)])
 	if any_drafted:
 		out.append(["解除征召", func() -> void: _set_draft(ids, false)])
 	out.append(["停止行动", func() -> void: _stop(ids)])

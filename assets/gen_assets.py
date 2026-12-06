@@ -467,6 +467,45 @@ def _(img=None): return _weapon('arquebus')
 def _(img=None): return _weapon('blowpipe')
 
 # ---------------------------------------------------------------- buildings
+# ---------------------------------------------------------------- Autotile：16 态墙体
+# 位掩码：1=北 2=东 4=南 8=西。相邻有同类墙体的一侧不画「断口高光/阴影」，
+# 这样连续墙体看起来是一整面，转角与墙端自动出现明暗过渡（消除方形硬接缝）。
+def _wall_autotile(base_col, hi_col, lo_col, mask, wood=False):
+    img, d = new_img()
+    rect(d, 0, 0, 31, 31, base_col)
+    if wood:
+        for y in range(0, 32, 5):
+            rect(d, 0, y, 31, y + 1, lo_col)
+        for i, x in enumerate(range(2, 32, 8)):
+            rect(d, x, 0, x + 4, 31, hi_col if i % 2 == 0 else base_col)
+    else:
+        for row, y in enumerate(range(0, 32, 8)):
+            rect(d, 0, y, 31, y + 1, lo_col)
+            off = 0 if row % 2 == 0 else 8
+            for x in range(off, 32, 16):
+                rect(d, x, y, x, y + 8, lo_col)
+        speckle(d, R, [lo_col], 0, 0, 31, 31, 18)
+    # 没有邻居的一侧：亮边（北/西）与暗边（南/东），形成受光方向一致的立体感
+    if not (mask & 1):
+        rect(d, 0, 0, 31, 3, hi_col)
+    if not (mask & 8):
+        rect(d, 0, 0, 2, 31, hi_col)
+    if not (mask & 4):
+        rect(d, 0, 29, 31, 31, lo_col)
+    if not (mask & 2):
+        rect(d, 29, 0, 31, 31, lo_col)
+    # 转角处补一个铆钉，强调「拼接」
+    if not (mask & 1) and not (mask & 8):
+        px(d, 3, 3, lo_col)
+    return img
+
+def _make_wall_variants(prefix, base_col, hi_col, lo_col, wood):
+    for mask in range(16):
+        def _f(m=mask, b=base_col, h=hi_col, l=lo_col, wd=wood):
+            return _wall_autotile(b, h, l, m, wd)
+        _f.__name__ = prefix
+        sprites.append(('%s_%d' % (prefix, mask), _f))
+
 @reg('b_wall_wood')
 def _(img=None):
     img, d = new_img()
@@ -478,6 +517,10 @@ def _(img=None):
         rect(d, x, 0, x + 4, 0, WOOD_L)
     rect(d, 0, 0, 31, 1, WOOD_L); rect(d, 0, 30, 31, 31, WOOD_D)
     return img
+
+# 16 态变体（在基础图块之后注册，atlas 会自动分配新格）
+_make_wall_variants('b_wall_wood_auto', WOOD, WOOD_L, WOOD_D, True)
+_make_wall_variants('b_wall_stone_auto', STONE, STONE_L, STONE_D, False)
 
 @reg('b_wall_stone')
 def _(img=None):
@@ -1283,6 +1326,164 @@ def _(img=None):
     # 飘火星
     for x, y in ((8, 4), (25, 7), (20, 2), (6, 9), (27, 3)):
         px(d, x, y, CA('#f8c860', 200))
+    return img
+
+# ---------------------------------------------------------------- Phase 4 收尾：12 种专属图块
+# 原先 5 种护甲借用布/皮/铁块、surgery_table 借餐桌、sandbags 借木墙、
+# stakes/caltrops 借陷阱、arrow_slit 借石墙、rotten 借兽皮、relic 借黄金，
+# 玩家在视觉上完全无法区分。这里为它们各画一张独立图块。
+
+@reg('it_work_clothes')
+def _(img=None):
+    img, d = new_img()
+    # 亚麻工装：土黄短褂 + 两条袖
+    rect(d, 10, 11, 21, 25, C('#c8b48a'))
+    rect(d, 10, 11, 13, 25, C('#d8c69e'))
+    rect(d, 7, 12, 10, 18, C('#b8a074')); rect(d, 21, 12, 24, 18, C('#b8a074'))
+    rect(d, 14, 11, 18, 14, C('#a89468'))          # 领口
+    for y in (17, 20, 23):
+        rect(d, 11, y, 20, y, C('#a89468'))         # 布纹
+    px(d, 12, 26, C('#8a7850')); px(d, 19, 26, C('#8a7850'))
+    return img
+
+@reg('it_leather_coat')
+def _(img=None):
+    img, d = new_img()
+    # 熟皮外衣：深褐翻领长衣
+    d.polygon([(9, 11), (22, 11), (24, 26), (7, 26)], fill=LEATHER_D)
+    d.polygon([(11, 13), (20, 13), (21, 24), (10, 24)], fill=LEATHER)
+    rect(d, 14, 12, 17, 24, C('#5f4322'))            # 门襟
+    d.polygon([(11, 11), (16, 15), (13, 16)], fill=LEATHER_L)
+    d.polygon([(20, 11), (16, 15), (19, 16)], fill=LEATHER_L)
+    for y in (18, 21):
+        px(d, 13, y, C('#e8d8a0'))
+    return img
+
+@reg('it_leather_armor')
+def _(img=None):
+    img, d = new_img()
+    # 皮甲：多层硬皮与铆钉
+    d.polygon([(8, 12), (23, 12), (24, 25), (7, 25)], fill=LEATHER)
+    for i, y in enumerate(range(14, 25, 3)):
+        rect(d, 8 + (i % 2), y, 23 - (i % 2), y + 2, LEATHER_D)
+    for x in (10, 14, 18, 22):
+        px(d, x, 13, IRON_L); px(d, x, 23, IRON_L)
+    rect(d, 15, 12, 17, 25, C('#7a5226'))
+    return img
+
+@reg('it_iron_breastplate')
+def _(img=None):
+    img, d = new_img()
+    # 西班牙铁胸甲：亮银高光 + 中脊
+    d.polygon([(8, 11), (23, 11), (25, 25), (6, 25)], fill=IRON)
+    d.polygon([(10, 13), (21, 13), (22, 23), (9, 23)], fill=IRON_L)
+    rect(d, 15, 12, 17, 25, IRON_D)                  # 中脊
+    rect(d, 9, 10, 22, 12, IRON_D)                   # 护颈
+    rect(d, 7, 20, 24, 22, IRON_D)                   # 腰箍
+    px(d, 12, 15, C('#e8eef2')); px(d, 19, 16, C('#e8eef2'))
+    return img
+
+@reg('it_morion')
+def _(img=None):
+    img, d = new_img()
+    # 莫里翁钢盔：高脊 + 宽檐
+    d.ellipse([10, 9, 21, 20], fill=IRON)
+    d.ellipse([12, 11, 17, 16], fill=IRON_L)
+    rect(d, 15, 8, 17, 18, IRON_D)                   # 高脊
+    d.polygon([(4, 20), (27, 20), (24, 24), (7, 24)], fill=IRON_D)  # 帽檐
+    d.polygon([(7, 22), (24, 22), (22, 23), (9, 23)], fill=IRON_L)
+    return img
+
+@reg('b_surgery_table')
+def _(img=None):
+    img, d = new_img()
+    # 外科手术台：木台 + 白布 + 器械
+    rect(d, 3, 16, 28, 24, WOOD)
+    rect(d, 3, 16, 28, 18, WOOD_L)
+    rect(d, 5, 18, 26, 23, C('#eef0ea'))             # 白布
+    rect(d, 4, 24, 6, 29, WOOD_D); rect(d, 26, 24, 28, 29, WOOD_D)
+    # 器械盘
+    rect(d, 20, 12, 28, 15, STONE_L)
+    px(d, 22, 10, C('#c8d0d8')); px(d, 24, 9, C('#c8d0d8'))
+    rect(d, 25, 11, 26, 14, C('#9aa4ae'))
+    # 血渍
+    px(d, 11, 21, CA('#8a2020', 180)); px(d, 13, 22, CA('#8a2020', 150))
+    return img
+
+@reg('b_sandbags')
+def _(img=None):
+    img, d = new_img()
+    # 沙袋：两层错缝麻袋
+    for i, x in enumerate(range(2, 27, 8)):
+        d.ellipse([x, 17, x + 8, 25], fill=C('#c8b088'))
+        d.ellipse([x + 1, 18, x + 7, 23], fill=C('#d8c39a'))
+        px(d, x + 4, 20, C('#a8946a'))
+    for i, x in enumerate(range(6, 24, 8)):
+        d.ellipse([x, 10, x + 8, 18], fill=C('#c8b088'))
+        d.ellipse([x + 1, 11, x + 7, 16], fill=C('#d8c39a'))
+        px(d, x + 4, 13, C('#a8946a'))
+    rect(d, 2, 24, 30, 26, CA('#000000', 60))
+    return img
+
+@reg('b_stakes')
+def _(img=None):
+    img, d = new_img()
+    # 木拒马：交叉削尖木桩
+    for x0, x1 in ((4, 12), (12, 20), (20, 28)):
+        d.line([(x0, 27), (x1, 6)], fill=WOOD_D, width=3)
+        d.polygon([(x1 - 2, 8), (x1 + 2, 8), (x1, 2)], fill=C('#d8c8a8'))
+        d.line([(x0 + 2, 8), (x1 - 2, 15)], fill=WOOD, width=1)
+    rect(d, 2, 26, 29, 28, CA('#000000', 60))
+    return img
+
+@reg('b_arrow_slit')
+def _(img=None):
+    img, d = new_img()
+    # 射箭孔墙：石砌墙体 + 十字射击孔
+    rect(d, 1, 2, 30, 29, STONE)
+    for y in range(5, 29, 6):
+        rect(d, 2, y, 29, y + 1, STONE_D)
+    for x in range(6, 29, 8):
+        rect(d, x, 2, x + 1, 29, STONE_D)
+    rect(d, 13, 10, 18, 21, C('#12100c'))            # 竖缝
+    rect(d, 9, 14, 22, 17, C('#12100c'))             # 横缝
+    rect(d, 9, 13, 22, 14, STONE_L)
+    return img
+
+@reg('b_caltrops')
+def _(img=None):
+    img, d = new_img()
+    # 尖桩阵：散布铁刺
+    for cx, cy in ((8, 12), (18, 10), (13, 19), (22, 21), (6, 23), (25, 15)):
+        d.polygon([(cx - 3, cy + 3), (cx + 3, cy + 3), (cx, cy - 4)], fill=C('#9aa4ae'))
+        d.polygon([(cx - 1, cy + 2), (cx + 1, cy + 2), (cx, cy - 2)], fill=C('#c8d0d8'))
+        px(d, cx, cy + 3, IRON_D)
+    rect(d, 2, 26, 29, 28, CA('#000000', 60))
+    return img
+
+@reg('it_rotten')
+def _(img=None):
+    img, d = new_img()
+    # 腐坏食物：发黑的肉块 + 霉斑 + 苍蝇
+    d.polygon([(8, 16), (23, 14), (26, 24), (11, 26)], fill=C('#5a5a3a'))
+    d.polygon([(11, 18), (21, 17), (23, 23), (13, 24)], fill=C('#6e7a44'))
+    for x, y in ((13, 20), (18, 19), (21, 22), (15, 23)):
+        px(d, x, y, C('#9ab060'))
+    px(d, 17, 20, C('#3a3a24')); px(d, 12, 22, C('#3a3a24'))
+    px(d, 8, 8, C('#2a2a2a')); px(d, 24, 7, C('#2a2a2a'))   # 苍蝇
+    return img
+
+@reg('it_relic')
+def _(img=None):
+    img, d = new_img()
+    # 古物：羽蛇神像 + 金饰
+    d.polygon([(10, 25), (13, 8), (22, 8), (24, 25)], fill=C('#c8a838'))
+    d.polygon([(13, 25), (15, 11), (20, 11), (21, 25)], fill=C('#e8d070'))
+    # 蛇头与羽冠
+    d.polygon([(12, 9), (16, 3), (23, 5), (24, 9)], fill=C('#8a7a2a'))
+    px(d, 17, 7, C('#2a2a1a')); px(d, 16, 7, C('#2a2a1a'))   # 眼
+    rect(d, 13, 20, 21, 22, C('#7a6a20'))
+    px(d, 15, 14, C('#f8e8a0')); px(d, 19, 17, C('#f8e8a0'))
     return img
 
 # ---------------------------------------------------------------- assemble

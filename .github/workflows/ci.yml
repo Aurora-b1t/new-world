@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_BIN: godot
+
+jobs:
+  test:
+    name: Headless 测试套件（含泄漏硬检查）
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Godot ${{ env.GODOT_VERSION }}
+        run: |
+          set -e
+          mkdir -p "$HOME/godot"
+          curl -fL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d "$HOME/godot"
+          mv "$HOME/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$HOME/godot/godot"
+          chmod +x "$HOME/godot/godot"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+      - name: 导入资源
+        run: godot --headless --path . --import
+
+      # 9 个无头门禁 + 双进程联机，统一由 run_tests.sh 执行；
+      # 该脚本会把 stderr 中的 SCRIPT ERROR / Parse Error / leaked instance 判为失败（防假绿）
+      - name: 全部门禁
+        run: GODOT=godot bash tools/run_tests.sh --with-net
+
+  build:
+    name: 导出 Windows / Linux
+    runs-on: ubuntu-22.04
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Godot 与导出模板
+        run: |
+          set -e
+          mkdir -p "$HOME/godot"
+          curl -fL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d "$HOME/godot"
+          mv "$HOME/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$HOME/godot/godot"
+          chmod +x "$HOME/godot/godot"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          curl -fL -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/tpl
+          mv /tmp/tpl/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+
+      - name: 导入资源
+        run: godot --headless --path . --import
+
+      - name: 导出 Windows
+        run: |
+          mkdir -p build/windows
+          godot --headless --path . --export-release "Windows Desktop" build/windows/NewWorld.exe
+
+      - name: 导出 Linux
+        run: |
+          mkdir -p build/linux
+          godot --headless --path . --export-release "Linux/X11" build/linux/NewWorld.x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-world-windows
+          path: build/windows/NewWorld.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-world-linux
+          path: build/linux/NewWorld.x86_64
+
+  release:
+    name: 发布（打 tag 时）
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    needs: build
+    # P1-22：缺少 contents: write 权限会导致 softprops/action-gh-release 403
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/**/*.exe
+            dist/**/*.x86_64
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

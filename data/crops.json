@@ -1,0 +1,32 @@
+{
+  "corn": {
+    "name": "玉米",
+    "days": 3.0,
+    "yield_item": "corn",
+    "yield_n": 6,
+    "work": 3.0
+  },
+  "cassava": {
+    "name": "木薯",
+    "days": 2.4,
+    "yield_item": "cassava",
+    "yield_n": 5,
+    "work": 2.5
+  },
+  "tobacco": {
+    "name": "烟草",
+    "days": 3.5,
+    "yield_item": "tobacco",
+    "yield_n": 6,
+    "work": 3.0,
+    "tech": "f_tobacco"
+  },
+  "cotton": {
+    "name": "棉花",
+    "days": 3.0,
+    "yield_item": "cloth",
+    "yield_n": 4,
+    "work": 2.5,
+    "tech": "f_cotton"
+  }
+}

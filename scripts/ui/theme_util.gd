@@ -31,6 +31,10 @@ const R_BAR := 4
 
 static var _theme_cache: Theme = null
 
+## 退出前释放主题缓存：static 变量会活到进程结束，否则 Theme/字体/StyleBox 会被计为泄漏
+static func clear_cache() -> void:
+	_theme_cache = null
+
 static func font() -> FontFile:
 	return load("res://assets/fonts/NotoSansSC-Regular.otf")
 

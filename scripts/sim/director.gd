@@ -1,6 +1,13 @@
 extends RefCounted
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 事件导演：季节轮转、天气、袭击节奏与小事件（幸存者/补给/美洲豹）。
 ## 两层状态：季节（w.season，旱季/雨季/风暴季）之上叠加天气（w.weather，晴/雨）。
+
+const Factions := preload("res://scripts/sim/factions.gd")
 
 const RAIDER_NAMES := ["库鲁阿", "塔波卡", "亚雅奇", "莫罗科", "纳伊拉", "特奥亚", "库瓦坎", "奇马尔",
 	"奥梅托奇", "赞特尔", "伊策利", "亚瓦特尔"]
@@ -14,10 +21,12 @@ static func tick(w) -> void:
 	# 季节推进（旱季→雨季→风暴季→循环）
 	if w.t >= int(w.season_until):
 		_advance_season(w)
-	if w.t >= int(d.raid_at):
+	if w.t >= int(d.get("raid_at", int(w.DAY_TICKS * 1.6))):
 		spawn_raid(w)
 		var day_f: float = float(w.day())
 		var gap := clampf(2.8 - day_f * 0.14, 1.3, 2.8) * float(Defs.SEASONS[w.season].raid_gap)
+		var diff2: Dictionary = Defs.DIFFICULTIES.get(w.difficulty, Defs.DIFFICULTIES[1])
+		gap *= float(diff2.get("raid_gap", 1.0))
 		d.raid_at = w.t + int(w.DAY_TICKS * gap + w.rng.randf_range(-0.3, 0.4) * w.DAY_TICKS)
 	# 天气（降雨概率与时长随季节变化）
 	if w.weather == "rain" and w.t >= w.weather_until:
@@ -37,11 +46,13 @@ static func tick(w) -> void:
 		w.weather_until = w.t + int(w.DAY_TICKS * w.rng.randf_range(rmin, rmax))
 		w.push_event("下起了雨。作物生长加速，但人心有些沉闷。", "info")
 	# 旱季野火（晴天才有火情）与风暴季倒树
-	if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.02:
-		_wildfire(w)
-	if w.season == "storm" and w.rng.randf() < 0.015:
-		_storm_fall(w)
-	if w.t >= int(d.event_at):
+	if w.hazards:
+		var fire_mul: float = float(Defs.BIOMES.get(w.biome, {}).get("fire", 1.0))
+		if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.008 * fire_mul:
+			_wildfire(w)
+		if w.season == "storm" and w.rng.randf() < 0.012:
+			_storm_fall(w)
+	if w.t >= int(d.get("event_at", int(w.DAY_TICKS * 1.0))):
 		minor_event(w)
 		d.event_at = w.t + int(w.DAY_TICKS * w.rng.randf_range(1.4, 2.6))
 	var alive: int = w.count_faction(1)
@@ -120,30 +131,67 @@ static func _raid_size(w) -> int:
 	var n: int = clampi(1 + int(day * 0.55) + w.wealth() / 280, 1, 8)
 	if w.season == "storm":
 		n += int(Defs.SEASONS["storm"].raid_bonus)
-	return clampi(n, 1, 10)
+	var diff: Dictionary = Defs.DIFFICULTIES.get(w.difficulty, Defs.DIFFICULTIES[1])
+	n += int(diff.get("raid_bonus", 0))
+	return clampi(n, 1, 12)
 
 static func spawn_raid(w) -> void:
 	var n: int = _raid_size(w)
 	var base: Vector2i = _random_edge(w)
 	if base == Vector2i(-1, -1):
 		return
+	var fid := Factions.pick_raider_faction(w)
+	# P1-08：没有敌对派系时（全部中立/友善），来袭者是无主匪帮，不挂任何派系名
+	var raider_name: String = "无主匪帮" if fid == "" else Factions.name_of(fid)
 	for i in n:
 		var c: Vector2i = w.find_nearby_passable(base + Vector2i(w.rng.randi_range(-2, 2), w.rng.randi_range(-2, 2)), 3)
 		if c == Vector2i(-1, -1):
 			continue
-		var p = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, c, i)
-		w.entities[p.id] = p
+		# 兵种随殖民地天数升级：早期蛮兵/吹箭手，中期纵火工兵，后期西班牙逃兵
+		var day: int = w.day()
+		var roll: float = w.rng.randf()
+		var role := "brute"
+		if day >= 8 and roll < 0.28:
+			role = "deserter"
+		elif day >= 4 and roll < 0.48:
+			role = "burner"
+		elif roll < 0.78:
+			role = "dart"
+		var p = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, c, i, role)
+		p.faction_id = fid
+		if fid == "tribe":
+			p.title = "部落劫掠者"
+		elif fid == "spanish":
+			p.title = "西班牙劫掠者"
+		w.adopt_entity(p)
 	var suffix: String = "（风暴掩护下，来势汹汹！）" if w.season == "storm" else ""
-	w.push_event("第%d天 %s — %d名部落袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n, _dir_text(w, base), suffix], "danger")
+	w.push_event("第%d天 %s — %d名%s的袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n,
+		raider_name, _dir_text(w, base), suffix], "danger")
 	w.apply_mood_all("袭击的恐惧", -8.0, 0.5)
+
+## 海岸残部：失事船队登陆，开启西班牙派系外交
+static func _shipwreck(w) -> void:
+	Factions.on_shipwreck_contact(w)
+	w.push_event("海岸方向漂来一艘破船——是失事船队的西班牙残部。他们带来了火器与旧大陆的消息。", "info")
+	var c: Vector2i = w.find_nearby_passable(Vector2i(w.home.x - 5, w.home.y - 5), 4)
+	if c != Vector2i(-1, -1):
+		w.add_item("iron", 4, c)
+		w.add_item("cloth", 2, c)
 
 static func minor_event(w) -> void:
 	var r: float = w.rng.randf()
+	var contact_p: float = float(Defs.BIOMES.get(w.biome, {}).get("contact", 0.18))
+	if not Factions.met(w, "spanish") and r < contact_p:
+		_shipwreck(w)
+		return
 	# 部落外交：商人更常到访（挤占遗落补给的份额）
-	var trader_cut := 0.62 if w.tech_done("x_diplo") else 0.54
+	# P1-08：旧判据 `elif r < 0.54 and not x_diplo` 把 trader_cut=0.54 整段吞掉，
+	# 未研究外交前自然商人的概率恒为 0%。改为显式区间：补给 0.34–0.40，商人 0.40–0.50。
+	var trader_cut := 0.62 if w.tech_done("x_diplo") else 0.50
+	var supply_cut := 0.34 if w.tech_done("x_diplo") else 0.40
 	if r < 0.34 and w.colonists.size() < 9:
 		_survivor(w)
-	elif r < 0.54 and not w.tech_done("x_diplo"):
+	elif r < supply_cut:
 		_supply(w)
 	elif r < trader_cut:
 		_trader(w)
@@ -171,25 +219,41 @@ static func _herd(w) -> void:
 	if spawned > 0:
 		w.push_event("一群%s从%s方迁徙而来。" % [Defs.ANIMALS[sp].name, _dir_text(w, base)], "info", false)
 
+## 选择来访商队的派系：默认和平部落；与西班牙残部/内陆帝国有交情时也会来访
+static func _pick_trader_faction(w) -> String:
+	if Factions.met(w, "spanish") and Factions.rel(w, "spanish") >= 10.0 and w.rng.randf() < 0.35:
+		return "spanish"
+	if Factions.met(w, "empire") and Factions.rel(w, "empire") >= 30.0 and w.rng.randf() < 0.20:
+		return "empire"
+	return "tribe"
+
 static func _trader(w) -> void:
+	call_trader(w, _pick_trader_faction(w))
+
+## 生成一支商队（外交界面「派信使请商队」也走这里）
+static func call_trader(w, faction_id := "tribe") -> void:
 	var gen = load("res://scripts/sim/pawn_gen.gd")
-	for e in w.entities.values():
-		if e.etype == "pawn" and int(e.faction) == 2:
+	for e in w.pawn_list:
+		if int(e.faction) == 2:
 			return
 	var c: Vector2i = w.find_nearby_passable(Vector2i(w.home.x + 6, w.home.y), 5)
 	if c == Vector2i(-1, -1):
 		return
 	var p = gen.gen_trader(w.rng, w, c)
+	p.faction_id = faction_id
+	p.title = Factions.name_of(faction_id) + "商人"
+	p.trade_offers = Factions.trade_offers(w, faction_id, w.rng)
 	# 部落外交：盟约之后商人停留两天（默认一天）
-	p.set_meta("leave_at", w.t + w.DAY_TICKS * (2 if w.tech_done("x_diplo") else 1))
+	p.leave_at = w.t + w.DAY_TICKS * (2 if w.tech_done("x_diplo") else 1)
 	p.order_cell = w.find_nearby_passable(w.home + Vector2i(3, 0), 3)
 	if p.order_cell == Vector2i(-1, -1):
 		p.order_cell = w.home
-	w.entities[p.id] = p
-	w.push_event("一位部落商人带着货物来到了营地（右键他可进行交易，停留%s）。" %
-			("两天" if w.tech_done("x_diplo") else "一天"), "info")
+	w.adopt_entity(p)
+	w.push_event("%s的商队带着货物来到了营地（右键他可进行交易，停留%s）。" % [
+		Factions.name_of(faction_id), "两天" if w.tech_done("x_diplo") else "一天"], "info")
 
 static func _imperial_scout(w) -> void:
+	Factions.on_imperial_scout(w)
 	w.push_event("远处的山脊上掠过一面鹰旗——那是内陆帝国的斥候。传说中的黄金之城，或许真的存在……", "info")
 	var c2: Vector2i = w.find_nearby_passable(Vector2i(w.home.x - 7, w.home.y + 4), 5)
 	if c2 != Vector2i(-1, -1):
@@ -206,7 +270,7 @@ static func _survivor(w) -> void:
 	var gen = load("res://scripts/sim/pawn_gen.gd")
 	var data: Dictionary = gen.gen_data(w.rng)
 	var p = gen.from_data(data, 0, w, base)
-	w.entities[p.id] = p
+	w.adopt_entity(p)
 	w.colonists.append(p.id)
 	w.push_event("幸存者「%s」从密林中走出，加入了殖民地！" % p.display_name(), "info")
 

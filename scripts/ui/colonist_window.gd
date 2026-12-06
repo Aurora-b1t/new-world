@@ -1,26 +1,144 @@
 extends "res://scripts/ui/ui_window.gd"
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 人物管理窗口：统一查看殖民者属性（生命/饥饿/精力/心情/社交/娱乐），
 ## 调整工作优先级（1-4 循环），指派床位（每床对应一人）。
 ## 现代重制版：卡片化行布局 + 分段优先级按钮 + 开合动画。
 
+const Health := preload("res://scripts/sim/health.gd")
 
 var hud
 var scroll: ScrollContainer
 var list_box: VBoxContainer
+var matrix_box: VBoxContainer
+var matrix_rows := {}      # pid -> {name: Label, btns: {work: Button}}
+var matrix_sig := ""
+var show_matrix := true     # 总览矩阵默认展开（6-12 人规模派工效率最高）
 var rows := {}            # pid -> 行内控件引用
 var _sig := ""
 
 func _ready() -> void:
 	super()
 	set_title("人物管理")
+	# ── 全员工作优先级矩阵（行=殖民者，列=工种；左键+/右键-，0=禁用）
+	var mat_head := TU.hbox(6)
+	content.add_child(mat_head)
+	var mt := TU.label("── 工作总览矩阵（左键 +1 / 右键 -1，0 = 禁用）──", 12, TU.COL_ACCENT)
+	mt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mat_head.add_child(mt)
+	var tog := TU.btn("收起" if show_matrix else "展开", func() -> void:
+		show_matrix = not show_matrix
+		toggle_matrix_visibility(), Vector2(56, 24))
+	mat_head.add_child(tog)
+	matrix_box = TU.vbox(2)
+	content.add_child(matrix_box)
 	scroll = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(680, 460)
+	scroll.custom_minimum_size = Vector2(680, 420)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	content.add_child(scroll)
 	list_box = TU.vbox(6)
 	list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list_box)
+	_ensure_matrix_row_header()
+
+func toggle_matrix_visibility() -> void:
+	matrix_box.visible = show_matrix
+
+## 矩阵表头：工种缩写（列宽与数据格对齐）
+func _ensure_matrix_row_header() -> void:
+	for c in matrix_box.get_children():
+		c.queue_free()
+	var head := TU.hbox(2)
+	var hl := TU.label("殖民者", 11, TU.COL_TEXT_DIM)
+	hl.custom_minimum_size = Vector2(88, 0)
+	head.add_child(hl)
+	for work in Defs.WORKS:
+		var l := TU.label(str(Defs.WORK_NAMES[str(work)]), 10, TU.COL_TEXT_DIM)
+		l.custom_minimum_size = Vector2(56, 0)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		head.add_child(l)
+	matrix_box.add_child(head)
+
+## 重建矩阵数据行（殖民者集合变化时）
+func _rebuild_matrix(w) -> void:
+	matrix_rows.clear()
+	# 表头固定第一行
+	while matrix_box.get_child_count() > 1:
+		var extra = matrix_box.get_child(matrix_box.get_child_count() - 1)
+		matrix_box.remove_child(extra)
+		extra.queue_free()
+	for pid in w.colonists:
+		var p = w.entities.get(pid)
+		if p == null or p.dead:
+			continue
+		var row := TU.hbox(2)
+		var nm := TU.label(("★" if p.governor else "") + str(p.pname), 11, TU.COL_TEXT)
+		nm.custom_minimum_size = Vector2(88, 0)
+		nm.clip_text = true
+		row.add_child(nm)
+		var btns := {}
+		for work in Defs.WORKS:
+			var wk: String = str(work)
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(56, 22)
+			b.focus_mode = Control.FOCUS_NONE
+			b.add_theme_font_size_override("font_size", 10)
+			b.gui_input.connect(_on_matrix_input.bind(int(pid), wk))
+			row.add_child(b)
+			btns[wk] = b
+		matrix_box.add_child(row)
+		matrix_rows[int(pid)] = {"name": nm, "btns": btns}
+
+## 矩阵单元格交互：左键 +1（到 4 后回 0），右键 -1
+func _on_matrix_input(ev: InputEvent, pid: int, work: String) -> void:
+	if not (ev is InputEventMouseButton) or not ev.pressed:
+		return
+	var btn := ev as InputEventMouseButton
+	var w = Session.world
+	if w == null:
+		return
+	var p = w.entities.get(pid)
+	if p == null or p.dead:
+		return
+	var cur: int = int(p.priorities.get(work, 2))
+	var nv: int = 0
+	if btn.button_index == MOUSE_BUTTON_LEFT:
+		nv = (cur + 1) % 5
+	elif btn.button_index == MOUSE_BUTTON_RIGHT:
+		nv = (cur + 4) % 5
+	else:
+		return
+	Session.request_command({"op": "pri", "pawn": pid, "work": work, "v": nv})
+	_update_rows(w)
+
+## 矩阵数值刷新：显示「技能★ / 优先级」
+func _update_matrix(w) -> void:
+	for pid in matrix_rows.keys():
+		var p = w.entities.get(pid)
+		if p == null or p.dead:
+			continue
+		var refs = matrix_rows[pid]
+		(refs.name as Label).text = ("★" if p.governor else "") + str(p.pname)
+		for work in Defs.WORKS:
+			var wk: String = str(work)
+			var v: int = int(p.priorities.get(wk, 2))
+			var sv: int = int(p.skill(str(p._skill_of(wk))))
+			var b: Button = refs.btns[wk]
+			b.text = "%d·★%d" % [v, sv]
+			b.tooltip_text = "%s：技能 %d，优先级 %s（左键+ / 右键-）" % [
+				str(Defs.WORK_NAMES[wk]), sv, "禁用" if v == 0 else str(v)]
+			var col: Color
+			match v:
+				0: col = Color(TU.COL_DANGER.r, TU.COL_DANGER.g, TU.COL_DANGER.b, 0.55)
+				1: col = TU.COL_ACCENT
+				2: col = TU.COL_TEXT
+				3: col = TU.COL_TEXT_DIM
+				_: col = Color(TU.COL_TEXT_DIM.r, TU.COL_TEXT_DIM.g, TU.COL_TEXT_DIM.b, 0.55)
+			b.add_theme_color_override("font_color", col)
 
 func toggle() -> void:
 	if visible:
@@ -64,7 +182,17 @@ func refresh() -> void:
 	if sig != _sig:
 		_sig = sig
 		_rebuild(w)
+	# 殖民者集合变化时重建矩阵行
+	var msig := ""
+	for pid in w.colonists:
+		var mp = w.entities.get(pid)
+		if mp != null and not mp.dead:
+			msig += "%d;" % int(pid)
+	if msig != matrix_sig:
+		matrix_sig = msig
+		_rebuild_matrix(w)
 	_update_rows(w)
+	_update_matrix(w)
 
 func _rebuild(w) -> void:
 	rows.clear()
@@ -138,7 +266,7 @@ func _rebuild(w) -> void:
 		# ── 工作优先级（分段胶囊按钮）
 		var pri_head := TU.hbox(8)
 		rv.add_child(pri_head)
-		pri_head.add_child(TU.label("工作优先级（1 最优先）", 12, TU.COL_TEXT_DIM))
+		pri_head.add_child(TU.label("工作优先级（1 最优先 · 0 禁用）", 12, TU.COL_TEXT_DIM))
 		var pri := HBoxContainer.new()
 		pri.add_theme_constant_override("separation", 4)
 		rv.add_child(pri)
@@ -151,6 +279,34 @@ func _rebuild(w) -> void:
 			b.pressed.connect(_on_pri.bind(pid_i, wk))
 			pri.add_child(b)
 			pri_btns[wk] = b
+		# ── 作息排班（24 小时格：0 自由 / 1 工作 / 2 娱乐 / 3 睡眠，点击轮转）
+		var sched_head := TU.hbox(6)
+		rv.add_child(sched_head)
+		var slbl := TU.label("作息", 12, TU.COL_TEXT_DIM)
+		slbl.custom_minimum_size = Vector2(34, 0)
+		sched_head.add_child(slbl)
+		sched_head.add_child(TU.label("工/娱/睡/闲（点击小时格切换）", 11, TU.COL_TEXT_DIM))
+		var sched_row := TU.hbox(2)
+		rv.add_child(sched_row)
+		var sched_btns: Array = []
+		for hh in 24:
+			var hb := Button.new()
+			hb.custom_minimum_size = Vector2(15, 20)
+			hb.focus_mode = Control.FOCUS_NONE
+			hb.add_theme_font_size_override("font_size", 9)
+			hb.tooltip_text = "%02d:00" % hh
+			hb.pressed.connect(_on_sched.bind(pid_i, hh))
+			sched_row.add_child(hb)
+			sched_btns.append(hb)
+		var sched_opt := OptionButton.new()
+		sched_opt.add_item("标准作息")
+		sched_opt.add_item("全工作")
+		sched_opt.add_item("夜班")
+		sched_opt.add_item("自由")
+		sched_opt.tooltip_text = "一键套用作息模板"
+		sched_opt.item_selected.connect(_on_sched_preset.bind(pid_i))
+		sched_head.add_child(TU.spacer(4, 0))
+		sched_head.add_child(sched_opt)
 		# ── 床位认领（每床对应一人）
 		var bedrow := TU.hbox(6)
 		rv.add_child(bedrow)
@@ -181,7 +337,8 @@ func _rebuild(w) -> void:
 		rows[pid_i] = {"card": card, "nm": nm, "st": st, "draft": draft,
 			"hp": bars["生命"], "hunger": bars["饥饿"], "sleep": bars["精力"],
 			"mood": bars["心情"], "social": bars["社交"], "fun": bars["娱乐"],
-			"sk": sk, "rel": rel, "pri_btns": pri_btns, "bed": bed_opt}
+			"sk": sk, "rel": rel, "pri_btns": pri_btns, "bed": bed_opt,
+			"sched_btns": sched_btns, "sched_opt": sched_opt}
 
 func _update_rows(w) -> void:
 	for pid in rows.keys():
@@ -191,7 +348,8 @@ func _update_rows(w) -> void:
 			(r.card as Control).visible = false
 			continue
 		(r.card as Control).visible = true
-		(r.nm as Label).text = ("★ " if p.governor else "") + str(p.pname) + " · " + str(p.title)
+		var role_txt: String = "总督" if p.governor else str(p.title)
+		(r.nm as Label).text = ("★ " if p.governor else "") + str(p.pname) + ("" if role_txt == "" else " · " + role_txt)
 		(r.st as Label).text = _status_of(p)
 		(r.draft as Button).text = "解除" if p.drafted else "征召"
 		(r.draft as Button).disabled = p.downed
@@ -239,15 +397,25 @@ func _update_rows(w) -> void:
 			var wk: String = str(work)
 			var v: int = int(p.priorities.get(wk, 2))
 			var b: Button = r.pri_btns[wk]
-			b.text = "%s %d" % [Defs.WORK_NAMES[wk], v]
-			# 优先级色阶：1 金 → 4 暗
+			b.text = "%s %s" % [Defs.WORK_NAMES[wk], "—" if v == 0 else str(v)]
+			# 优先级色阶：1 金 → 4 暗；0 为禁用（半透明红）
 			var col: Color
 			match v:
+				0: col = Color(TU.COL_DANGER.r, TU.COL_DANGER.g, TU.COL_DANGER.b, 0.6)
 				1: col = TU.COL_ACCENT
 				2: col = TU.COL_TEXT
 				3: col = TU.COL_TEXT_DIM
 				_: col = Color(TU.COL_TEXT_DIM.r, TU.COL_TEXT_DIM.g, TU.COL_TEXT_DIM.b, 0.55)
 			b.add_theme_color_override("font_color", col)
+		# 作息排班：按当前档位着色（0 自由/1 工作/2 娱乐/3 睡眠）
+		var sch: Array = p.schedule
+		for hh in 24:
+			var hb: Button = r.sched_btns[hh]
+			var tv: int = int(sch[hh]) if sch.size() == 24 else 0
+			hb.text = "·" if tv == 0 else ["", "工", "娱", "睡"][tv]
+			var tc: Color = [Color(TU.COL_TEXT_DIM.r, TU.COL_TEXT_DIM.g, TU.COL_TEXT_DIM.b, 0.6),
+				TU.COL_ACCENT, TU.COL_PURPLE, TU.COL_BLUE][tv]
+			hb.add_theme_color_override("font_color", tc)
 
 func _status_of(p) -> String:
 	if p.downed:
@@ -260,6 +428,13 @@ func _status_of(p) -> String:
 			bed_txt = "睡觉中（自己床上）"
 		return bed_txt
 	var s := str(p.job_label) if str(p.job_label) != "" else "空闲"
+	if int(p.faction) == 0:
+		if Health.bleeding(p) > 0.0:
+			s += " ｜ 流血中"
+		elif Health.injured(p):
+			s += " ｜ 受伤"
+		if not p.diseases.is_empty():
+			s += " ｜ " + Health.diseases_text(p)
 	if p.drafted:
 		s += "（征召中）"
 	if not p.carried.is_empty():
@@ -273,9 +448,27 @@ func _on_pri(pid: int, work: String) -> void:
 	var p = w.entities.get(pid)
 	if p == null or p.dead:
 		return
-	var nv: int = int(p.priorities.get(work, 2)) % 4 + 1
+	var nv: int = (int(p.priorities.get(work, 2)) + 1) % 5
 	Session.request_command({"op": "pri", "pawn": pid, "work": work, "v": nv})
 	_update_rows(w)
+
+## 作息小时格点击：自由 → 工作 → 娱乐 → 睡眠 → 自由
+func _on_sched(pid: int, hour: int) -> void:
+	var w = Session.world
+	if w == null:
+		return
+	var p = w.entities.get(pid)
+	if p == null or p.dead:
+		return
+	var cur: int = int(p.schedule[hour]) if p.schedule.size() == 24 else 0
+	Session.request_command({"op": "sched", "pawn": pid, "hour": hour, "v": (cur + 1) % 4})
+	_update_rows(w)
+
+## 作息模板一键套用：标准 / 全工作 / 夜班 / 自由
+func _on_sched_preset(idx: int, pid: int) -> void:
+	var names := ["standard", "all_work", "night", "free"]
+	Session.request_command({"op": "sched_preset", "pawn": pid,
+		"preset": names[clampi(idx, 0, names.size() - 1)]})
 
 func _on_bed(idx: int, pid: int, bed_ids: Array) -> void:
 	if idx < 0 or idx >= bed_ids.size():
