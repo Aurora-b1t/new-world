@@ -65,18 +65,18 @@ const DEF_ITEMS := {
 	# ── 服装与护甲（Phase 2）：slot=body/head，armor 为各类伤害减免比例，dur 为耐久
 	"work_clothes": {"name": "亚麻工装", "stack": 10, "cat": "apparel", "slot": "body",
 		"dur": 60, "armor": {"slash": 0.08, "pierce": 0.05, "blunt": 0.04, "bite": 0.10, "burn": 0.05},
-		"rain": 0.5, "desc": "布料缝制的工装：挡雨、御寒，聊胜于无"},
+		"rain": 0.5, "warmth": 0.3, "desc": "布料缝制的工装：挡雨、御寒，聊胜于无"},
 	"leather_coat": {"name": "熟皮外衣", "stack": 10, "cat": "apparel", "slot": "body",
 		"dur": 90, "armor": {"slash": 0.22, "pierce": 0.12, "blunt": 0.10, "bite": 0.20, "burn": 0.08},
-		"rain": 0.7, "desc": "鞣制皮革外衣，能挡住刀刃与爪牙"},
+		"rain": 0.7, "warmth": 0.65, "desc": "鞣制皮革外衣，能挡住刀刃与爪牙"},
 	"leather_armor": {"name": "皮甲", "stack": 10, "cat": "apparel", "slot": "body",
-		"dur": 130, "armor": {"slash": 0.35, "pierce": 0.25, "blunt": 0.18, "bite": 0.20, "burn": 0.12},
+		"dur": 130, "armor": {"slash": 0.35, "pierce": 0.25, "blunt": 0.18, "bite": 0.20, "burn": 0.12}, "warmth": 0.6,
 		"desc": "多层硬皮甲，兼顾灵活与防护"},
 	"iron_breastplate": {"name": "西班牙铁胸甲", "stack": 6, "cat": "apparel", "slot": "body",
-		"dur": 180, "armor": {"slash": 0.42, "pierce": 0.52, "blunt": 0.28, "bite": 0.35, "burn": 0.15},
+		"dur": 180, "armor": {"slash": 0.42, "pierce": 0.52, "blunt": 0.28, "bite": 0.35, "burn": 0.15}, "warmth": 0.45,
 		"desc": "旧大陆带来的铁胸甲，几乎是火绳枪的克星"},
 	"morion": {"name": "莫里翁钢盔", "stack": 6, "cat": "apparel", "slot": "head",
-		"dur": 120, "armor": {"slash": 0.40, "pierce": 0.45, "blunt": 0.30, "bite": 0.25, "burn": 0.18},
+		"dur": 120, "armor": {"slash": 0.40, "pierce": 0.45, "blunt": 0.30, "bite": 0.25, "burn": 0.18}, "warmth": 0.25,
 		"desc": "带高脊的钢盔，护住头部要害"},
 }
 

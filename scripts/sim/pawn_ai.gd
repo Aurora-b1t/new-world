@@ -137,7 +137,14 @@ static func _mood_tick(w, p) -> void:
 	if p.downed:
 		target -= 20.0
 	if w.weather == "rain":
-		target -= 3.0
+		# 雨天：身上的防雨衣物（工装 0.5 / 熟皮外衣 0.7）能显著减轻难受程度；
+		# 待在封闭房间里则完全不受影响（Phase 5：温湿度与衣物生效）
+		if not Health.is_sheltered(w, p):
+			target -= 3.0 * (1.0 - Health.rain_protection(p))
+	# 寒冷：云雾高地与火山灰原的夜里，保暖衣物（皮衣/铁甲/钢盔）可抵消寒意
+	var cold_biome: bool = str(w.biome) in ["highlands", "volcanic"]
+	if cold_biome and w.is_night() and not Health.is_sheltered(w, p):
+		target -= 4.0 * (1.0 - Health.warmth(p))
 	# 社交与娱乐：长期孤单、无事可做都会磨人心气
 	if p.social < 20.0:
 		target -= 6.0

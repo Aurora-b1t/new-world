@@ -460,6 +460,30 @@ static func slot_item(p, slot: String) -> String:
 		return str(p.head_item)
 	return str(p.body_item)
 
+## 防雨系数（0..1）：身体装备的 rain 字段（亚麻工装 0.5 / 熟皮外衣 0.7）
+static func rain_protection(p) -> float:
+	var iid: String = slot_item(p, "body")
+	if iid == "" or not Defs.ITEMS.has(iid):
+		return 0.0
+	return clampf(float(Defs.ITEMS[iid].get("rain", 0.0)), 0.0, 1.0)
+
+## 保暖系数（0..1）：身体与头部装备的 warmth 之和（皮衣/铁甲更暖，布料次之）
+static func warmth(p) -> float:
+	var total := 0.0
+	for slot in ["body", "head"]:
+		var iid: String = slot_item(p, slot)
+		if iid == "" or not Defs.ITEMS.has(iid):
+			continue
+		total += clampf(float(Defs.ITEMS[iid].get("warmth", 0.0)), 0.0, 1.0)
+	return clampf(total, 0.0, 1.0)
+
+## 某格是否是「室内」（封闭房间）：用于判断雨天/寒冷是否需要防护
+static func is_sheltered(w, p) -> bool:
+	if w == null or p == null:
+		return false
+	var room: Dictionary = w.room_at(p.cell, 48)
+	return bool(room.get("enclosed", false))
+
 ## 装备评分（各类伤害减免之和，用于比较优劣）
 static func armor_score(item_id: String) -> float:
 	var d: Dictionary = Defs.ITEMS.get(str(item_id), {})

@@ -67,6 +67,8 @@ func _initialize() -> void:
 	_test_p1_equip_stack()
 	_test_p1_armor_vs_gun()
 	_test_p1_best_weapon()
+	# ── Phase 5 起步 ──
+	_test_p5_clothing_weather()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -1486,3 +1488,54 @@ func _test_p1_best_weapon() -> void:
 	_check("P1-12 测试用武器已就位", club != null and gun != null)
 	var best: int = w.find_best_weapon_item(p)
 	_check("P1-12 远处火绳枪优于近处木棒（先比档次再比距离）", best == int(gun.id))
+
+# ================================================================ Phase 5 起步：温湿度与衣物
+func _test_p5_clothing_weather() -> void:
+	var Health = load("res://scripts/sim/health.gd")
+	var w = _mk_world(4410)
+	w.biome = "highlands"
+	var p = w.entities[int(w.colonists[0])]
+	p.body_item = ""
+	p.head_item = ""
+	_check("P5 保暖：裸装无保暖", Health.warmth(p) < 0.01)
+	_check("P5 防雨：裸装无防雨", Health.rain_protection(p) < 0.01)
+	p.body_item = "leather_coat"
+	_check("P5 保暖：熟皮外衣提供保暖", Health.warmth(p) >= 0.6)
+	_check("P5 防雨：熟皮外衣防雨 0.7", absf(Health.rain_protection(p) - 0.7) < 0.01)
+	p.head_item = "morion"
+	_check("P5 保暖：钢盔也提供少量保暖", Health.warmth(p) > 0.6)
+	# 雨天心情：有防雨衣物应比裸装更耐雨天（同一世界、同一随机种子下比较目标值）
+	var w2 = _mk_world(4410)
+	w2.biome = "highlands"
+	w2.weather = "rain"
+	w2.weather_until = int(w2.t) + 100000
+	var naked = w2.entities[int(w2.colonists[0])]
+	var coat = w2.entities[int(w2.colonists[1])]
+	naked.body_item = ""
+	coat.body_item = "leather_coat"
+	naked.mood = 50.0
+	coat.mood = 50.0
+	for i in 400:
+		w2.tick()
+	_check("P5 雨天：有防雨衣物心情不低于裸装", float(coat.mood) >= float(naked.mood) - 0.5)
+	# 室内不受雨天影响：把殖民者周围围成封闭小屋后 is_sheltered 为真
+	var bc: Vector2i = w.find_nearby_passable(w.home + Vector2i(0, -2), 3)
+	if bc != Vector2i(-1, -1):
+		var b = w.spawn_building("bed", bc, true)
+		var door_off := Vector2i(1, 0)
+		for d in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]:
+			if w.can_build_at(bc + d):
+				door_off = d
+				break
+		for d in [Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1),Vector2i(1,1),Vector2i(-1,-1),Vector2i(1,-1),Vector2i(-1,1)]:
+			if bc + d == bc + door_off:
+				if w.can_build_at(bc + d):
+					w.spawn_building("door_wood", bc + d, true)
+				continue
+			if w.can_build_at(bc + d):
+				w.spawn_building("wall_wood", bc + d, true)
+		if b != null:
+			var inside = w.entities[int(w.colonists[0])]
+			inside.cell = bc
+			inside.pos = Vector2(bc) + Vector2(0.5, 0.5)
+			_check("P5 室内：封闭小屋算遮风挡雨", Health.is_sheltered(w, inside))
