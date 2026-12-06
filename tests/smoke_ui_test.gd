@@ -80,4 +80,86 @@ func _initialize() -> void:
 			return
 		print("SMOKE_GOAL_OK ", gl.text)
 		print("SMOKE_HUD_OK")
+		# ── P0-02 已驯化家畜：悬停提示与信息卡都不能崩溃 ──
+		var tame_c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 2), 3)
+		var tamed = w.spawn_animal("turkey", tame_c)
+		tamed.domestic = true
+		tamed.temper = "docile"
+		tamed.tame_prog = 2.0
+		tamed.pen = w.home
+		var gv2 = main.game_view
+		gv2.selection = [int(tamed.id)]
+		main.hud.on_selection_changed()
+		main.hud._refresh_info()
+		gv2.hover_entity = tamed
+		main.hud.tooltip.refresh()
+		print("SMOKE_TAMED_OK visible=", main.hud.info_panel.visible)
+		if not main.hud.info_panel.visible:
+			print("SMOKE_FAIL tamed info panel hidden")
+			quit(1)
+			return
+		# ── P0-03 关闭交易窗：遮罩必须一起消失，屏幕恢复可点 ──
+		var merchant = load("res://scripts/sim/pawn_gen.gd").gen_trader(w.rng, w, tame_c)
+		w.entities[merchant.id] = merchant
+		main.hud.open_trade(int(merchant.id))
+		await process_frame
+		if not main.hud.trade_win.visible:
+			print("SMOKE_FAIL trade window not opened")
+			quit(1)
+			return
+		main.hud.trade_win.close()
+		for i in 20:
+			await process_frame
+		if main.hud.trade_win.visible:
+			print("SMOKE_FAIL trade window still visible after close")
+			quit(1)
+			return
+		print("SMOKE_TRADE_OK")
+		# ── P0-07 渲染管线：静态植被合批 + 动态实体节点数受控 ──
+		var gv3 = main.game_view
+		var flora_n: int = gv3.flora_layer.get_used_cells().size() if gv3.flora_layer != null else 0
+		var node_n: int = gv3.ent_nodes.size()
+		print("SMOKE_PERF_OK flora=", flora_n, " entity_nodes=", node_n,
+			" dynamic=", w.dynamic_ids.size())
+		if flora_n < 500:
+			print("SMOKE_FAIL flora tilemap too small")
+			quit(1)
+			return
+		if node_n > 300:
+			print("SMOKE_FAIL too many entity nodes")
+			quit(1)
+			return
+		# ── P0-04 联机客户端信息卡：mood_buffs 必须是字典 ──
+		var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+		client.is_authority = false
+		var dd: Dictionary = w.delta_dict(-1)
+		client.apply_delta(dd)
+		w.net_ack()
+		var cp = client.entities.get(int(w.colonists[0]))
+		var mb_ok := true
+		for b in cp.mood_buffs:
+			if typeof(b) != TYPE_DICTIONARY or not b.has("txt"):
+				mb_ok = false
+		print("SMOKE_NET_OK mood_buffs_ok=", mb_ok)
+		if not mb_ok:
+			print("SMOKE_FAIL client mood_buffs format")
+			quit(1)
+			return
+		print("SMOKE_PHASE0_OK")
+	# 退出前释放世界/渲染/UI，保证 ObjectDB 零泄漏（KPI：leaked == 0）
+	var gv = main.game_view if main != null else null
+	if gv != null:
+		gv.queue_free()
+		main.game_view = null
+	if main != null and main.hud != null:
+		main.hud.queue_free()
+		main.hud = null
+	if main != null:
+		main.queue_free()
+	main = null
+	gv = null
+	w = null
+	s.reset_to_menu()
+	for i in 6:
+		await process_frame
 	quit(0)

@@ -70,7 +70,8 @@ func _slider_row(name: String, val: float, lo: float, hi: float, step: float, cb
 	s.value_changed.connect(_sync)
 	h.add_child(s)
 	h.add_child(vl)
-	_sync.call()
+	# 只初始化显示文本，不能在构建界面时回调写入设置（原先初始化即触发两次写盘）
+	vl.text = "%.2f" % s.value
 	return h
 
 func _days_row() -> Control:

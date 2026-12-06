@@ -141,6 +141,11 @@ static func from_dict(d: Dictionary):
 	p.break_until = int(d.get("bk2", 0))
 	p.carrying_pawn = int(d.get("cp", 0))
 	p.tended_until = int(d.get("td", 0))
+	p.leave_at = int(d.get("la", 0))
+	p.leaving = bool(d.get("lv", false))
+	if d.has("wk"):
+		for k in d.wk:
+			p.set_meta(str(k), int(d.wk[k]))
 	if d.has("mb"):
 		p.mood_buffs = d.mb.duplicate(true)
 	if d.has("pos"):

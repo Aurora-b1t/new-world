@@ -65,7 +65,14 @@ func open(p_merchant_id: int) -> void:
 	visible = true
 
 func close() -> void:
+	# 必须淡出并隐藏整个窗口（含全屏遮罩 dim）：只隐藏内部卡片会让 dim
+	# 继续拦截鼠标，导致关闭交易窗后地图无法点击、Tooltip 永久消失。
+	if not visible:
+		return
 	TU.vanish(card, 0.13)
+	TU.vanish(self, 0.13, func() -> void:
+		visible = false
+		modulate = Color.WHITE)
 
 func _rebuild_rows() -> void:
 	var w = Session.world

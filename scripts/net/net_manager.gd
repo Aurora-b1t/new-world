@@ -11,8 +11,15 @@ const MAX_CLIENTS := 3  # 1总督 + 3副总督
 
 var active := false
 var is_server := false
-var players := {}        # peer_id -> 名字（服务器维护；1=总督）
+var players := {}        # 服务器：peer_id -> 名字；客户端：名字 -> 名字（两者 values() 均为玩家名）
 var my_name := "副总督"
+
+## 统一取玩家名列表（服务器/客户端结构不同，UI 只依赖这个接口）
+func player_names() -> Array:
+	var out: Array = []
+	for v in players.values():
+		out.append(str(v))
+	return out
 
 func host_game(port: int) -> Error:
 	leave()
@@ -104,12 +111,10 @@ func rpc_register(p_name: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func rpc_players(list: Array) -> void:
 	Session.players_changed.emit()
-	var joined := {}
-	for n in list:
-		joined[n] = true
 	players.clear()
+	# 客户端只拿到名字列表：键值都存名字，避免 UI 显示 "true"
 	for n in list:
-		players[n] = true
+		players[str(n)] = str(n)
 
 @rpc("any_peer", "call_remote", "reliable")
 func rpc_command(cmd: Dictionary) -> void:

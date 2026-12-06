@@ -191,7 +191,8 @@ func _update_rows(w) -> void:
 			(r.card as Control).visible = false
 			continue
 		(r.card as Control).visible = true
-		(r.nm as Label).text = ("★ " if p.governor else "") + str(p.pname) + " · " + str(p.title)
+		var role_txt: String = "总督" if p.governor else str(p.title)
+		(r.nm as Label).text = ("★ " if p.governor else "") + str(p.pname) + ("" if role_txt == "" else " · " + role_txt)
 		(r.st as Label).text = _status_of(p)
 		(r.draft as Button).text = "解除" if p.drafted else "征召"
 		(r.draft as Button).disabled = p.downed

@@ -66,6 +66,8 @@ func _process(delta: float) -> void:
 				last_delta_ev = world.ev_seq - 1
 				d["players"] = Net.players.values()
 				Net.broadcast_delta(d)
+				# 广播成功后清空脏集合/删除表/特效队列，避免包体随局长线性膨胀
+				world.net_ack()
 
 func _autosave_check() -> void:
 	if world == null or not AppSettings.autosave_enabled:
@@ -87,6 +89,7 @@ func gen_candidates(n: int) -> Array:
 
 func start_new(seed_v: int, picked: Array) -> void:
 	var W = load("res://scripts/sim/world.gd")
+	_drop_world()
 	world = W.new()
 	world.is_authority = true
 	world.on_event = _on_world_event
@@ -155,6 +158,12 @@ func apply_command(cmd: Dictionary, _from_peer := 0) -> void:
 # ---------------------------------------------------------------- 存档
 func _slot_path(slot: String) -> String:
 	return "%s/colony_%s.json" % [SAVE_DIR, slot]
+
+## 丢弃当前世界：先显式断环再释放，避免 RefCounted 循环引用把整图留在内存里
+func _drop_world() -> void:
+	if world != null:
+		world.dispose()
+		world = null
 
 func _ensure_save_dir() -> void:
 	var dir := DirAccess.open("user://")
@@ -240,11 +249,12 @@ func read_meta(slot: String) -> Dictionary:
 func delete_save(slot: String) -> bool:
 	if not has_save(slot):
 		return false
+	# SAVE_DIR 已是 user://saves：这里只传文件名，不能带 "saves/" 前缀
 	var d := DirAccess.open(SAVE_DIR)
-	if d != null:
-		d.remove(_slot_path(slot).trim_prefix("user://"))
-		return true
-	return false
+	if d == null:
+		return false
+	var err := d.remove(_slot_path(slot).get_file())
+	return err == OK
 
 ## 最近有存档的槽位（主菜单「继续」用；无存档返回 ""）
 func latest_slot() -> String:
@@ -260,13 +270,10 @@ func latest_slot() -> String:
 	return best
 
 func _mtime(slot: String) -> float:
-	var d := DirAccess.open(SAVE_DIR)
-	if d == null:
+	var path := _slot_path(slot)
+	if not FileAccess.file_exists(path):
 		return -1.0
-	var path := _slot_path(slot).trim_prefix("user://")
-	if not d.file_exists(path):
-		return -1.0
-	return float(FileAccess.get_modified_time(_slot_path(slot)))
+	return float(FileAccess.get_modified_time(path))
 
 func load_game(slot := SLOT_QUICK) -> bool:
 	if not has_save(slot):
@@ -283,6 +290,7 @@ func load_game(slot := SLOT_QUICK) -> bool:
 	if parsed.has("world") and typeof(parsed.world) == TYPE_DICTIONARY:
 		world_d = parsed.world
 	var W = load("res://scripts/sim/world.gd")
+	_drop_world()
 	world = W.from_dict(world_d)
 	world.is_authority = true
 	world.on_event = _on_world_event
@@ -292,6 +300,10 @@ func load_game(slot := SLOT_QUICK) -> bool:
 	var meta: Dictionary = parsed.get("meta", {}) if typeof(parsed) == TYPE_DICTIONARY else {}
 	if meta.has("play_secs"):
 		play_secs = float(meta.play_secs)
+	# 联机读档：主机必须把新世界重新广播给已在房间里的客户端
+	if Net.active and Net.is_server:
+		last_delta_ev = world.ev_seq - 1
+		Net.broadcast_snapshot(world.to_dict())
 	return true
 
 ## 世界就绪后的公共初始化（新开局/读档共用）
@@ -317,7 +329,7 @@ func _sfx():
 	return null
 
 func reset_to_menu() -> void:
-	world = null
+	_drop_world()
 	mode = "menu"
 	accum = 0.0
 	over_emitted = false

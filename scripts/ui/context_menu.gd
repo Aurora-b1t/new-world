@@ -120,8 +120,13 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 	# 选中的是床：允许在有人被选中的状态下指派床位
 	var bed_target: bool = target != null and target.etype == "bld" and target.state == "ok" \
 			and bool(Defs.BUILDINGS[target.def_id].get("bed", false))
-	# 征召中的殖民者：右键直接下令（除非目标是商人/床）
-	if not sel_cols.is_empty() and not has_merchant and not bed_target:
+	# 只有「已征召」的殖民者才走右键直接下令分支，普通选中不能拦截菜单：
+	# 否则未征召殖民者被选中时永远弹不出「装备给选中的殖民者」等菜单项。
+	var drafted_cols: Array = []
+	for cp0 in sel_cols:
+		if bool(cp0.drafted):
+			drafted_cols.append(cp0)
+	if not drafted_cols.is_empty() and not has_merchant and not bed_target:
 		return
 	if target == null:
 		# 点空地：列出该格全部物资（储物区混放时一眼看全）

@@ -1,5 +1,9 @@
 extends Node2D
-## 单个实体的视觉节点：精灵 + 血条 + 状态标记。
+## 单个动态实体的视觉节点：精灵 + 血条 + 状态标记。
+## 性能要点（v1.2.1）：
+##   1. 只有人/动物/建筑/地面物资才有节点，静态植被由 FloraTileMapLayer 合批渲染；
+##   2. PointLight2D 仅在已建成且 light>0 的建筑上按需创建；
+##   3. 自绘内容（血条/选中圈/蓝图框）用视觉签名去重，状态没变就不 queue_redraw。
 
 const TILE := 32
 ## 同格多堆物资的固定错位（与 world.STOCK_CELL_STACKS 上限 4 对应）
@@ -8,19 +12,27 @@ const ITEM_SLOT_OFFS := [Vector2(0, 0), Vector2(9, -5), Vector2(-9, 5), Vector2(
 var view
 var eid := 0
 var sprite: Sprite2D
-var light: PointLight2D
+var light: PointLight2D = null
 var cur_sprite_name := ""
 var dead := false
 var last_pos := Vector2.ZERO
 var vel := Vector2.ZERO
 var name_label: Label = null
 var count_label: Label = null
+var _vis_sig := ""
+var _name_sig := ""
+var _count_sig := -9999
 
 func _ready() -> void:
 	sprite = Sprite2D.new()
 	sprite.texture = view.atlas_tex
 	sprite.region_enabled = true
 	add_child(sprite)
+
+## 灯火只在真正需要时创建（原先每个实体都挂一个 PointLight2D，3,700+ 盏灯是帧率杀手）
+func _ensure_light() -> void:
+	if light != null:
+		return
 	light = PointLight2D.new()
 	light.texture = view.light_tex
 	light.enabled = false
@@ -51,7 +63,26 @@ func update_from(e, w, walk_t: float) -> void:
 			_update_item(e)
 		"bld":
 			_update_bld(e, w)
-	queue_redraw()
+	# 视觉签名：血条/选中/征召/蓝图进度/灯火等变化时才重绘
+	var sig := _visual_sig(e)
+	if sig != _vis_sig:
+		_vis_sig = sig
+		queue_redraw()
+
+func _visual_sig(e) -> String:
+	var sel: bool = view.selection.has(eid)
+	match e.etype:
+		"pawn":
+			return "p%d|%s|%s|%s|%s|%s" % [int(e.hp), str(e.drafted), str(e.downed),
+				str(e.breaking), str(e.sleeping), str(sel)]
+		"animal":
+			return "a%d|%s" % [int(e.hp), str(sel)]
+		"bld":
+			var pr: int = int(float(e.build_progress) * 40.0) if e.state == "bp" else 0
+			var lv: int = int(Defs.BUILDINGS[e.def_id].get("light", 0)) if e.state == "ok" else 0
+			return "b%s|%d|%d|%d|%s" % [str(e.state), int(e.hp), pr, lv, str(sel)]
+		_:
+			return "i|%s" % str(sel)
 
 func _sprite_of(e) -> String:
 	match e.etype:
@@ -86,7 +117,7 @@ func _update_pawn(e, w, walk_t: float) -> void:
 		sprite.rotation_degrees = 0.0
 		sprite.offset = Vector2.ZERO
 	# 睡觉微透明 / 训练姿态
-	if e.etype == "pawn" and str(e.job.get("type", "")) == "train" and not e.sleeping:
+	if str(e.job.get("type", "")) == "train" and not e.sleeping:
 		sprite.rotation_degrees = -8.0 if fmod(walk_t, 0.8) < 0.4 else 8.0
 	elif not e.downed:
 		sprite.rotation_degrees = 0.0
@@ -113,7 +144,7 @@ func _update_animal(e, w) -> void:
 	if absf(vel.x) > 0.3:
 		sprite.flip_h = vel.x < 0
 	# 幼崽缩放：0.65 倍，成年恢复
-	var want := 0.65 if e.etype == "animal" and not e.is_adult() else 1.0
+	var want := 0.65 if not e.is_adult() else 1.0
 	if not is_equal_approx(sprite.scale.x, want):
 		sprite.scale = Vector2(want, want)
 
@@ -126,17 +157,20 @@ func _update_item(e) -> void:
 		var i: int = keys.find(e.item_id)
 		if i > 0 and i < ITEM_SLOT_OFFS.size():
 			off = ITEM_SLOT_OFFS[i]
-	sprite.position = off
-	if e.item_id == "_tree":
-		sprite.offset = Vector2(0, -3)
+	if sprite.position != off:
+		sprite.position = off
 	_set_label(false, "")
-	_set_count(0)
+	# 恢复物资堆数量角标（原先硬编码 _set_count(0) 导致全图数量不可见）
+	_set_count(int(e.count))
 
 func _set_label(show: bool, txt: String, col: Color = Color(1, 1, 1, 0.92)) -> void:
+	var sig := "%s|%s|%s" % [str(show), txt, col.to_html(false)]
+	if sig == _name_sig:
+		return
+	_name_sig = sig
 	if show and name_label == null:
 		name_label = Label.new()
 		name_label.add_theme_font_size_override("font_size", 11)
-		name_label.add_theme_color_override("font_color", col)
 		name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 		name_label.add_theme_constant_override("outline_size", 3)
 		name_label.position = Vector2(-40, -34)
@@ -150,6 +184,9 @@ func _set_label(show: bool, txt: String, col: Color = Color(1, 1, 1, 0.92)) -> v
 		name_label.add_theme_color_override("font_color", col)
 
 func _set_count(n: int) -> void:
+	if n == _count_sig:
+		return
+	_count_sig = n
 	if n > 1 and count_label == null:
 		count_label = Label.new()
 		count_label.add_theme_font_size_override("font_size", 10)
@@ -168,20 +205,20 @@ func _update_bld(e, w) -> void:
 		sprite.modulate = Color(1, 1, 1, 0.45)
 	else:
 		sprite.modulate = Color(1, 1, 1, 1)
-	# 地板由 FloorLayer 贴地绘制，实体节点只负责选中框/信息，隐藏自身精灵防双重绘制
-	var is_floor: bool = bool(Defs.BUILDINGS[e.def_id].get("floor", false))
-	sprite.visible = not is_floor
 	# 火光：light 等级越高光圈越大越亮（火盆 light=2 > 篝火/火把 light=1）
 	var lv := int(Defs.BUILDINGS[e.def_id].get("light", 0))
 	var has_fire: bool = e.state == "ok" and lv > 0
-	light.enabled = has_fire
 	if has_fire:
+		_ensure_light()
+		light.enabled = true
 		light.texture_scale = 2.3 + (lv - 1) * 1.7
 		light.energy = 0.5 + (lv - 1) * 0.25 + sin(Time.get_ticks_msec() * 0.008 + float(e.id)) * 0.07
+	elif light != null:
+		light.enabled = false
 	# 床铺认领人名牌
 	var show_owner := false
 	var owner_txt := ""
-	if e.etype == "bld" and e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("bed", false)) \
+	if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("bed", false)) \
 			and int(e.bed_owner) != 0:
 		var w2 = Session.world
 		if w2 != null and w2.entities.has(int(e.bed_owner)):

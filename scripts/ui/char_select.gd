@@ -85,7 +85,21 @@ func _random_pick() -> void:
 	for i in n:
 		picked.append(int(order[i]))
 		_set_selected(int(order[i]), true, cards[order[i]])
+	_refresh_tips()
 	_update_count()
+
+## 按当前选择顺序刷新卡片角标：第 1 位即总督
+func _refresh_tips() -> void:
+	for idx in cards.keys():
+		var panel: PanelContainer = cards[idx]
+		var tip := panel.get_node_or_null("VBox/Tip")
+		if tip == null:
+			continue
+		var order: int = picked.find(int(idx))
+		if order >= 0:
+			(tip as Label).text = "第%d位（%s）" % [order + 1, "总督" if order == 0 else "队员"]
+		else:
+			(tip as Label).text = ""
 
 func _make_card(idx: int, data: Dictionary) -> PanelContainer:
 	var panel := PanelContainer.new()
@@ -155,6 +169,7 @@ func _toggle(idx: int, data: Dictionary, panel: PanelContainer) -> void:
 	if order >= 0:
 		var tip := panel.get_node("VBox/Tip") as Label
 		tip.text = "第%d位（%s）" % [order + 1, "总督" if order == 0 else "队员"]
+	_refresh_tips()
 	_update_count()
 
 func _set_selected(idx: int, sel: bool, panel: PanelContainer) -> void:
@@ -187,5 +202,8 @@ func _launch() -> void:
 		return
 	var out: Array = []
 	for i in picked:
-		out.append(Session.candidates[i])
+		var data: Dictionary = (Session.candidates[i] as Dictionary).duplicate(true)
+		# 第一位成为总督，其余明确取消总督标记（原先未落实，默认第 0 人未选时整局无总督）
+		data["gv"] = out.is_empty()
+		out.append(data)
 	launch.emit(out)

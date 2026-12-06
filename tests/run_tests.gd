@@ -203,9 +203,11 @@ func _test_farm() -> void:
 	for key in w.farm_zones:
 		if w.farm_zones[key].sown:
 			w.farm_zones[key].g = 1.0
-	# 防止收割的玉米被殖民者吃掉干扰断言
+	# 防止收割的玉米被殖民者吃掉、也防止入夜后去睡觉干扰断言（开局已改为清晨 07:00）
 	for pid in w.colonists:
 		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+		w.entities[pid].sleeping = false
 	_run_ticks(w, 600)
 	var corn := 0
 	for e in w.all_of_etype("item"):
@@ -1125,6 +1127,7 @@ func _test_sleep_quality_ground() -> void:
 func _test_wake_midnight() -> void:
 	# 睡到一半被饿醒：没睡够的起床气（有床认领且未睡满）
 	var w = _mk_world()
+	w.t = 0  # 深夜开局（正式开局已改为清晨 07:00，本用例需要夜里入睡）
 	_clear_food(w)
 	var bc: Vector2i = w.find_nearby_passable(w.home + Vector2i(-3, -3), 3)
 	var bed = w.spawn_building("bed", bc, true)
@@ -2131,7 +2134,7 @@ func _test_diplo() -> void:
 	var stay1 := -1
 	for e in w.all_of_etype("pawn"):
 		if e.faction == 2:
-			stay1 = int(e.get_meta("leave_at", 0)) - w.t
+			stay1 = int(e.leave_at) - w.t
 	_check("外交：默认商人停留一天", stay1 == w.DAY_TICKS)
 	for e in w.all_of_etype("pawn"):
 		if e.faction == 2:
@@ -2141,7 +2144,7 @@ func _test_diplo() -> void:
 	var stay2 := -1
 	for e in w.all_of_etype("pawn"):
 		if e.faction == 2:
-			stay2 = int(e.get_meta("leave_at", 0)) - w.t
+			stay2 = int(e.leave_at) - w.t
 	_check("外交：盟约后商人停留两天", stay2 == w.DAY_TICKS * 2)
 
 func _test_beacon_win() -> void:

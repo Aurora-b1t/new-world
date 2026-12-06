@@ -1,7 +1,14 @@
 extends RefCounted
 ## 工作板：任务生成与认领（仅权威端）。
 
-var w = null
+## 弱引用持有 SimWorld：SimWorld → JobBoard 为强引用，反向必须弱引用，
+## 否则 RefCounted 循环引用会让整张世界图（含 3,700+ 实体）永远无法释放。
+var _w_ref: WeakRef = null
+var w:
+	get:
+		return _w_ref.get_ref() if _w_ref != null else null
+	set(value):
+		_w_ref = weakref(value) if value != null else null
 var jobs := {}   # id -> job dict
 var next_id := 1
 
@@ -46,8 +53,8 @@ func _add(type: String, target: int, cell: Vector2i, extra: Dictionary = {}) -> 
 	next_id += 1
 
 func _scan_blueprints() -> void:
-	for e in w.entities.values():
-		if e.etype != "bld" or e.state != "bp":
+	for e in w.bld_list:
+		if e.state != "bp":
 			continue
 		var missing := false
 		for item in e.cost():
@@ -70,8 +77,13 @@ func _scan_designations() -> void:
 		if w.block_cell.has(c) and w.entities.has(w.block_cell[c]):
 			_add("chop", w.block_cell[c], c)
 	for c in w.mine_des:
-		if w.block_cell.has(c) and w.entities.has(w.block_cell[c]):
-			_add("mine", w.block_cell[c], c)
+		if not w.block_cell.has(c) or not w.entities.has(w.block_cell[c]):
+			continue
+		# 铁矿脉受「铁器」科技门控：未研究时跳过（科技完成后重扫自动放行）
+		var b = w.entities[w.block_cell[c]]
+		if str(b.item_id) == "_boulder_iron" and not w.tech_done("i_iron"):
+			continue
+		_add("mine", w.block_cell[c], c)
 
 func _scan_farm() -> void:
 	for c in w.farm_zones:
@@ -82,19 +94,16 @@ func _scan_farm() -> void:
 			_add("harvest", 0, c)
 
 func _scan_bushes() -> void:
-	for cell_map in w.item_index.values():
-		if cell_map.has("_berry_bush"):
-			var e = cell_map["_berry_bush"]
+	for bid in w.bush_ids:
+		var e = w.entities.get(int(bid))
+		if e == null or not e.has_berries or w.clear_bush_des.has(e.cell):
+			continue
+		if e.item_id == "_berry_bush":
 			# 仅营地近旁的灌木自动采收，避免全员整天在野外摘浆果；更远靠玩家标记
-			# 已被标记「清除」的灌木不再发布采集
-			if e.has_berries and Vector2(e.cell).distance_to(Vector2(w.home)) < 12.0 \
-					and not w.clear_bush_des.has(e.cell):
+			if Vector2(e.cell).distance_to(Vector2(w.home)) < 12.0:
 				_add("harvest_bush", e.id, e.cell)
-		if cell_map.has("_herb_bush"):
-			var e2 = cell_map["_herb_bush"]
-			if e2.has_berries and Vector2(e2.cell).distance_to(Vector2(w.home)) < 16.0 \
-					and not w.clear_bush_des.has(e2.cell):
-				_add("harvest_herb", e2.id, e2.cell)
+		elif Vector2(e.cell).distance_to(Vector2(w.home)) < 16.0:
+			_add("harvest_herb", e.id, e.cell)
 	# 玩家用「采集」指令圈定的灌木（不限距离）
 	for c in w.forage_des:
 		if not w.item_index.has(c):
@@ -118,8 +127,8 @@ func _scan_clear() -> void:
 func _scan_cooking() -> void:
 	var target: int = w.colonists.size() * 2 + 4
 	var stoves: Array = []
-	for e in w.entities.values():
-		if e.etype == "bld" and e.state == "ok" and float(Defs.BUILDINGS[e.def_id].get("cook", 0)) > 0:
+	for e in w.bld_list:
+		if e.state == "ok" and float(Defs.BUILDINGS[e.def_id].get("cook", 0)) > 0:
 			stoves.append(e)
 	if stoves.is_empty():
 		return
@@ -188,9 +197,8 @@ func _scan_crafts() -> void:
 	for j in jobs.values():
 		if str(j.type) == "craft":
 			busy[int(j.target)] = true
-	for e in w.entities.values():
-		if e.etype != "bld" or e.state != "ok" \
-				or not Defs.BUILDINGS[e.def_id].has("craft"):
+	for e in w.bld_list:
+		if e.state != "ok" or not Defs.BUILDINGS[e.def_id].has("craft"):
 			continue
 		if busy.has(int(e.id)):
 			continue
@@ -203,9 +211,8 @@ func _scan_research() -> void:
 	if w.research_target == "" or not w.tech_available(w.research_target):
 		return
 	var table = null
-	for e in w.entities.values():
-		if e.etype == "bld" and e.state == "ok" \
-				and bool(Defs.BUILDINGS[e.def_id].get("research", false)):
+	for e in w.bld_list:
+		if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("research", false)):
 			table = e
 			break
 	if table == null:
@@ -216,20 +223,20 @@ func _scan_research() -> void:
 	_add("research", int(table.id), table.cell)
 
 func _scan_haul() -> void:
-	for cell_map in w.item_index.values():
-		for e in cell_map.values():
-			if e.item_id.begins_with("_"):
-				continue
-			# 人类尸体只走安葬流程，不进储物区
-			if e.item_id == "corpse_human":
-				continue
-			if w.stock_zones.has(e.cell):
-				continue
-			if int(e.count) <= int(e.reserved):
-				continue
-			if w.find_stock_dest(e.item_id, int(e.count), e.cell) == Vector2i(-1, -1):
-				continue
-			_add("haul", e.id, e.cell)
+	for gid in w.ground_item_ids:
+		var e = w.entities.get(int(gid))
+		if e == null:
+			continue
+		# 人类尸体只走安葬流程，不进储物区
+		if e.item_id == "corpse_human":
+			continue
+		if w.stock_zones.has(e.cell):
+			continue
+		if int(e.count) <= int(e.reserved):
+			continue
+		if w.find_stock_dest(e.item_id, int(e.count), e.cell) == Vector2i(-1, -1):
+			continue
+		_add("haul", e.id, e.cell)
 
 func _scan_medical() -> void:
 	for pid in w.colonists:
@@ -278,10 +285,10 @@ func _scan_fishing() -> void:
 
 func _scan_bury() -> void:
 	# 人类尸体 + 有空坟墓 → 安葬任务
-	for cell_map in w.item_index.values():
-		if not cell_map.has("corpse_human"):
+	for cid in w.corpse_ids:
+		var c = w.entities.get(int(cid))
+		if c == null or c.item_id != "corpse_human":
 			continue
-		var c = cell_map["corpse_human"]
 		if Vector2(c.cell).distance_to(Vector2(w.home)) > 40.0:
 			continue
 		var g = w.nearest_free_grave(c.cell)
@@ -296,8 +303,8 @@ func _scan_train() -> void:
 	if hour < 8.0 or hour > 18.0:
 		return
 	var dummies: Array = []
-	for e in w.entities.values():
-		if e.etype == "bld" and e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("train", false)):
+	for e in w.bld_list:
+		if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("train", false)):
 			dummies.append(e)
 	if dummies.is_empty():
 		return
@@ -321,8 +328,8 @@ func _scan_train() -> void:
 
 func _scan_stove_inv() -> void:
 	# 灶台/工艺建筑库存搬到储物区（烹饪产出与误存的原料都入库统一管理）
-	for e in w.entities.values():
-		if e.etype != "bld" or e.state != "ok":
+	for e in w.bld_list:
+		if e.state != "ok":
 			continue
 		var is_cook: bool = float(Defs.BUILDINGS[e.def_id].get("cook", 0)) > 0.0
 		var is_craft: bool = Defs.BUILDINGS[e.def_id].has("craft")

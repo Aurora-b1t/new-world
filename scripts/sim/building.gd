@@ -27,7 +27,7 @@ func cost() -> Dictionary:
 func is_blueprint() -> bool:
 	return state == "bp"
 
-func net_dict() -> Dictionary:
+func net_dict(_full := true) -> Dictionary:
 	var d := base_dict()
 	d["df"] = def_id
 	d["bp"] = 1 if state == "bp" else 0

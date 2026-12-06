@@ -36,19 +36,25 @@ func setup_animal(p_id: int, p_species: String, p_cell: Vector2i) -> void:
 func is_adult() -> bool:
 	return float(age) >= float(DAY_TICKS) * 2.5
 
-func net_dict() -> Dictionary:
+func net_dict(full := true) -> Dictionary:
 	var d := base_dict()
-	d["sp"] = species
+	d["p"] = [snappedf(pos.x, 0.01), snappedf(pos.y, 0.01)]
 	d["hp"] = int(ceil(hp))
-	d["mx"] = int(max_hp)
 	d["st"] = state
 	d["dm"] = 1 if domestic else 0
 	d["ju"] = 0 if is_adult() else 1
+	if full:
+		d["sp"] = species
+		d["mx"] = int(max_hp)
+		d["ag"] = int(age)
+		d["tm"] = temper
+	if tame_prog > 0.0:
+		d["tp"] = int(tame_prog)
 	return d
 
 func to_dict() -> Dictionary:
 	return {"et": "animal", "id": id, "cell": [cell.x, cell.y], "sp": species, "hp": hp,
-		"dm": domestic, "ag": age, "pa": prod_at,
+		"dm": domestic, "ag": age, "pa": prod_at, "tp": tame_prog, "tm": temper,
 		"pen": [pen.x, pen.y]}
 
 static func from_dict(d: Dictionary):
@@ -58,6 +64,11 @@ static func from_dict(d: Dictionary):
 	a.domestic = bool(d.get("dm", false))
 	a.age = float(d.get("ag", float(DAY_TICKS) * 3.0))
 	a.prod_at = int(d.get("pa", 0))
+	a.tame_prog = float(d.get("tp", 0.0))
+	a.temper = str(d.get("tm", a.temper))
+	# 家畜必须恢复温顺性情：否则读档后已驯化家畜又变回野生逻辑/图像错乱
+	if a.domestic:
+		a.temper = "docile"
 	var pc: Array = d.get("pen", [-1, -1])
 	a.pen = Vector2i(int(pc[0]), int(pc[1]))
 	return a

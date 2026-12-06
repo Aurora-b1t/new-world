@@ -38,7 +38,9 @@ func _ready() -> void:
 		ui_layer.add_child(s)
 		s.visible = false
 	menu.start_intro.connect(_goto_intro)
-	menu.start_load.connect(_enter_game)
+	# 「继续上次游戏」经由 Session.load_game → game_started 进入，不能再额外连接一次，
+	# 否则读档会连续调用两次 _enter_game()（重复重建 GameView/HUD）
+	menu.start_load.connect(func() -> void: pass)
 	menu.quit_game.connect(func() -> void: get_tree().quit())
 	intro.proceed.connect(func() -> void: _show_select())
 	select.launch.connect(func(picked: Array) -> void:
@@ -119,7 +121,7 @@ func _shot_driver(dir: String) -> void:
 		var c: Vector2i = Session.world.home + Vector2i(6 + i, 2)
 		c = Session.world.find_nearby_passable(c, 3)
 		var r = gen.gen_raider(Session.world.rng, Session.world, c, i)
-		Session.world.entities[r.id] = r
+		Session.world.adopt_entity(r)
 	Session.world.push_event("第%d天 %s — 3名部落袭击者从东北方袭来！" % [Session.world.day(), Session.world.clock_text()], "danger")
 	await _wait(2.2)
 	await _snap(dir + "/10_combat.png")
@@ -154,9 +156,9 @@ func _shot_driver(dir: String) -> void:
 	var tc: Vector2i = Session.world.find_nearby_passable(Session.world.home + Vector2i(5, 1), 3)
 	if tc != Vector2i(-1, -1):
 		var trader = gen2.gen_trader(Session.world.rng, Session.world, tc)
-		trader.set_meta("leave_at", Session.world.t + 100000)
+		trader.leave_at = Session.world.t + 100000
 		trader.order_cell = tc
-		Session.world.entities[trader.id] = trader
+		Session.world.adopt_entity(trader)
 		hud.open_trade(trader.id)
 		await _wait(0.4)
 		await _snap(dir + "/16_trade.png")
@@ -449,7 +451,7 @@ func _build_esc_menu() -> Control:
 				Session.request_command({"op": "depart"}), Vector2(260, 40)))
 	var info_txt := "游戏模式 · 单人（存档保存在本机）"
 	if Net.active:
-		info_txt = "游戏模式 · 联机（在线：%s）" % ", ".join(Net.players.values())
+		info_txt = "游戏模式 · 联机（在线：%s）" % ", ".join(Net.player_names())
 	if Session.world != null and not Session.world.is_authority:
 		info_txt += "（副总督视角，存档由总督负责）"
 	var info := TU.label(info_txt, 12, TU.COL_TEXT_DIM)

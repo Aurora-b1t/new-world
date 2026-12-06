@@ -241,7 +241,7 @@ static func _wake(w, p) -> void:
 	if p.faction == 0 and was_in_bed and p.sleep < 92.0:
 		_apply_buff_refresh(w, p, "没睡够就醒了", -3.0, 0.25)
 	# 睡眠质量结算（殖民者）：醒来时确实躺在自己床上才算睡在床上
-	if p.faction == 0 and not p.has_meta("sleep_quality_done"):
+	if p.faction == 0 and not bool(p.get_meta("sleep_quality_done", false)):
 		var slept_well := was_in_bed
 		if slept_well:
 			var bld = w.entities[p.bed_id]
@@ -556,7 +556,7 @@ static func _job_tick(w, p) -> void:
 					var src = w.entities.get(-fid)
 					var item_id := ""
 					if src != null and src.etype == "bld":
-						for fid2 in ["meal", "berries", "corn", "cassava", "raw_meat", "smoked_meat"]:
+						for fid2 in ["meal", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "fish", "egg"]:
 							if int(src.inv.get(fid2, 0)) > 0:
 								item_id = fid2
 								break
@@ -818,6 +818,11 @@ static func _eat_fetch(w, p) -> void:
 				w.apply_mood_buff(p, "吃了顿好的", 8.0, 0.5)
 			else:
 				w.apply_mood_buff(p, "生食难咽", -3.0, 0.25)
+			# 必须真的从灶台库存扣一份，否则端着东西来灶台吃是无限白嫖
+			b.inv[item_id] = int(b.inv[item_id]) - 1
+			if int(b.inv[item_id]) <= 0:
+				b.inv.erase(item_id)
+			w.mark_dirty(b.id)
 			_abort(w, p)
 		return
 	if p.path.is_empty():
@@ -1153,6 +1158,7 @@ static func _do_construct(w, p) -> void:
 	if b.build_progress >= 1.0:
 		w.finish_construct(b)
 		w.finish_work(p, "construct")
+		_finish(w, p)
 
 static func _do_deconstruct(w, p) -> void:
 	var b = w.entities.get(p.job.target)
@@ -1162,8 +1168,9 @@ static func _do_deconstruct(w, p) -> void:
 	if p.job.get("stage", "goto") == "goto":
 		_approach(w, p, b.cell, "work", 2.5)
 		return
-	w.finish_deconstruct(b)
-	_abort(w, p)
+	if _progress(w, p):
+		w.finish_deconstruct(b)
+		w.finish_work(p, "construct")
 
 static func _do_chop(w, p) -> void:
 	var tr = w.entities.get(p.job.target)
@@ -1179,7 +1186,11 @@ static func _do_chop(w, p) -> void:
 
 static func _do_mine(w, p) -> void:
 	var b = w.entities.get(p.job.target)
-	if b == null or b.etype != "item" or (b.item_id != "_boulder" and b.item_id != "_boulder_gold"):
+	if b == null or b.etype != "item" \
+			or not (str(b.item_id) in ["_boulder", "_boulder_gold", "_boulder_iron"]):
+		_abort(w, p)
+		return
+	if str(b.item_id) == "_boulder_iron" and not w.tech_done("i_iron"):
 		_abort(w, p)
 		return
 	if p.job.get("stage", "goto") == "goto":
@@ -1197,9 +1208,10 @@ static func _do_sow(w, p) -> void:
 	if p.job.get("stage", "goto") == "goto":
 		_approach(w, p, c, "work", 1.6)
 		return
-	w.farm_zones[c].sown = true
-	w.farm_zones[c].g = 0.0
-	_abort(w, p)
+	if _progress(w, p):
+		w.farm_zones[c].sown = true
+		w.farm_zones[c].g = 0.0
+		w.finish_work(p, "plants")
 
 static func _do_harvest(w, p) -> void:
 	var c: Vector2i = Vector2i(int(p.job.cell[0]), int(p.job.cell[1]))
@@ -1213,12 +1225,12 @@ static func _do_harvest(w, p) -> void:
 	if p.job.get("stage", "goto") == "goto":
 		_approach(w, p, c, "work", 2.2)
 		return
-	var crop: Dictionary = Defs.CROPS[z.crop]
-	w.add_item(crop.yield_item, int(crop.yield_n), c)
-	w.farm_zones[c].sown = false
-	w.farm_zones[c].g = 0.0
-	w.finish_work(p, "plants")
-	_finish(w, p)
+	if _progress(w, p):
+		var crop: Dictionary = Defs.CROPS[z.crop]
+		w.add_item(crop.yield_item, int(crop.yield_n), c)
+		w.farm_zones[c].sown = false
+		w.farm_zones[c].g = 0.0
+		w.finish_work(p, "plants")
 
 static func _do_harvest_bush(w, p) -> void:
 	var bush = w.entities.get(p.job.target)
@@ -1229,11 +1241,13 @@ static func _do_harvest_bush(w, p) -> void:
 	if p.job.get("stage", "goto") == "goto":
 		_approach(w, p, bush.cell, "work", 2.0)
 		return
-	w.add_item("berries" if str(bush.item_id) == "_berry_bush" else "herbs", 8 if str(bush.item_id) == "_berry_bush" else 4, bush.cell)
-	bush.has_berries = false
-	bush.regrow = 0.0
-	w.finish_work(p, "plants")
-	_finish(w, p)
+	if _progress(w, p):
+		w.add_item("berries" if str(bush.item_id) == "_berry_bush" else "herbs", 8 if str(bush.item_id) == "_berry_bush" else 4, bush.cell)
+		bush.has_berries = false
+		bush.regrow = 0.0
+		w.mark_dirty(bush.id)
+		w.flora_changed.append([bush.cell, str(bush.item_id)])
+		w.finish_work(p, "plants")
 
 ## 清除灌木：彻底挖掉（玩家不想让营地周围一直长着灌木丛）
 static func _do_clear_bush(w, p) -> void:
@@ -1246,10 +1260,10 @@ static func _do_clear_bush(w, p) -> void:
 	if p.job.get("stage", "goto") == "goto":
 		_approach(w, p, bush.cell, "work", 1.5)
 		return
-	w.clear_bush_des.erase(bush.cell)
-	w.remove_entity(bush)
-	w.finish_work(p, "plants")
-	_finish(w, p)
+	if _progress(w, p):
+		w.clear_bush_des.erase(bush.cell)
+		w.remove_entity(bush)
+		w.finish_work(p, "plants")
 
 ## 驯化：背料→走近→喂食，循环至驯服（tame_feeds 次）
 static func _do_tame(w, p) -> void:
@@ -1780,10 +1794,11 @@ static func _do_rescue(w, p) -> void:
 			else:
 				tp2.cell = p.cell
 				tp2.pos = p.pos
-				w.apply_mood_buff(tp2, "被队友救起", 6.0, 0.5)
-				# 患难见真情：被救者铭记恩情，救人者也欣慰
-				_rel_adjust(w, tp2, p, 5.0)
-				_rel_adjust(w, p, tp2, 2.0)
+			# 无论抬上床还是就地放下，被救者都该铭记恩情、救人者亦有慰藉
+			# （原先只在「没床就地放下」时结算，抬回床上反而没有心情与好感）
+			w.apply_mood_buff(tp2, "被队友救起", 6.0, 0.5)
+			_rel_adjust(w, tp2, p, 5.0)
+			_rel_adjust(w, p, tp2, 2.0)
 			_finish(w, p)
 
 static func _do_tend(w, p) -> void:
@@ -1796,11 +1811,13 @@ static func _do_tend(w, p) -> void:
 		return
 	var stage: String = p.job.get("stage", "fetch")
 	if stage == "fetch":
-		# 优先带一株熬制的药剂（研究「外科术」后的选择），没有才带草药
+		# 优先带一株熬制的药剂（研究「药剂学」后才可能产出），没有才带草药
 		if not p.carried.is_empty():
 			p.job.stage = "goto"
 			return
-		var hid: int = w.find_item_source("medicine", p.pos, 1)
+		var hid: int = 0
+		if w.tech_done("m_apoth"):
+			hid = w.find_item_source("medicine", p.pos, 1)
 		if hid == 0:
 			hid = w.find_item_source("herbs", p.pos, 1)
 		if hid == 0:
@@ -2045,14 +2062,19 @@ static func _do_craft(w, p) -> void:
 
 static func _do_haul_inv(w, p) -> void:
 	var s = w.entities.get(p.job.target)
-	if s == null or s.etype != "bld" or s.state != "ok" or int(s.inv.get(p.job.item, 0)) <= 0:
+	if s == null or s.etype != "bld" or s.state != "ok":
 		if not p.carried.is_empty():
 			w.add_item(p.carried[0], int(p.carried[1]), p.cell)
 			p.carried = []
 		_abort(w, p)
 		return
 	var item: String = str(p.job.item)
-	var stage: String = p.job.get("stage", "fetch")
+	var stage: String = str(p.job.get("stage", "fetch"))
+	# 仅「取货」阶段需要建筑里还有货：已经拿在手里的送货阶段即使库存清零也要送到储物区，
+	# 否则搬运工会把最后一组产出当场扔在自己的脚下并中止任务。
+	if stage == "fetch" and p.carried.is_empty() and int(s.inv.get(item, 0)) <= 0:
+		_abort(w, p)
+		return
 	if stage == "fetch":
 		if not p.carried.is_empty():
 			if str(p.carried[0]) == item:
@@ -2110,9 +2132,9 @@ static func _do_idle(w, p) -> void:
 
 # ---------------------------------------------------------------- 商人AI
 static func _merchant_ai(w, p) -> void:
-	if w.t >= int(p.get_meta("leave_at", 0)):
-		if p.get_meta("leaving_m", false) != true:
-			p.set_meta("leaving_m", true)
+	if w.t >= int(p.leave_at):
+		if not p.leaving:
+			p.leaving = true
 			p.order_cell = w.nearest_edge_cell(p.cell)
 			path_towards(w, p, p.order_cell)
 			return

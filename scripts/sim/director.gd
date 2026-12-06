@@ -14,7 +14,7 @@ static func tick(w) -> void:
 	# 季节推进（旱季→雨季→风暴季→循环）
 	if w.t >= int(w.season_until):
 		_advance_season(w)
-	if w.t >= int(d.raid_at):
+	if w.t >= int(d.get("raid_at", int(w.DAY_TICKS * 1.6))):
 		spawn_raid(w)
 		var day_f: float = float(w.day())
 		var gap := clampf(2.8 - day_f * 0.14, 1.3, 2.8) * float(Defs.SEASONS[w.season].raid_gap)
@@ -41,7 +41,7 @@ static func tick(w) -> void:
 		_wildfire(w)
 	if w.season == "storm" and w.rng.randf() < 0.015:
 		_storm_fall(w)
-	if w.t >= int(d.event_at):
+	if w.t >= int(d.get("event_at", int(w.DAY_TICKS * 1.0))):
 		minor_event(w)
 		d.event_at = w.t + int(w.DAY_TICKS * w.rng.randf_range(1.4, 2.6))
 	var alive: int = w.count_faction(1)
@@ -132,7 +132,7 @@ static func spawn_raid(w) -> void:
 		if c == Vector2i(-1, -1):
 			continue
 		var p = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, c, i)
-		w.entities[p.id] = p
+		w.adopt_entity(p)
 	var suffix: String = "（风暴掩护下，来势汹汹！）" if w.season == "storm" else ""
 	w.push_event("第%d天 %s — %d名部落袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n, _dir_text(w, base), suffix], "danger")
 	w.apply_mood_all("袭击的恐惧", -8.0, 0.5)
@@ -181,11 +181,11 @@ static func _trader(w) -> void:
 		return
 	var p = gen.gen_trader(w.rng, w, c)
 	# 部落外交：盟约之后商人停留两天（默认一天）
-	p.set_meta("leave_at", w.t + w.DAY_TICKS * (2 if w.tech_done("x_diplo") else 1))
+	p.leave_at = w.t + w.DAY_TICKS * (2 if w.tech_done("x_diplo") else 1)
 	p.order_cell = w.find_nearby_passable(w.home + Vector2i(3, 0), 3)
 	if p.order_cell == Vector2i(-1, -1):
 		p.order_cell = w.home
-	w.entities[p.id] = p
+	w.adopt_entity(p)
 	w.push_event("一位部落商人带着货物来到了营地（右键他可进行交易，停留%s）。" %
 			("两天" if w.tech_done("x_diplo") else "一天"), "info")
 
@@ -206,7 +206,7 @@ static func _survivor(w) -> void:
 	var gen = load("res://scripts/sim/pawn_gen.gd")
 	var data: Dictionary = gen.gen_data(w.rng)
 	var p = gen.from_data(data, 0, w, base)
-	w.entities[p.id] = p
+	w.adopt_entity(p)
 	w.colonists.append(p.id)
 	w.push_event("幸存者「%s」从密林中走出，加入了殖民地！" % p.display_name(), "info")
 

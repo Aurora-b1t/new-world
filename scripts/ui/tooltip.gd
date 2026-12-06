@@ -74,9 +74,22 @@ func refresh() -> void:
 			"animal":
 				title = str(Defs.ANIMALS[e.species].name)
 				lines.append("生命 %d/%d" % [int(ceil(e.hp)), int(e.max_hp)])
-				var temper: String = {"flee": "温顺", "retaliate": "易怒", "predator": "猛兽（危险！）"}[e.temper]
+				var temper: String = {"flee": "温顺", "retaliate": "易怒",
+						"predator": "猛兽（危险！）", "docile": "家畜（温顺）"}.get(str(e.temper), "未知")
 				lines.append("性情：" + temper)
-				if w.hunt_des.has(e.id):
+				if bool(e.domestic):
+					lines.append("状态：家畜 · %s" % ("成年" if e.is_adult() else "幼崽"))
+					var pen: Vector2i = e.pen
+					if pen.x >= 0:
+						lines.append("围栏：(%d, %d)" % [pen.x, pen.y])
+					else:
+						lines.append("围栏：营地周边")
+					var out_d: Dictionary = Defs.ANIMAL_OUTPUT.get(str(e.species), {})
+					if not out_d.is_empty():
+						var out_name: String = str(Defs.ITEMS.get(str(out_d.item), {}).get("name", str(out_d.item)))
+						lines.append("产出：每 %.1f 天 %s×%d" % [float(out_d.days), out_name, int(out_d.n)])
+					lines.append("右键可屠宰 / 取消屠宰")
+				elif w.hunt_des.has(e.id):
 					lines.append("已标记狩猎")
 				else:
 					lines.append("右键可标记狩猎")

@@ -14,3 +14,14 @@ Thumbs.db
 
 # 本地工具
 .zcode/
+
+# 调试产物（截图 / 转储 / 临时探针，不得进仓库）
+_shots/
+_shots2/
+_save_backup/
+_*.txt
+_*.png
+tests/_probe_*.gd
+tests/_probe_*.gd.uid
+tests/_texdump.gd
+tests/_texdump.gd.uid

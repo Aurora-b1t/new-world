@@ -30,6 +30,7 @@ var weather_label: Label
 var season_label: Label
 var players_label: Label
 var res_box: HBoxContainer = null
+var res_panel: PanelContainer = null
 var log_panel: PanelContainer = null
 var log_box: VBoxContainer = null
 var log_collapse_btn: Button = null
@@ -189,10 +190,12 @@ func _refresh_goal() -> void:
 	else:
 		goal_prog.text = ""
 	goal_hint.text = str(ms.hint)
+	_center_top(goal_panel)
 
 # ---------------------------------------------------------------- 顶中资源条
 func _build_res_bar(root: Control) -> void:
 	var bar := PanelContainer.new()
+	res_panel = bar
 	bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	bar.position = Vector2(-280, 10)
 	var sb := TU._panel_style(Color(0.075, 0.09, 0.068, 0.82), TU.COL_BORDER, 999, 6)
@@ -200,6 +203,15 @@ func _build_res_bar(root: Control) -> void:
 	root.add_child(bar)
 	res_box = TU.hbox(14)
 	bar.add_child(res_box)
+	_center_top(bar)
+
+## 顶中浮层按实际内容宽度居中（原先写死偏移，内容一变就偏）
+func _center_top(c: Control, y := -1.0) -> void:
+	if c == null:
+		return
+	c.reset_size()
+	var yy: float = c.position.y if y < 0.0 else y
+	c.position = Vector2(-c.size.x * 0.5, yy)
 
 func _refresh_res_bar() -> void:
 	var w = Session.world
@@ -225,6 +237,7 @@ func _refresh_res_bar() -> void:
 			var col := TU.COL_TEXT if n > 0 else Color(TU.COL_TEXT_DIM.r, TU.COL_TEXT_DIM.g, TU.COL_TEXT_DIM.b, 0.65)
 			var l := TU.label("%s %d" % [Defs.ITEMS[item_id].name, n], 13, col)
 			res_box.add_child(l)
+		_center_top(res_panel)
 
 # ---------------------------------------------------------------- 左下事件日志
 func _build_log(root: Control) -> void:
@@ -257,15 +270,18 @@ func _refresh_log() -> void:
 		return
 	var evs: Array = w.events_recent(30)
 	var last_seq: int = int(evs[evs.size() - 1].seq) if not evs.is_empty() else -1
-	if last_seq == _log_last_seq and log_box.get_child_count() > 0:
+	# 展开/收起状态也纳入缓存键：否则点「展开」后因序列号未变而不会立即重绘
+	var sig := "%d|%s" % [last_seq, str(log_expanded)]
+	if sig == str(log_box.get_meta("sig", "")) and log_box.get_child_count() > 0:
 		return
+	log_box.set_meta("sig", sig)
 	_log_last_seq = last_seq
 	for c in log_box.get_children():
 		log_box.remove_child(c)
 		c.queue_free()
 	var show_n := 9 if log_expanded else 3
 	var recent: Array = evs.slice(maxi(0, evs.size() - show_n))
-	var is_new := true
+	var shown := 0
 	for ev in recent:
 		var col := TU.COL_TEXT_DIM
 		if str(ev.kind) == "danger":
@@ -278,10 +294,10 @@ func _refresh_log() -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size = Vector2(340, 0)
 		log_box.add_child(l)
-		# 最新事件短暂高亮（仅在刷新到新事件时）
-		if is_new and log_expanded:
+		# 收起时只高亮最新一条；展开时最新一条（列表末尾）染金
+		if log_expanded and shown == recent.size() - 1:
 			l.add_theme_color_override("font_color", TU.COL_ACCENT)
-		is_new = false
+		shown += 1
 
 # ---------------------------------------------------------------- 底栏
 func _build_bar(root: Control) -> void:
@@ -618,16 +634,7 @@ func _build_chat(root: Control) -> void:
 	var sb := TU._panel_style(TU.COL_BG_SOLID, TU.COL_BORDER, TU.R_PANEL, 12)
 	chat_panel.add_theme_stylebox_override("panel", sb)
 	root.add_child(chat_panel)
-	var head := TU.hbox(8)
-	chat_panel.add_child(head)
-	var t := TU.title("联机频道", 14)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(t)
-	chat_log = TU.vbox(2)
-	head.add_child(TU.spacer(0, 0))
 	# 布局：标题 + 滚动日志 + 输入框
-	for c in chat_panel.get_children():
-		chat_panel.remove_child(c)
 	var v := TU.vbox(6)
 	chat_panel.add_child(v)
 	var hh := TU.hbox(8)
@@ -649,12 +656,15 @@ func _build_chat(root: Control) -> void:
 			Net.send_chat(txt.strip_edges())
 		chat_edit.clear())
 	v.add_child(chat_edit)
+	# 单人模式默认隐藏联机频道（原先常驻右下角，遮挡画面并与 FPS 角标重叠）
+	chat_panel.visible = false
 
 # ---------------------------------------------------------------- 帧率角标
 func _build_fps(root: Control) -> void:
 	fps_label = TU.label("", 12, TU.COL_TEXT_DIM)
 	fps_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	fps_label.position = Vector2(-64, -318)
+	# 贴在底栏上方、联机频道面板下方，避开聊天窗与日志窗
+	fps_label.position = Vector2(-70, -78)
 	fps_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	root.add_child(fps_label)
 	_apply_fps()
@@ -678,9 +688,7 @@ func _process(delta: float) -> void:
 	if fps_label != null and fps_label.visible:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if Net.active:
-		var names: Array = []
-		for n in Net.players.values():
-			names.append(str(n))
+		var names: Array = Net.player_names()
 		players_label.text = "在线 %d 人" % names.size()
 	# 变速分段控件同步
 	for b in speed_btns:
@@ -694,14 +702,15 @@ func _process(delta: float) -> void:
 		_refresh_res_bar()
 		_refresh_log()
 		_refresh_goal()
+		# 窗口刷新带全图扫描：统一节流到 5Hz（原先每帧执行，浪费 CPU）
+		if colonist_window != null and colonist_window.visible:
+			colonist_window.refresh()
+		if items_window != null and items_window.visible:
+			items_window.refresh()
+		if research_window != null and research_window.visible:
+			research_window.refresh()
 	if pawn_menu != null:
 		pawn_menu.refresh()
-	if colonist_window != null:
-		colonist_window.refresh()
-	if research_window != null:
-		research_window.refresh()
-	if items_window != null:
-		items_window.refresh()
 	if tooltip != null:
 		tooltip.refresh()
 	# 模式横幅
@@ -924,8 +933,24 @@ func _info_animal(a) -> void:
 	info_box.add_child(TU.title(str(Defs.ANIMALS[a.species].name), 19))
 	info_box.add_child(TU.label("生命 %d/%d" % [int(ceil(a.hp)), int(a.max_hp)], 13))
 	info_box.add_child(TU.bar(Color(0.75, 0.4, 0.3), 180.0, 9.0, a.hp / a.max_hp))
-	var temper: String = {"flee": "温顺", "retaliate": "易怒", "predator": "猛兽"}[a.temper]
-	info_box.add_child(TU.label("性情：" + temper + "（右键可标记狩猎）", 13))
+	var temper: String = {"flee": "温顺", "retaliate": "易怒",
+			"predator": "猛兽", "docile": "家畜（温顺）"}.get(str(a.temper), "未知")
+	if bool(a.domestic):
+		# 家畜：展示成年/幼崽、围栏归属与产出周期（原先硬编码字典键会崩溃）
+		info_box.add_child(TU.label("性情：%s · %s" % [temper, "成年" if a.is_adult() else "幼崽"], 13))
+		var pen_txt := "营地周边"
+		if (a.pen as Vector2i).x >= 0:
+			pen_txt = "(%d, %d)" % [a.pen.x, a.pen.y]
+		info_box.add_child(TU.label("归属围栏：" + pen_txt, 12, TU.COL_TEXT_DIM))
+		var out_d: Dictionary = Defs.ANIMAL_OUTPUT.get(str(a.species), {})
+		if not out_d.is_empty():
+			var out_name: String = str(Defs.ITEMS.get(str(out_d.item), {}).get("name", str(out_d.item)))
+			info_box.add_child(TU.label("产出：每 %.1f 天 %s×%d（右键可屠宰）" % [
+				float(out_d.days), out_name, int(out_d.n)], 12, TU.COL_OK))
+		else:
+			info_box.add_child(TU.label("右键可标记屠宰", 12, TU.COL_TEXT_DIM))
+	else:
+		info_box.add_child(TU.label("性情：" + temper + "（右键可标记狩猎）", 13))
 
 func _info_bld(b) -> void:
 	var def: Dictionary = Defs.BUILDINGS[b.def_id]

@@ -112,16 +112,13 @@ func weapon_stats() -> Dictionary:
 		return Defs.WEAPONS[weapon]
 	return Defs.UNARMED
 
-func net_dict() -> Dictionary:
+## full=true 时携带姓名/技能/特性/优先级等静态字段（快照、全量纠偏与新实体首包）；
+## 常规 4Hz 增量只发会变化的状态，显著压缩包体。
+func net_dict(full := true) -> Dictionary:
 	var d := base_dict()
 	d["p"] = [snappedf(pos.x, 0.01), snappedf(pos.y, 0.01)]
 	d["fc"] = faction
-	d["nm"] = pname
-	d["ti"] = "总督" if governor else title
-	d["gd"] = gender
-	d["ag"] = age
 	d["hp"] = int(ceil(hp))
-	d["mx"] = int(max_hp)
 	d["hu"] = int(hunger)
 	d["sl"] = int(sleep)
 	if faction == 0:
@@ -131,10 +128,16 @@ func net_dict() -> Dictionary:
 	d["dr"] = 1 if drafted else 0
 	d["ds"] = 1 if downed else 0
 	d["sg"] = 1 if sleeping else 0
-	d["tr"] = traits
-	d["sk"] = skills
-	d["pr4"] = priorities
 	d["md"] = int(mood)
+	if full:
+		d["nm"] = pname
+		d["ti"] = "总督" if governor else title
+		d["gd"] = gender
+		d["ag"] = age
+		d["mx"] = int(max_hp)
+		d["tr"] = traits
+		d["sk"] = skills
+		d["pr4"] = priorities
 	if bed_id != 0:
 		d["bd"] = bed_id
 	if breaking:
@@ -167,6 +170,12 @@ func net_dict() -> Dictionary:
 	return d
 
 func to_dict() -> Dictionary:
+	# 技能成长计数器（wk_*）与商人离开时刻都要进存档，否则读档会丢失进度/商人立刻离场
+	var wk := {}
+	for sk in Defs.SKILLS:
+		var k := "wk_" + str(sk)
+		if has_meta(k):
+			wk[k] = int(get_meta(k))
 	return {
 		"et": "pawn", "id": id, "cell": [cell.x, cell.y],
 		"fc": faction, "nm": pname, "gd": gender, "ag": age, "ti": title,
@@ -177,4 +186,5 @@ func to_dict() -> Dictionary:
 		"so": social, "fn": fun, "rl": rels.duplicate(true),
 		"wp": weapon, "ca": carried, "dr": drafted, "sg": sleeping,
 		"dn": downed, "bd": bed_id, "tb": table_id, "pos": [pos.x, pos.y],
+		"la": leave_at, "lv": leaving, "wk": wk,
 	}

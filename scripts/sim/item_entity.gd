@@ -32,12 +32,13 @@ func sprite_name() -> String:
 		return "boulder_gold"
 	return Defs.SPRITE_OF_ITEM.get(item_id, "it_wood")
 
-func net_dict() -> Dictionary:
+func net_dict(_full := true) -> Dictionary:
 	var d := base_dict()
 	d["it"] = item_id
 	d["n"] = count
 	if item_id == "_berry_bush" or item_id == "_herb_bush":
 		d["hb"] = 1 if has_berries else 0
+		d["vr"] = variant
 	return d
 
 func to_dict() -> Dictionary:
@@ -45,6 +46,12 @@ func to_dict() -> Dictionary:
 	if item_id == "_tree" or item_id == "_berry_bush" or item_id == "_herb_bush":
 		d["vr"] = variant
 		d["hb"] = has_berries
+		d["rg"] = regrow
+	# 尸体腐烂进度与逝者姓名；否则读档后腐烂计时归零、墓碑无名字
+	if Defs.ITEMS.has(item_id) and Defs.ITEMS[item_id].get("cat", "") == "corpse":
+		d["rot"] = rot
+		if has_meta("who"):
+			d["who"] = str(get_meta("who"))
 	return d
 
 static func from_dict(d: Dictionary) -> Object:
@@ -52,4 +59,8 @@ static func from_dict(d: Dictionary) -> Object:
 	e.setup_item(int(d.id), d.it, int(d.n), Vector2i(int(d.cell[0]), int(d.cell[1])))
 	e.variant = int(d.get("vr", 0))
 	e.has_berries = bool(d.get("hb", true))
+	e.regrow = float(d.get("rg", 0.0))
+	e.rot = float(d.get("rot", 0.0))
+	if d.has("who"):
+		e.set_meta("who", str(d.who))
 	return e

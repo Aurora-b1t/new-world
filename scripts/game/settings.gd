@@ -22,6 +22,12 @@ func _ready() -> void:
 	apply_display()
 	apply_audio()
 
+func _exit_tree() -> void:
+	# 释放 UI 主题静态缓存（否则退出时 Theme/字体/StyleBox 会被判定为泄漏）
+	var TU := load("res://scripts/ui/theme_util.gd")
+	if TU != null:
+		TU.clear_cache()
+
 # ---------------------------------------------------------------- 读取/保存
 func load_settings() -> void:
 	if not FileAccess.file_exists(PATH):

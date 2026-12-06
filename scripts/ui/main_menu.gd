@@ -243,8 +243,8 @@ func _continue() -> void:
 	var slot: String = Session.latest_slot()
 	if slot == "":
 		return
-	if Session.load_game(slot):
-		start_load.emit()
+	# 读档成功会触发 Session.game_started → Main._enter_game()，此处不再重复发信号
+	Session.load_game(slot)
 
 func _open_settings() -> void:
 	settings_win.open_centered()
