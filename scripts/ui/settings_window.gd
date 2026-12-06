@@ -7,8 +7,20 @@ func _ready() -> void:
 	super()
 	set_title("设置")
 	content.custom_minimum_size = Vector2(470, 0)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	capturing_label = TU.label("", 11, TU.COL_TEXT_DIM)
 	content.add_child(capturing_label)
+	# 设置项较多（含 10 个键位）：内容放进滚动容器，
+	# 保证 1280×720 下也不会被裁掉（Sprint C 多分辨率验收）
+	var host_box := content.get_parent()
+	if host_box != null:
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size = Vector2(478, 496)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		host_box.remove_child(content)
+		scroll.add_child(content)
+		host_box.add_child(scroll)
 	_refresh_all()
 
 ## 键位捕获：点击某个键位按钮后，下一次按键即改绑
