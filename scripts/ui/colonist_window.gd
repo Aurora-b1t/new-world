@@ -126,11 +126,14 @@ func _update_matrix(w) -> void:
 		for work in Defs.WORKS:
 			var wk: String = str(work)
 			var v: int = int(p.priorities.get(wk, 2))
-			var sv: int = int(p.skill(str(p._skill_of(wk))))
+			var sk_key: String = str(p._skill_of(wk))
+			var sv: int = int(p.skill(sk_key)) if sk_key != "" else -1
 			var b: Button = refs.btns[wk]
-			b.text = "%d·★%d" % [v, sv]
-			b.tooltip_text = "%s：技能 %d，优先级 %s（左键+ / 右键-）" % [
-				str(Defs.WORK_NAMES[wk]), sv, "禁用" if v == 0 else str(v)]
+			b.text = "%d·%s" % [v, "—" if sv < 0 else "★%d" % sv]
+			b.tooltip_text = "%s：%s优先级 %s（左键+ / 右键-）" % [
+				str(Defs.WORK_NAMES[wk]),
+				"" if sv < 0 else "技能 %d，" % sv,
+				"禁用" if v == 0 else str(v)]
 			var col: Color
 			match v:
 				0: col = Color(TU.COL_DANGER.r, TU.COL_DANGER.g, TU.COL_DANGER.b, 0.55)

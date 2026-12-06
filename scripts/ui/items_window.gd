@@ -155,11 +155,19 @@ func _update_summary(w, rows: Array, ground: Dictionary, binv: Dictionary) -> vo
 		if w.item_index.has(c) and not w.item_index[c].is_empty():
 			used += 1
 	# 食物储备（按营养换算成殖民者·天数：每人每天约140点）
+	# P2：必须按「全部库存」统计——旧实现用筛选后的 rows，输入筛选词会把食物天数一起改掉。
 	var nutrition := 0.0
-	for k in rows:
+	var all_ids := {}
+	for k in ground:
+		all_ids[str(k)] = true
+	for k in binv:
+		all_ids[str(k)] = true
+	for k in all_ids:
+		if not Defs.ITEMS.has(str(k)):
+			continue
 		var def: Dictionary = Defs.ITEMS[k]
 		var n: float = float(def.get("nutrition", 0.0))
-		if n <= 0.0:
+		if n <= 0.0 or str(def.get("cat", "")) in ["waste", "corpse"]:
 			continue
 		var total: int = int(ground.get(k, 0)) + int(binv.get(k, 0))
 		nutrition += n * float(total)

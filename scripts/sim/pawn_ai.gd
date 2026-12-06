@@ -893,6 +893,10 @@ static func _eat_fetch(w, p) -> void:
 		if it == null or it.etype != "item":
 			_abort(w, p)
 			return
+		# P2：目标在派工后腐坏了就不能吃（腐坏食物是废弃物，强吃会闹肚子）
+		if str(it.item_id) == "rotten":
+			_abort(w, p)
+			return
 		# 目标格被堵时允许在相邻格取食
 		var at_src: bool = p.cell == it.cell \
 				or (not w.pawn_can_enter(it.cell, p) and w.is_adjacent(p.cell, it.cell))

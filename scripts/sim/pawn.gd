@@ -143,7 +143,15 @@ func _skill_of(job_kind: String) -> String:
 			return "shooting"
 		"melee":
 			return "melee"
-	return "construct"
+		# 医疗与灭火按「博学/种植」的既有技能近似（原先一并回退成 construct，
+		# 导致人物管理矩阵里「医疗/灭火」显示成建造星级）
+		"medical", "tend", "rescue":
+			return "intellect"
+		"firefight":
+			return "plants"
+		"haul", "haul_bp", "haul_inv":
+			return ""   # 搬运没有对应技能：矩阵显示为「—」
+	return ""
 
 func move_speed() -> float:
 	var s := 3.2

@@ -994,6 +994,7 @@ func _info_row(lb: String, col: Color) -> Array:
 	return [l, _bar(0.0, col)]
 
 func _info_pawn(p) -> void:
+	var is_col: bool = int(p.faction) == 0
 	var title: String = ("★ 总督 " if p.governor else "") + str(p.pname)
 	info_box.add_child(TU.title(title, 19))
 	info_box.add_child(TU.label("%s · %d岁 · %s · 生命 %d/%d" % [
@@ -1039,7 +1040,7 @@ func _info_pawn(p) -> void:
 	if not p.diseases.is_empty():
 		info_box.add_child(TU.label("疾病：" + Health.diseases_text(p), 12, TU.COL_DANGER))
 	info_box.add_child(TU.label("装备：" + Health.outfit_text(p), 12, TU.COL_TEXT_DIM))
-	var missing_limbs: Array = Health.missing_limbs(p)
+	var missing_limbs: Array = Health.missing_limbs(p) if is_col else []
 	if not missing_limbs.is_empty():
 		info_box.add_child(TU.label("残肢：可在外科手术台安装义肢", 12, TU.COL_DANGER))
 		var srow := TU.hbox(6)
@@ -1051,7 +1052,7 @@ func _info_pawn(p) -> void:
 				Session.request_command({"op": "surgery", "pawn": pid_s, "part": part_s}),
 				Vector2(124, 26)))
 		info_box.add_child(srow)
-	# 交情：挚友与不和
+	# 交情：挚友与不和（仅殖民者）
 	var best_f: Array = []
 	var rivals: Array = []
 	for rpid in p.rels:
@@ -1063,7 +1064,7 @@ func _info_pawn(p) -> void:
 			best_f.append(str(qp.pname))
 		elif tier == "rival":
 			rivals.append(str(qp.pname))
-	if not best_f.is_empty() or not rivals.is_empty():
+	if is_col and (not best_f.is_empty() or not rivals.is_empty()):
 		var rel_txt := "交情："
 		if not best_f.is_empty():
 			rel_txt += "挚友 " + "、".join(best_f)
@@ -1094,13 +1095,14 @@ func _info_pawn(p) -> void:
 	elif p.sleeping:
 		status = "睡觉中"
 	info_box.add_child(TU.label("状态：" + status + ("（征召中）" if p.drafted else ""), 13))
-	# 作息档位（睡眠/工作/娱乐/自由）
-	var hour_now: int = clampi(int(Session.world.day_frac() * 24.0), 0, 23)
-	var sch: Array = p.schedule
-	var sched_v: int = int(sch[hour_now]) if sch.size() == 24 else 0
-	var sched_names: Array = ["自由", "工作", "娱乐", "睡眠"]
-	info_box.add_child(TU.label("作息：%s（%02d:00）" % [str(sched_names[clampi(sched_v, 0, 3)]), hour_now],
-		12, TU.COL_TEXT_DIM))
+	# 作息档位（睡眠/工作/娱乐/自由）：仅殖民者
+	if is_col:
+		var hour_now: int = clampi(int(Session.world.day_frac() * 24.0), 0, 23)
+		var sch: Array = p.schedule
+		var sched_v: int = int(sch[hour_now]) if sch.size() == 24 else 0
+		var sched_names: Array = ["自由", "工作", "娱乐", "睡眠"]
+		info_box.add_child(TU.label("作息：%s（%02d:00）" % [str(sched_names[clampi(sched_v, 0, 3)]), hour_now],
+			12, TU.COL_TEXT_DIM))
 	if p.weapon != "":
 		var wd: Dictionary = Defs.WEAPONS[p.weapon]
 		info_box.add_child(TU.label("武器：%s（伤害%d · %s）" % [
@@ -1115,19 +1117,20 @@ func _info_pawn(p) -> void:
 		for t in p.traits:
 			parts.append("%s（%s）" % [Defs.TRAITS[t].name, Defs.TRAITS[t].desc])
 		tr_txt = "特性：" + "；".join(parts)
-	info_box.add_child(TU.label(tr_txt, 12, TU.COL_OK))
-	var sk: Array = []
-	for s in Defs.SKILLS:
-		sk.append("%s%d" % [Defs.SKILL_NAMES[s], p.skill(s)])
-	info_box.add_child(TU.label(" ".join(sk), 12, TU.COL_TEXT_DIM))
-	var row := TU.hbox(6)
-	info_box.add_child(row)
-	row.add_child(TU.btn("征召" if not p.drafted else "解除", func() -> void:
-		Session.request_command({"op": "draft", "ids": [int(p.id)], "on": not p.drafted}), Vector2(58, 28)))
-	row.add_child(TU.btn("停止", func() -> void:
-		Session.request_command({"op": "stop", "ids": [int(p.id)]}), Vector2(52, 28)))
-	row.add_child(TU.btn("人物管理", func() -> void:
-		open_priority_for(int(p.id)), Vector2(84, 28)))
+	if is_col:
+		info_box.add_child(TU.label(tr_txt, 12, TU.COL_OK))
+		var sk: Array = []
+		for s in Defs.SKILLS:
+			sk.append("%s%d" % [Defs.SKILL_NAMES[s], p.skill(s)])
+		info_box.add_child(TU.label(" ".join(sk), 12, TU.COL_TEXT_DIM))
+		var row := TU.hbox(6)
+		info_box.add_child(row)
+		row.add_child(TU.btn("征召" if not p.drafted else "解除", func() -> void:
+			Session.request_command({"op": "draft", "ids": [int(p.id)], "on": not p.drafted}), Vector2(58, 28)))
+		row.add_child(TU.btn("停止", func() -> void:
+			Session.request_command({"op": "stop", "ids": [int(p.id)]}), Vector2(52, 28)))
+		row.add_child(TU.btn("人物管理", func() -> void:
+			open_priority_for(int(p.id)), Vector2(84, 28)))
 	if int(p.faction) == 1 and bool(p.downed) and not p.dead:
 		var prow := TU.hbox(6)
 		info_box.add_child(prow)

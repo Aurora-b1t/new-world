@@ -961,6 +961,11 @@ func add_item(item_id: String, count: int, c: Vector2i, merge_adj := true) -> vo
 			if item_index.has(nc) and item_index[nc].has(item_id):
 				var e2 = item_index[nc][item_id]
 				if is_instance_valid(e2) and entities.has(e2.id):
+					# P2：相邻合并同样要按数量加权保鲜期，否则新采的鲜肉并进旧堆会瞬间变质
+					var shelf2: float = float(Defs.ITEMS[item_id].get("shelf", -1.0))
+					if shelf2 > 0.0 and e2.fresh > 0.0:
+						e2.fresh = (float(e2.fresh) * float(e2.count) + shelf2 * float(count)) \
+								/ float(int(e2.count) + count)
 					e2.count = int(e2.count) + count
 					mark_dirty(e2.id)
 					return
