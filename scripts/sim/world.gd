@@ -947,6 +947,9 @@ func remove_entity(e) -> void:
 	if entities.has(e.id):
 		entities.erase(e.id)
 	removed_ids.append(e.id)
+	# 单机时没有网络消费者会清空删除表：限制长度，避免内存随局长无界增长
+	if removed_ids.size() > 512:
+		removed_ids = removed_ids.slice(removed_ids.size() - 512)
 	dirty_ids.erase(e.id)
 	dynamic_ids.erase(e.id)
 	_untrack_entity(e)
@@ -2618,6 +2621,35 @@ func _slow_tick() -> void:
 	_tick_milestones()
 	_tick_advisors()
 	_tick_win()
+	_prune_buffers()
+
+## 长局内存卫生（Sprint B 30 日挂机稳定性）：
+##   - 单机没有网络消费者，dirty_ids/new_net_ids/removed_ids/net_fx 会随局长无限增长；
+##   - headless 下没有渲染层消费 flora_changed/floor_changed；
+##   - path_fail 的过期条目也需要回收。
+func _prune_buffers() -> void:
+	var ml := Engine.get_main_loop()
+	var net_host: bool = false
+	if ml is SceneTree:
+		var net = (ml as SceneTree).root.get_node_or_null("Net")
+		if net != null:
+			net_host = bool(net.active) and bool(net.is_server)
+	if not net_host:
+		dirty_ids.clear()
+		new_net_ids.clear()
+		removed_ids.clear()
+		net_fx.clear()
+	if flora_changed.size() > 4000:
+		flora_changed = flora_changed.slice(flora_changed.size() - 4000)
+	if floor_changed.size() > 4000:
+		floor_changed = floor_changed.slice(floor_changed.size() - 4000)
+	if not path_fail.is_empty():
+		var drop: Array = []
+		for k in path_fail:
+			if int(path_fail[k]) <= int(t):
+				drop.append(k)
+		for k in drop:
+			path_fail.erase(k)
 
 ## 野火蔓延：火借风势向相邻树木扩散；雨天全部扑灭；火中之人受伤
 func _tick_fires() -> void:

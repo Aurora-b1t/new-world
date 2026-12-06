@@ -164,9 +164,19 @@ func request_command(cmd: Dictionary) -> void:
 	else:
 		Net.send_command(cmd)
 
-func apply_command(cmd: Dictionary, _from_peer := 0) -> void:
+func apply_command(cmd: Dictionary, from_peer := 0) -> void:
 	if world == null or not world.is_authority:
 		return
+	# Sprint C：房主的暂停/变速权限锁定（0 = 本地/主机自己）
+	var op := str(cmd.get("op", ""))
+	var actor: int = 1 if from_peer == 0 else from_peer
+	if op == "speed":
+		var v: int = int(cmd.get("v", 1))
+		if v == 0:
+			if Net.active and Net.is_server and not Net.can_pause(actor):
+				return
+		elif Net.active and Net.is_server and not Net.can_change_speed(actor):
+			return
 	world.exec_op(cmd)
 
 # ---------------------------------------------------------------- 存档

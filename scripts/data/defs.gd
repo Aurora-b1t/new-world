@@ -94,10 +94,10 @@ const SPRITE_OF_ITEM := {
 	"corpse_animal": "corpse_animal", "corpse_human": "corpse_human",
 	"smoked_meat": "it_smoked_meat", "leather": "it_leather", "cloth": "it_cloth",
 	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
-	"fish": "it_fish", "egg": "it_egg", "rotten": "it_hide",
-	"work_clothes": "it_cloth", "leather_coat": "it_leather",
-	"leather_armor": "it_leather", "iron_breastplate": "it_iron",
-	"morion": "it_iron", "relic": "it_gold",
+	"fish": "it_fish", "egg": "it_egg", "rotten": "it_rotten",
+	"work_clothes": "it_work_clothes", "leather_coat": "it_leather_coat",
+	"leather_armor": "it_leather_armor", "iron_breastplate": "it_iron_breastplate",
+	"morion": "it_morion", "relic": "it_relic",
 }
 
 # ---------------- 植被（世界物件，可点选查看） ----------------
@@ -170,9 +170,9 @@ const SPRITE_OF_BUILDING := {
 	"trap": "b_trap", "smoker": "b_smoker", "tannery": "b_tannery",
 	"apothecary": "b_apothecary", "forge": "b_forge",
 	"floor_wood": "f_floor_wood", "floor_stone": "f_floor_stone",
-	"watchtower": "b_watchtower", "beacon": "b_beacon", "surgery_table": "b_table",
-	"sandbags": "b_wall_wood", "stakes": "b_trap", "arrow_slit": "b_wall_stone",
-	"caltrops": "b_trap",
+	"watchtower": "b_watchtower", "beacon": "b_beacon", "surgery_table": "b_surgery_table",
+	"sandbags": "b_sandbags", "stakes": "b_stakes", "arrow_slit": "b_arrow_slit",
+	"caltrops": "b_caltrops",
 	"dice_table": "b_dice", "lute": "b_lute",
 }
 

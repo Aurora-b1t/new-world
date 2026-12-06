@@ -23,7 +23,70 @@ var autosave_days := 1             # 每 N 天自动存档
 var ui_no_anim := false            # 减少界面动效
 var ui_show_fps := false
 
+# ---------------------------------------------------------------- 键位（Sprint C）
+## 可自定义快捷键：action -> Key
+const DEFAULT_KEYS := {
+	"pause": KEY_SPACE,
+	"speed1": KEY_1,
+	"speed2": KEY_2,
+	"speed3": KEY_3,
+	"draft": KEY_R,
+	"colonists": KEY_C,
+	"ping": KEY_G,
+	"minimap": KEY_M,
+	"help": KEY_H,
+	"menu": KEY_ESCAPE,
+}
+const KEY_ACTIONS := ["pause", "speed1", "speed2", "speed3", "draft", "colonists",
+	"ping", "minimap", "help", "menu"]
+const KEY_NAMES := {
+	"pause": "暂停/继续", "speed1": "1 倍速", "speed2": "2 倍速", "speed3": "3 倍速",
+	"draft": "征召/解除", "colonists": "人物管理", "ping": "地图标记",
+	"minimap": "小地图", "help": "帮助", "menu": "菜单/ESC",
+}
+var keys := {}
+
+## 仅补齐默认值（不写盘）：供查询接口使用
+func _ensure_keys() -> void:
+	if keys.is_empty():
+		keys = DEFAULT_KEYS.duplicate()
+
+func key_of(action: String) -> int:
+	_ensure_keys()
+	return int(keys.get(action, DEFAULT_KEYS.get(action, 0)))
+
+## 该键当前被哪个动作占用（无冲突返回空串）
+func key_owner(keycode: int, except_action := "") -> String:
+	_ensure_keys()
+	for a in keys:
+		if str(a) == except_action:
+			continue
+		if int(keys[a]) == keycode:
+			return str(a)
+	return ""
+
+## 设置键位；与其它动作冲突时返回 false 且不写入
+func set_key(action: String, keycode: int) -> bool:
+	if not DEFAULT_KEYS.has(action):
+		return false
+	_ensure_keys()
+	if key_owner(keycode, action) != "":
+		return false
+	keys[action] = keycode
+	save_settings()
+	changed.emit("keys")
+	return true
+
+func reset_keys() -> void:
+	keys = DEFAULT_KEYS.duplicate()
+	save_settings()
+	changed.emit("keys")
+
+func key_text(action: String) -> String:
+	return OS.get_keycode_string(key_of(action) as Key)
+
 func _ready() -> void:
+	_ensure_keys()
 	load_settings()
 	apply_display()
 	apply_audio()
@@ -58,6 +121,13 @@ func load_settings() -> void:
 	autosave_days = clampi(int(d.get("autosave_days", autosave_days)), 1, 5)
 	ui_no_anim = bool(d.get("ui_no_anim", ui_no_anim))
 	ui_show_fps = bool(d.get("show_fps", ui_show_fps))
+	# 键位（缺字段时保持默认）
+	if typeof(d.get("keys", null)) == TYPE_DICTIONARY:
+		for a in KEY_ACTIONS:
+			if (d.keys as Dictionary).has(a):
+				var kc: int = int(d.keys[a])
+				if kc > 0 and key_owner(kc, a) == "":
+					keys[a] = kc
 
 func save_settings() -> void:
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
@@ -72,6 +142,7 @@ func save_settings() -> void:
 		"sfx_volume": audio_sfx_volume, "ui_volume": audio_ui_volume,
 		"autosave": autosave_enabled, "autosave_days": autosave_days,
 		"ui_no_anim": ui_no_anim, "show_fps": ui_show_fps,
+		"keys": keys.duplicate(),
 	}, "  "))
 	f.close()
 

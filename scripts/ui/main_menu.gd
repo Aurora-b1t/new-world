@@ -19,6 +19,11 @@ var host_status: Label
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var join_port_edit: LineEdit
+var room_name_edit: LineEdit
+var room_pass_edit: LineEdit
+var join_pass_edit: LineEdit
+var lan_list: VBoxContainer
+var lan_hint: Label
 var name_edit: LineEdit
 var settings_win = null
 var saves_win = null
@@ -102,6 +107,21 @@ func _ready() -> void:
 	port.custom_minimum_size = Vector2(110, 0)
 	row1.add_child(port)
 	port_edit = port
+	# 房间名与密码（Sprint C）
+	var row1b := TU.hbox(8)
+	hb.add_child(row1b)
+	row1b.add_child(TU.label("房间名："))
+	var rn := LineEdit.new()
+	rn.text = "总督的房间"
+	rn.custom_minimum_size = Vector2(150, 0)
+	row1b.add_child(rn)
+	room_name_edit = rn
+	row1b.add_child(TU.label("密码（可空）："))
+	var rp := LineEdit.new()
+	rp.placeholder_text = "留空 = 不设密码"
+	rp.custom_minimum_size = Vector2(130, 0)
+	row1b.add_child(rp)
+	room_pass_edit = rp
 	host_status = TU.label("", 12, TU.COL_TEXT_DIM)
 	hb.add_child(host_status)
 	hb.add_child(TU.primary_btn("创建房间并开始新开局", func() -> void: _do_host(), Vector2(0, 38)))
@@ -134,6 +154,20 @@ func _ready() -> void:
 	ne.custom_minimum_size = Vector2(110, 0)
 	row3.add_child(ne)
 	name_edit = ne
+	var row3b := TU.hbox(8)
+	jb.add_child(row3b)
+	row3b.add_child(TU.label("密码："))
+	var jpw := LineEdit.new()
+	jpw.placeholder_text = "无密码可留空"
+	jpw.custom_minimum_size = Vector2(130, 0)
+	row3b.add_child(jpw)
+	join_pass_edit = jpw
+	row3b.add_child(TU.primary_btn("刷新局域网房间", func() -> void: _refresh_lan_rooms(), Vector2(150, 26)))
+	# 局域网房间列表（UDP 广播发现）
+	lan_list = TU.vbox(3)
+	jb.add_child(lan_list)
+	lan_hint = TU.label("", 11, TU.COL_TEXT_DIM)
+	jb.add_child(lan_hint)
 	join_status = TU.label("", 12, TU.COL_TEXT_DIM)
 	jb.add_child(join_status)
 	jb.add_child(TU.primary_btn("连  接", func() -> void: _do_join(), Vector2(0, 38)))
@@ -212,15 +246,60 @@ func _toggle_join() -> void:
 	host_panel.visible = false
 	join_panel.visible = not join_panel.visible
 	join_status.text = ""
+	if join_panel.visible:
+		# 打开加入面板即开始监听局域网广播（Sprint C）
+		Net.start_scanning()
+		_refresh_lan_rooms()
+	else:
+		Net.stop_scanning()
+
+## 刷新局域网房间列表：点击即填入 IP/端口
+func _refresh_lan_rooms() -> void:
+	if lan_list == null:
+		return
+	for c in lan_list.get_children():
+		lan_list.remove_child(c)
+		c.queue_free()
+	var rooms: Array = Net.rooms_fresh()
+	if rooms.is_empty():
+		lan_hint.text = "（尚未发现局域网房间。可手动输入主机 IP，或让房主开始游戏后等待 1–2 秒）"
+		return
+	lan_hint.text = "发现 %d 个局域网房间（点击加入）：" % rooms.size()
+	for r in rooms:
+		var rec: Dictionary = r
+		var label := "%s ｜ %s:%d ｜ %d 人 ｜ 第%d天%s" % [
+			str(rec.get("name", "房间")), str(rec.get("ip", "?")), int(rec.get("port", Net.DEFAULT_PORT)),
+			int(rec.get("players", 1)), int(rec.get("day", 0)),
+			" ｜ 🔒" if int(rec.get("pw", 0)) == 1 else ""]
+		var btn_text := label
+		var ipv := str(rec.get("ip", ""))
+		var portv := int(rec.get("port", Net.DEFAULT_PORT))
+		lan_list.add_child(TU.btn(btn_text, func() -> void:
+			ip_edit.text = ipv
+			join_port_edit.text = str(portv)
+			_do_join(), Vector2(0, 26)))
+
+func _process(_delta: float) -> void:
+	# 加入面板打开时每 1.5 秒刷新一次局域网列表
+	if join_panel != null and join_panel.visible:
+		_lan_poll = float(_lan_poll) - _delta
+		if _lan_poll <= 0.0:
+			_lan_poll = 1.5
+			_refresh_lan_rooms()
+
+var _lan_poll := 0.0
 
 func _do_host() -> void:
 	var p := int(port_edit.text) if port_edit.text.is_valid_int() else Net.DEFAULT_PORT
-	var err := Net.host_game(p)
+	var rname := room_name_edit.text if room_name_edit != null else ""
+	var rpass := room_pass_edit.text if room_pass_edit != null else ""
+	var err := Net.host_game(p, rname, rpass)
 	if err != OK:
 		host_status.text = "创建失败（端口被占用？）"
 		host_status.add_theme_color_override("font_color", TU.COL_DANGER)
 		return
-	host_status.text = "房间已创建，等待副总督加入……"
+	host_status.text = "房间「%s」已创建%s，等待副总督加入……" % [
+		Net.room_name, "（已设密码）" if Net.room_password != "" else ""]
 	Session.candidates = Session.gen_candidates(8)
 	start_intro.emit()
 
@@ -228,7 +307,7 @@ func _do_join() -> void:
 	var ip := ip_edit.text.strip_edges()
 	var port := int(join_port_edit.text) if join_port_edit.text.is_valid_int() else Net.DEFAULT_PORT
 	join_status.text = "连接中……"
-	Net.join_game(ip, port, name_edit.text)
+	Net.join_game(ip, port, name_edit.text, join_pass_edit.text if join_pass_edit != null else "")
 
 func _on_join_ok() -> void:
 	join_status.text = ""

@@ -70,6 +70,39 @@ func _initialize() -> void:
 	# 1f) 特效与界面必需图块
 	for fx_key in ["fx_flash", "fx_fire", "fx_arrow", "frame_overlay", "f_soil"]:
 		_check(atlas.has(fx_key), "必需图块 %s 不在图集" % fx_key)
+	# 1h) Autotile：木墙/石墙各 16 态变体必须齐备
+	for prefix in ["b_wall_wood_auto", "b_wall_stone_auto"]:
+		for mask in 16:
+			var key := "%s_%d" % [str(prefix), mask]
+			_check(atlas.has(key), "Autotile 图块缺失：%s" % key)
+	# 1g) Sprint C：这 12 个曾复用其它图块的物件必须有专属唯一图块
+	var unique_ids := ["work_clothes", "leather_coat", "leather_armor", "iron_breastplate",
+		"morion", "surgery_table", "sandbags", "stakes", "arrow_slit", "caltrops",
+		"rotten", "relic"]
+	var sprite_owner := {}
+	for item_id_u in Defs.SPRITE_OF_ITEM:
+		var sp_u: String = str(Defs.SPRITE_OF_ITEM[item_id_u])
+		if sprite_owner.has(sp_u):
+			sprite_owner[sp_u].append(str(item_id_u))
+		else:
+			sprite_owner[sp_u] = [str(item_id_u)]
+	for bld_id_u in Defs.SPRITE_OF_BUILDING:
+		var sp_b: String = str(Defs.SPRITE_OF_BUILDING[bld_id_u])
+		if sprite_owner.has(sp_b):
+			sprite_owner[sp_b].append(str(bld_id_u))
+		else:
+			sprite_owner[sp_b] = [str(bld_id_u)]
+	for uid in unique_ids:
+		var sprite := ""
+		if Defs.SPRITE_OF_ITEM.has(uid):
+			sprite = str(Defs.SPRITE_OF_ITEM[uid])
+		elif Defs.SPRITE_OF_BUILDING.has(uid):
+			sprite = str(Defs.SPRITE_OF_BUILDING[uid])
+		_check(sprite != "", "%s 缺少精灵映射" % uid)
+		if sprite != "":
+			var owners: Array = sprite_owner.get(sprite, [])
+			_check(owners.size() == 1 and str(owners[0]) == uid,
+				"%s 仍在复用别人的图块 %s（共享者：%s）" % [uid, sprite, str(owners)])
 	# 2) 配方
 	for rid in Defs.RECIPES:
 		var r: Dictionary = Defs.RECIPES[rid]

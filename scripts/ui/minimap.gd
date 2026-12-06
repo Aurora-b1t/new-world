@@ -109,18 +109,42 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.03, 0.92))
 	if tex != null:
 		draw_texture_rect(tex, Rect2(Vector2(3, 3), size - Vector2(6, 6)), false)
+	# 当前镜头视野框（Sprint C：拖动小地图时随时知道自己在看哪里）
+	var w = Session.world
+	var gv = hud._gv() if hud != null else null
+	if w != null and gv != null and gv.camera != null and gv.get_viewport() != null:
+		var vp: Vector2 = gv.get_viewport_rect().size / gv.camera.zoom.x
+		var top_left: Vector2 = gv.camera.position - vp * 0.5
+		var map_px := size - Vector2(6, 6)
+		var p0 := Vector2(3, 3) + Vector2(top_left.x / float(w.size.x * 32), top_left.y / float(w.size.y * 32)) * map_px
+		var p1 := p0 + Vector2(vp.x / float(w.size.x * 32), vp.y / float(w.size.y * 32)) * map_px
+		draw_rect(Rect2(p0, p1 - p0), Color(0.98, 0.92, 0.62, 0.85), false, 1.0)
 	draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2(1, 1)), Color(0.55, 0.48, 0.30, 0.9), false, 1.5)
 
+## 把窗口坐标换算成世界格并移动镜头
+func _jump_to(pos: Vector2) -> void:
+	var w = Session.world
+	if w == null:
+		return
+	var local: Vector2 = (pos - Vector2(3, 3)) / (size - Vector2(6, 6))
+	local = local.clamp(Vector2.ZERO, Vector2.ONE)
+	var cell := Vector2i(int(local.x * float(w.size.x)), int(local.y * float(w.size.y)))
+	cell = w.clamp_cell(cell)
+	var gv = hud._gv() if hud != null else null
+	if gv != null:
+		gv.center_on(cell)
+
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var w = Session.world
-		if w == null:
-			return
-		var local: Vector2 = (event.position - Vector2(3, 3)) / (size - Vector2(6, 6))
-		local = local.clamp(Vector2.ZERO, Vector2.ONE)
-		var cell := Vector2i(int(local.x * float(w.size.x)), int(local.y * float(w.size.y)))
-		cell = w.clamp_cell(cell)
-		var gv = hud._gv() if hud != null else null
-		if gv != null:
-			gv.center_on(cell)
+	# Sprint C：左键按住可连续拖动镜头（原先只能单击跳转）
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_dragging = mb.pressed
+			if mb.pressed:
+				_jump_to(mb.position)
+			accept_event()
+	elif event is InputEventMouseMotion and _dragging:
+		_jump_to((event as InputEventMouseMotion).position)
 		accept_event()
+
+var _dragging := false

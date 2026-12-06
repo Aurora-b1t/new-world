@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # 统一真门禁：跑完全部无头测试，并强制校验 stderr 无脚本错误/无对象泄漏。
-# 用法：GODOT=/path/to/godot ./tools/run_tests.sh [--with-net]
-#   --with-net  额外跑双进程联机测试（需要本机可绑定 UDP 端口）
+# 用法：GODOT=/path/to/godot ./tools/run_tests.sh [--with-net] [--with-stability]
+#   --with-net        额外跑双进程联机测试（需要本机可绑定 UDP 端口）
+#   --with-stability  额外跑多群系挂机稳定性测试（约 2 分钟，发版前/每周回归）
 # 退出码：0=全绿；非 0=有门禁失败。
 set -uo pipefail
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-godot}"
 WITH_NET=0
-[[ "${1:-}" = "--with-net" ]] && WITH_NET=1
+WITH_STABILITY=0
+for arg in "$@"; do
+    [[ "$arg" = "--with-net" ]] && WITH_NET=1
+    [[ "$arg" = "--with-stability" ]] && WITH_STABILITY=1
+done
 FAILED=0
 
 run_gate() {
@@ -44,6 +49,10 @@ run_gate "性能基准" -s tests/bench_perf.gd
 run_gate "UI 冒烟" -s tests/smoke_ui_test.gd
 run_gate "优先级 HUD 冒烟" -s tests/pri_hud_test.gd
 run_gate "UI 布局与交互回归" -s tests/ui_regress_test.gd
+
+if [[ "$WITH_STABILITY" -eq 1 ]]; then
+    run_gate "多群系挂机稳定性" -s tests/stability_test.gd -- quick
+fi
 
 if [[ "$WITH_NET" -eq 1 ]]; then
     echo "=== 门禁：双进程联机 ==="

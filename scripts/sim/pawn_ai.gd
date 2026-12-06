@@ -663,8 +663,10 @@ static func _job_tick(w, p) -> void:
 				"kind": str(Defs.BUILDINGS[rb2.def_id].get("entertain", "lute")),
 				"stage": "goto", "until": 0}
 			return
-	# 正在做非取食任务：刷新取食冷却
-	if not p.job.is_empty() and str(p.job.type) != "eat":
+	# 正在做非取食任务：只有在「还不算饿」时才刷新取食冷却。
+	# 旧实现每 tick 无条件刷新，连续工作（灭火/施工/长期搬运）会把 eat_cd 永远顶到未来，
+	# 于是食物堆在旁边也会活活饿死（30 日挂机验收暴露的头号死因）。
+	if not p.job.is_empty() and str(p.job.type) != "eat" and p.hunger >= 45.0:
 		p.set_meta("eat_cd", int(w.t) + 12)
 	if not w.job_valid(p, p.job):
 		if not p.carried.is_empty():

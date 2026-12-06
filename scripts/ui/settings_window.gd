@@ -7,7 +7,31 @@ func _ready() -> void:
 	super()
 	set_title("设置")
 	content.custom_minimum_size = Vector2(470, 0)
+	capturing_label = TU.label("", 11, TU.COL_TEXT_DIM)
+	content.add_child(capturing_label)
 	_refresh_all()
+
+## 键位捕获：点击某个键位按钮后，下一次按键即改绑
+var _capturing := ""
+var capturing_label: Label = null
+
+func _input(event: InputEvent) -> void:
+	if _capturing == "" or not visible:
+		return
+	if event is InputEventKey and event.pressed and not (event as InputEventKey).echo:
+		var kc: int = (event as InputEventKey).keycode
+		var owner: String = AppSettings.key_owner(kc, _capturing)
+		if owner != "":
+			capturing_label.text = "「%s」已被「%s」占用，请换一个键。" % [
+				OS.get_keycode_string(kc as Key), str(AppSettings.KEY_NAMES.get(owner, owner))]
+			get_viewport().set_input_as_handled()
+			return
+		AppSettings.set_key(_capturing, kc)
+		capturing_label.text = "已把「%s」绑定到 %s。" % [
+			str(AppSettings.KEY_NAMES.get(_capturing, _capturing)), OS.get_keycode_string(kc as Key)]
+		_capturing = ""
+		_refresh_all()
+		get_viewport().set_input_as_handled()
 
 ## 打开时居中
 func open_centered() -> void:
@@ -45,6 +69,28 @@ func _refresh_all() -> void:
 	content.add_child(TU.divider())
 	content.add_child(_row("减少界面动效", _toggle(AppSettings.ui_no_anim, AppSettings.set_ui_no_anim)))
 	content.add_child(_row("显示帧率", _toggle(AppSettings.ui_show_fps, AppSettings.set_show_fps)))
+	# 键位自定义（Sprint C）：点击按钮后按下新键即可改绑，冲突会提示且不生效
+	content.add_child(TU.divider())
+	content.add_child(TU.label("—— 键位（点击后按下新键）——", 12, TU.COL_ACCENT))
+	for action in AppSettings.KEY_ACTIONS:
+		content.add_child(_key_row(str(action)))
+	content.add_child(TU.btn("恢复默认键位", func() -> void:
+		AppSettings.reset_keys()
+		_refresh_all(), Vector2(140, 30)))
+
+## 一行键位：动作名 + 当前按键按钮
+func _key_row(action: String) -> Control:
+	var h := TU.hbox(12)
+	var l := TU.label(str(AppSettings.KEY_NAMES.get(action, action)), 14)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(l)
+	var b := TU.btn(AppSettings.key_text(action), func() -> void:
+		_capturing = action
+		(capturing_label as Label).text = "请按下「%s」的新按键……" % str(AppSettings.KEY_NAMES.get(action, action)),
+		Vector2(120, 28))
+	h.add_child(b)
+	return h
 
 # ---------------------------------------------------------------- 行控件
 func _row(name: String, ctrl: Control) -> Control:

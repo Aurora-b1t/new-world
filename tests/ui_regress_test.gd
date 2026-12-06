@@ -214,6 +214,75 @@ func _initialize() -> void:
 			still_visible = false
 	_check(still_visible, "P1-19 跳过后不能被 _process 重置回透明")
 	intro.visible = false
+	# ---------- Sprint C：键位自定义 ----------
+	var old_draft: int = int(AppSettings.key_of("draft"))
+	_check(int(AppSettings.key_of("menu")) == KEY_ESCAPE, "C: 菜单键默认 ESC")
+	_check(AppSettings.set_key("draft", KEY_T), "C: 改绑征召键应成功")
+	_check(int(AppSettings.key_of("draft")) == KEY_T, "C: 改绑后 key_of 应返回新键")
+	_check(not AppSettings.set_key("draft", int(AppSettings.key_of("pause"))),
+		"C: 与其它动作冲突时必须拒绝")
+	_check(int(AppSettings.key_of("draft")) == KEY_T, "C: 冲突被拒绝后键位不变")
+	AppSettings.reset_keys()
+	_check(int(AppSettings.key_of("draft")) == old_draft, "C: 恢复默认键位生效")
+	# ---------- Sprint C：小地图拖动 ----------
+	hud.minimap.visible = true
+	var mm_size: Vector2 = hud.minimap.size
+	var cam_before: Vector2 = main.game_view.camera.position
+	# _gui_input 收到的是控件局部坐标
+	var drag_ev := InputEventMouseButton.new()
+	drag_ev.button_index = MOUSE_BUTTON_LEFT
+	drag_ev.pressed = true
+	drag_ev.position = Vector2(mm_size.x * 0.8, mm_size.y * 0.8)
+	hud.minimap._gui_input(drag_ev)
+	await process_frame
+	var cam_after: Vector2 = main.game_view.camera.position
+	_check(cam_after != cam_before, "C: 小地图单击应移动镜头")
+	var drag_move := InputEventMouseMotion.new()
+	drag_move.position = Vector2(14, 14)
+	hud.minimap._gui_input(drag_move)
+	await process_frame
+	_check(main.game_view.camera.position != cam_after, "C: 小地图拖动应连续移动镜头")
+	var up_ev := InputEventMouseButton.new()
+	up_ev.button_index = MOUSE_BUTTON_LEFT
+	up_ev.pressed = false
+	up_ev.position = Vector2(14, 14)
+	hud.minimap._gui_input(up_ev)
+	hud.minimap.visible = false
+	# ---------- Sprint C：多分辨率布局（SubViewport 真实尺寸，headless 也有效）----------
+	var HudScript = load("res://scripts/ui/hud.gd")
+	for sz in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
+		var sv := SubViewport.new()
+		sv.size = sz
+		sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		root.add_child(sv)
+		var hud2 = HudScript.new()
+		hud2.main = main
+		sv.add_child(hud2)
+		for i in 3:
+			await process_frame
+		var vp2: Vector2 = Vector2(sz)
+		var rp2: Rect2 = hud2.res_panel.get_global_rect()
+		var gp2: Rect2 = hud2.goal_panel.get_global_rect()
+		_check(absf(rp2.get_center().x - vp2.x * 0.5) <= 3.0,
+			"C: %s 下资源条未居中（%.1f）" % [str(sz), rp2.get_center().x])
+		_check(rp2.position.x >= -1.0 and rp2.end.x <= vp2.x + 1.0,
+			"C: %s 下资源条越界 %s" % [str(sz), str(rp2)])
+		_check(gp2.position.x >= -1.0 and gp2.end.x <= vp2.x + 1.0,
+			"C: %s 下目标卡越界 %s" % [str(sz), str(gp2)])
+		var bar2: Rect2 = hud2.bottom_bar.get_global_rect()
+		_check(bar2.end.x <= vp2.x + 2.0 and bar2.position.x >= -2.0,
+			"C: %s 下底栏越界 %s" % [str(sz), str(bar2)])
+		var mm2: Rect2 = hud2.minimap.get_global_rect()
+		_check(mm2.end.x <= vp2.x + 2.0 and mm2.position.x >= -2.0,
+			"C: %s 下小地图越界 %s" % [str(sz), str(mm2)])
+		var lg2: Rect2 = hud2.log_panel.get_global_rect()
+		_check(lg2.end.y <= bar2.position.y + 1.0, "C: %s 下日志压住底栏" % str(sz))
+		hud2.queue_free()
+		sv.queue_free()
+		for i in 2:
+			await process_frame
+	for i in 4:
+		await process_frame
 	_report()
 
 func _report() -> void:

@@ -344,36 +344,34 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ke.echo or _text_input_focused():
 			return
 		var k := ke.keycode
-		if k == KEY_SPACE:
+		# 快捷键全部走 AppSettings 的可自定义映射（Sprint C）
+		if k == AppSettings.key_of("pause"):
 			Session.request_command({"op": "speed", "v": 0 if w.speed > 0 else 1})
 			get_viewport().set_input_as_handled()
-		elif k == KEY_1:
+		elif k == AppSettings.key_of("speed1"):
 			Session.request_command({"op": "speed", "v": 1})
-		elif k == KEY_2:
+		elif k == AppSettings.key_of("speed2"):
 			Session.request_command({"op": "speed", "v": 2})
-		elif k == KEY_3:
+		elif k == AppSettings.key_of("speed3"):
 			Session.request_command({"op": "speed", "v": 3})
-		elif k == KEY_R:
-			# P1-18：D 与镜头平移冲突，征召改用 R
+		elif k == AppSettings.key_of("draft"):
 			_toggle_draft()
 			get_viewport().set_input_as_handled()
-		elif k == KEY_C:
-			# P1-18：C = 人物管理；P 键还给地图标记，避免同一按键两处生效
+		elif k == AppSettings.key_of("colonists"):
 			var hud2 = get_tree().root.get_node_or_null("Main").hud
 			if hud2 != null:
 				hud2.toggle_priority()
 			get_viewport().set_input_as_handled()
-		elif k == KEY_G:
-			# G = 地图标记（与 Alt+左键等价）
-			Net.send_ping(mouse_cell())
+		elif k == AppSettings.key_of("ping"):
+			Net.send_ping(cell_at_screen(get_viewport().get_mouse_position()))
 			Session.alert.emit("已标记地图位置（队友可见）", "info")
 			get_viewport().set_input_as_handled()
-		elif k == KEY_H:
+		elif k == AppSettings.key_of("help"):
 			var hud2 = get_tree().root.get_node_or_null("Main").hud
 			if hud2 != null:
 				hud2.help_overlay.toggle()
 			get_viewport().set_input_as_handled()
-		elif k == KEY_ESCAPE and mode != Mode.NONE:
+		elif k == AppSettings.key_of("menu") and mode != Mode.NONE:
 			mode = Mode.NONE
 			get_viewport().set_input_as_handled()
 
@@ -850,6 +848,25 @@ class CursorLayer extends Node2D:
 			if n > 1:
 				var f := ThemeDB.fallback_font
 				draw_string(f, r0 + Vector2(4, -4), "%d 格" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 1, 0.85, 0.95))
+		# Sprint C：世界空间的地图标记脉冲圈（本地与队友都可见）
+		var now_ms := Time.get_ticks_msec()
+		for pg in Net.pings:
+			var pcell: Vector2i = pg.get("cell", Vector2i.ZERO)
+			var left: float = float(int(pg.get("until", 0)) - now_ms) / 3000.0
+			if left <= 0.0:
+				continue
+			var pcol: Color = pg.get("color", Color(1, 0.9, 0.4))
+			var center := Vector2(pcell) * TILE + Vector2(TILE * 0.5, TILE * 0.5)
+			var rad: float = TILE * (0.7 + (1.0 - left) * 1.8)
+			draw_arc(center, rad, 0.0, TAU, 28, Color(pcol.r, pcol.g, pcol.b, left), 2.0)
+			draw_circle(center, 2.5, Color(pcol.r, pcol.g, pcol.b, left))
+		# 队友视角框（联机协作）
+		for pid in Net.peer_cursors:
+			var cur: Dictionary = Net.peer_cursors[pid]
+			var ccell: Vector2i = cur.get("cell", Vector2i.ZERO)
+			var ccol: Color = Net.COLORS[int(cur.get("color", 0)) % Net.COLORS.size()]
+			draw_rect(Rect2(Vector2(ccell) * TILE, Vector2(TILE * 12, TILE * 7)),
+				Color(ccol.r, ccol.g, ccol.b, 0.5), false, 1.4)
 		if w.in_bounds(cell):
 			var pos := Vector2(cell) * TILE
 			var ok := true

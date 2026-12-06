@@ -90,7 +90,11 @@ func _visual_sig(e) -> String:
 		"bld":
 			var pr: int = int(float(e.build_progress) * 40.0) if e.state == "bp" else 0
 			var lv: int = int(Defs.BUILDINGS[e.def_id].get("light", 0)) if e.state == "ok" else 0
-			return "b%s|%d|%d|%d|%s" % [str(e.state), int(e.hp), pr, lv, str(sel)]
+			# 墙体邻接掩码也要进签名，否则邻墙建成后这格不会重绘（Autotile 接缝不更新）
+			var wm: int = 0
+			if e.state == "ok" and str(e.def_id) in ["wall_wood", "wall_stone"]:
+				wm = wall_mask(e, view)
+			return "b%s|%d|%d|%d|%s|%d" % [str(e.state), int(e.hp), pr, lv, str(sel), wm]
 		_:
 			return "i|%s" % str(sel)
 
@@ -105,8 +109,28 @@ func _sprite_of(e) -> String:
 		"item":
 			return e.sprite_name()
 		"bld":
+			# Autotile：墙体按四邻同类墙体的位掩码选 16 态变体，消除方形硬接缝
+			if e.state == "ok" and str(e.def_id) in ["wall_wood", "wall_stone"]:
+				var prefix := "b_wall_wood_auto" if str(e.def_id) == "wall_wood" else "b_wall_stone_auto"
+				var name := "%s_%d" % [prefix, wall_mask(e, view)]
+				if view.atlas_map.has(name):
+					return name
 			return Defs.SPRITE_OF_BUILDING.get(e.def_id, "b_wall_wood")
 	return "it_wood"
+
+## 四邻同类墙体的位掩码（1=北 2=东 4=南 8=西）
+static func wall_mask(e, w_view) -> int:
+	var w = Session.world
+	if w == null:
+		return 0
+	var mask := 0
+	var defs := ["wall_wood", "wall_stone"]
+	var dirs := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	for i in dirs.size():
+		var n = w.bld_at(e.cell + dirs[i])
+		if n != null and n.state == "ok" and str(n.def_id) in defs:
+			mask |= (1 << i)
+	return mask
 
 func _update_pawn(e, w, walk_t: float) -> void:
 	var moving := vel.length() > 0.4

@@ -5,9 +5,22 @@ signal join_ok
 signal join_fail(reason: String)
 signal server_gone(reason: String)
 signal peer_left(name: String)
+signal rooms_changed
 
 const DEFAULT_PORT := 7777
+const DISCOVERY_PORT := 7778
 const MAX_CLIENTS := 3  # 1总督 + 3副总督
+
+## 房间信息（Sprint C：主机房管理 + 局域网发现）
+var room_name := ""
+var room_password := ""
+var speed_locked := false
+var pause_locked := false
+var discovery_enabled := false
+var _discovery_udp: PacketPeerUDP = null
+var _discovery_cd := 0.0
+var discovered_rooms: Array = []   # [{ip, port, name, players, day, ver, at}]
+var _last_discovery: PacketPeerUDP = null
 
 var active := false
 var is_server := false
@@ -24,6 +37,7 @@ const COLORS := [
 ## 断线自动重连
 var last_ip := ""
 var last_port := DEFAULT_PORT
+var join_password := ""
 var reconnect_attempts := 0
 var reconnect_timer := -1.0
 var was_in_game := false   # 本次连接期间是否已进入对局（决定重连失败后退菜单还是只提示）
@@ -95,7 +109,7 @@ func player_names() -> Array:
 		out.append(str(v))
 	return out
 
-func host_game(port: int) -> Error:
+func host_game(port: int, p_room_name := "", p_password := "") -> Error:
 	leave(false)
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_CLIENTS)
@@ -105,18 +119,25 @@ func host_game(port: int) -> Error:
 	is_server = true
 	active = true
 	was_in_game = false
+	room_name = str(p_room_name) if str(p_room_name).strip_edges() != "" else "总督的房间"
+	room_password = str(p_password)
+	last_port = port
+	speed_locked = false
+	pause_locked = false
 	players.clear()
 	player_colors.clear()
 	players[1] = "总督"
 	player_colors[1] = 0
 	_multiplayer_signals(true)
+	_start_discovery(int(port))
 	return OK
 
-func join_game(ip: String, port: int, p_name: String) -> void:
+func join_game(ip: String, port: int, p_name: String, p_password := "") -> void:
 	leave(false)
 	last_ip = ip
 	last_port = port
 	my_name = p_name if p_name.strip_edges() != "" else "副总督"
+	join_password = str(p_password)
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(ip, port)
 	if err != OK:
@@ -135,8 +156,14 @@ func leave(hard := true) -> void:
 		_multiplayer_signals(false)
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
+	_stop_discovery()
 	active = false
 	is_server = false
+	room_name = ""
+	room_password = ""
+	join_password = ""
+	speed_locked = false
+	pause_locked = false
 	players.clear()
 	player_colors.clear()
 	peer_cursors.clear()
@@ -160,7 +187,146 @@ func _can_send() -> bool:
 		return false
 	return mp.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED
 
-# ---------------------------------------------------------------- 信号
+# ---------------------------------------------------------------- 房间管理（Sprint C）
+## 主机踢人：先通知对方原因，再断开该 peer
+func kick_peer(peer_id: int, reason := "你已被房主移出房间") -> void:
+	if not is_server or peer_id == 1 or not _can_send():
+		return
+	rpc_id(peer_id, "rpc_kicked", reason)
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(peer_id)
+	rooms_changed.emit()
+
+## 暂停/变速权限：锁定后只有总督（peer 1）能改
+func set_speed_locked(on: bool) -> void:
+	speed_locked = on
+	if is_server and _can_send():
+		rpc("rpc_room_state", speed_locked, pause_locked)
+
+func set_pause_locked(on: bool) -> void:
+	pause_locked = on
+	if is_server and _can_send():
+		rpc("rpc_room_state", speed_locked, pause_locked)
+
+func can_change_speed(peer_id: int) -> bool:
+	if not speed_locked:
+		return true
+	return peer_id == 1
+
+func can_pause(peer_id: int) -> bool:
+	if not pause_locked:
+		return true
+	return peer_id == 1
+
+@rpc("authority", "call_remote", "reliable")
+func rpc_room_state(p_speed_locked: bool, p_pause_locked: bool) -> void:
+	speed_locked = p_speed_locked
+	pause_locked = p_pause_locked
+	rooms_changed.emit()
+
+@rpc("authority", "call_remote", "reliable")
+func rpc_kicked(reason: String) -> void:
+	_abort_connection(reason)
+	join_fail.emit(reason)
+
+# ---------------------------------------------------------------- 局域网发现（UDP 广播）
+func _start_discovery(port: int) -> void:
+	_stop_discovery()
+	discovery_enabled = true
+	var udp := PacketPeerUDP.new()
+	var err := udp.bind(0)  # 任意本地端口发广播
+	if err != OK:
+		discovery_enabled = false
+		return
+	_discovery_udp = udp
+	_discovery_cd = 0.0
+
+func _stop_discovery() -> void:
+	discovery_enabled = false
+	if _discovery_udp != null:
+		_discovery_udp.close()
+		_discovery_udp = null
+	if _last_discovery != null:
+		_last_discovery.close()
+		_last_discovery = null
+
+## 加入页：开始监听局域网广播（主菜单打开加入面板时调用）
+func start_scanning() -> void:
+	if _last_discovery != null:
+		return
+	var udp := PacketPeerUDP.new()
+	udp.set_broadcast_enabled(true)
+	var err := udp.bind(DISCOVERY_PORT)
+	if err != OK:
+		return
+	_last_discovery = udp
+	discovered_rooms.clear()
+
+func stop_scanning() -> void:
+	if _last_discovery != null:
+		_last_discovery.close()
+		_last_discovery = null
+
+## 局域网房间列表（10 秒内广播过）
+func rooms_fresh() -> Array:
+	var now := Time.get_ticks_msec()
+	var out: Array = []
+	for r in discovered_rooms:
+		if now - int(r.get("at", 0)) < 10000:
+			out.append(r)
+	return out
+
+func _tick_discovery(delta: float) -> void:
+	# 主机：每 1 秒广播一次房间信息
+	if discovery_enabled and is_server and _discovery_udp != null:
+		_discovery_cd -= delta
+		if _discovery_cd <= 0.0:
+			_discovery_cd = 1.0
+			var payload := {
+				"n": room_name,
+				"v": 1,
+				"pl": players.size(),
+				"day": Session.world.day() if Session.world != null else 0,
+				"pw": 1 if room_password != "" else 0,
+				"port": _host_port(),
+			}
+			var data: PackedByteArray = JSON.stringify(payload).to_utf8_buffer()
+			_discovery_udp.set_dest_address("255.255.255.255", DISCOVERY_PORT)
+			_discovery_udp.put_packet(data)
+			if is_instance_valid(_discovery_udp):
+				_discovery_udp.set_dest_address("127.0.0.1", DISCOVERY_PORT)
+				_discovery_udp.put_packet(data)
+	# 加入页：收集广播
+	if _last_discovery != null:
+		while _last_discovery.get_available_packet_count() > 0:
+			var raw := _last_discovery.get_packet()
+			var parsed = JSON.parse_string(raw.get_string_from_utf8())
+			if typeof(parsed) != TYPE_DICTIONARY or not (parsed as Dictionary).has("n"):
+				continue
+			var ip: String = _last_discovery.get_packet_ip()
+			if ip == "" or ip == "0.0.0.0":
+				ip = "127.0.0.1"
+			var rec := {
+				"ip": ip, "port": int((parsed as Dictionary).get("port", DEFAULT_PORT)),
+				"name": str(parsed.n), "players": int(parsed.get("pl", 1)),
+				"day": int(parsed.get("day", 0)), "pw": int(parsed.get("pw", 0)),
+				"at": Time.get_ticks_msec(),
+			}
+			var replaced := false
+			for i in discovered_rooms.size():
+				var old: Dictionary = discovered_rooms[i]
+				if str(old.get("ip", "")) == ip and int(old.get("port", 0)) == int(rec.port):
+					discovered_rooms[i] = rec
+					replaced = true
+					break
+			if not replaced:
+				discovered_rooms.append(rec)
+
+## 当前主机端口（ENet 服务器实际监听端口）
+func _host_port() -> int:
+	if not is_server:
+		return DEFAULT_PORT
+	return last_port if last_port > 0 else DEFAULT_PORT
 func _multiplayer_signals(on: bool) -> void:
 	var mp := multiplayer
 	if on:
@@ -257,13 +423,20 @@ func try_reconnect_now() -> void:
 func _on_connected() -> void:
 	reconnect_attempts = 0
 	reconnect_timer = -1.0
-	rpc_id(1, "rpc_register", my_name)
+	rpc_id(1, "rpc_register", my_name, join_password)
 
 # ---------------------------------------------------------------- RPC
 @rpc("any_peer", "call_remote", "reliable")
-func rpc_register(p_name: String) -> void:
+func rpc_register(p_name: String, p_pass := "") -> void:
 	if is_server:
 		var pid := multiplayer.get_remote_sender_id()
+		# 房间密码校验（Sprint C）：不匹配直接拒绝并断开
+		if room_password != "" and str(p_pass) != room_password:
+			rpc_id(pid, "rpc_kicked", "房间密码错误")
+			rpc_id(pid, "rpc_players", _players_payload())
+			if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+				(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(pid, true)
+			return
 		players[pid] = p_name
 		# 分配未占用的主题色
 		var used: Array = []
@@ -389,6 +562,7 @@ func _apply_ping(who: String, color_idx: int, cell: Vector2i) -> void:
 	Session.chat_msg.emit("📍 " + who, "标记了 (%d, %d)" % [cell.x, cell.y])
 
 func _process(delta: float) -> void:
+	_tick_discovery(delta)
 	# 重连计时
 	if reconnect_timer > 0.0:
 		reconnect_timer -= delta

@@ -423,7 +423,7 @@ func _close_overlays() -> void:
 ## ESC 层级退出（P1-18）：结算画面 → 不响应；设置/存档窗 → 关闭；HUD 子窗口 → 关闭；否则开关暂停菜单
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo \
-			and (event as InputEventKey).keycode == KEY_ESCAPE):
+			and (event as InputEventKey).keycode == AppSettings.key_of("menu")):
 		return
 	if Session.world == null:
 		return
@@ -500,12 +500,36 @@ func _build_esc_menu() -> Control:
 				Session.request_command({"op": "declare_free"}), Vector2(260, 40)))
 	var info_txt := "游戏模式 · 单人（存档保存在本机）"
 	if Net.active:
-		info_txt = "游戏模式 · 联机（在线：%s）" % ", ".join(Net.player_names())
+		info_txt = "游戏模式 · 联机「%s」（在线：%s）" % [Net.room_name, ", ".join(Net.player_names())]
 	if Session.world != null and not Session.world.is_authority:
 		info_txt += "（副总督视角，存档由总督负责）"
 	var info := TU.label(info_txt, 12, TU.COL_TEXT_DIM)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
+	# 主机房管理（Sprint C）：暂停/变速权限锁定 + 踢人
+	if Net.active and Net.is_server:
+		var mgmt := TU.hbox(6)
+		mgmt.alignment = BoxContainer.ALIGNMENT_CENTER
+		box.add_child(mgmt)
+		mgmt.add_child(TU.btn("变速锁定：" + ("开" if Net.speed_locked else "关"), func() -> void:
+			Net.set_speed_locked(not Net.speed_locked)
+			_toggle_esc()
+			_toggle_esc(), Vector2(120, 28)))
+		mgmt.add_child(TU.btn("暂停锁定：" + ("开" if Net.pause_locked else "关"), func() -> void:
+			Net.set_pause_locked(not Net.pause_locked)
+			_toggle_esc()
+			_toggle_esc(), Vector2(120, 28)))
+		for pid in Net.players.keys():
+			if int(pid) == 1:
+				continue
+			var peer_id := int(pid)
+			var pname := str(Net.players[pid])
+			var kick := TU.btn("踢出 " + pname, func() -> void:
+				Net.kick_peer(peer_id)
+				_toggle_esc()
+				_toggle_esc(), Vector2(110, 28))
+			kick.add_theme_color_override("font_color", TU.COL_DANGER)
+			box.add_child(kick)
 	box.add_child(TU.btn("存档管理……", func() -> void:
 		_toggle_esc()
 		saves_win.open_game_mode(), Vector2(260, 40)))

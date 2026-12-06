@@ -177,14 +177,16 @@ func _music_scene_for(w) -> String:
 	return "peace"
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == AppSettings.key_of("minimap"):
 		if minimap != null:
 			minimap.visible = not minimap.visible
 			if minimap.visible:
 				minimap._redraw_map()
 			get_viewport().set_input_as_handled()
-	# G：地图标记（联机时广播给队友，单机仅本地）；P 键留给人物管理，避免一键两用
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
+	# 地图标记（联机时广播给队友，单机仅本地）：键位可自定义
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == AppSettings.key_of("ping"):
 		var gvp = _gv()
 		if gvp != null:
 			Net.send_ping(gvp.mouse_cell())
