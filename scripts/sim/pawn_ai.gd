@@ -1147,9 +1147,18 @@ static func _do_chat(w, p) -> void:
 	_chat_resolve(w, p, t)
 	_abort(w, p)
 
+## 设置短时情境气泡（渲染层读取；不入存档/网络）
+static func _bubble(w, p, txt: String, secs: float) -> void:
+	if p == null:
+		return
+	p.bubble_txt = txt
+	p.bubble_until = int(w.t) + int(float(w.DAY_TICKS) / 240.0 * secs * 10.0)
+
 ## 交谈结算：社交恢复、交情增减、可能的相谈甚欢/拌嘴
 static func _chat_resolve(w, p, t) -> void:
 	p.set_meta("chat_cd", int(w.t) + int(w.DAY_TICKS * 0.4))
+	_bubble(w, p, "💬", 2.5)
+	_bubble(w, t, "💬", 2.5)
 	var gain: float = 20.0
 	if p.has_trait("chatty"):
 		gain *= 1.5
@@ -1166,6 +1175,8 @@ static func _chat_resolve(w, p, t) -> void:
 	if rel < Defs.REL_RIVAL and w.rng.randf() < 0.25:
 		# 交情本就不好：话不投机半句多
 		_rel_both(w, p, t, -4.0)
+		_bubble(w, p, "💢", 2.0)
+		_bubble(w, t, "💢", 2.0)
 		w.apply_mood_buff(p, "与人不快", -3.0, 0.4)
 		w.apply_mood_buff(t, "与人不快", -3.0, 0.4)
 		if w.rng.randf() < 0.4:

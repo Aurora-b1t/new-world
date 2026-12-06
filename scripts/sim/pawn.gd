@@ -62,6 +62,9 @@ var head_item := ""
 var gear_dur: Dictionary = {"body": 0.0, "head": 0.0}
 ## 义肢：部位 -> 义肢类型（wooden_leg / iron_hook / eye_patch）
 var prosthetics: Dictionary = {}
+## 情境气泡（交谈/拌嘴等短时表情）：文字与到期 tick
+var bubble_txt := ""
+var bubble_until := 0
 
 func setup_pawn(p_id: int, p_faction: int, p_cell: Vector2i) -> void:
 	setup(p_id, "pawn")

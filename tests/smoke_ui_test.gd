@@ -141,6 +141,36 @@ func _initialize() -> void:
 			quit(1)
 			return
 		print("SMOKE_TRADE_OK")
+		# ── Phase 4 图形化科技树 ──
+		main.hud.research_window.toggle()
+		await process_frame
+		main.hud.research_window.refresh()
+		var tree_ok: bool = main.hud.research_window.tree_canvas != null \
+			and main.hud.research_window.tree_canvas.nodes.size() > 0
+		main.hud.research_window.close_win()
+		print("SMOKE_TECHTREE_OK nodes=",
+			main.hud.research_window.tree_canvas.nodes.size() if main.hud.research_window.tree_canvas != null else 0)
+		if not tree_ok:
+			print("SMOKE_FAIL tech tree")
+			quit(1)
+			return
+		# ── Phase 4 殖民者外观：武器/护甲色调/情境气泡 ──
+		var visual_p = w.entities[w.colonists[0]]
+		visual_p.weapon = "sword"
+		visual_p.hunger = 10.0
+		visual_p.bubble_txt = "💬"
+		visual_p.bubble_until = int(w.t) + 2000
+		await process_frame
+		await process_frame
+		var enode = main.game_view.ent_nodes.get(int(visual_p.id))
+		var visual_ok: bool = enode != null and enode.gear != null and enode.gear.visible \
+			and enode.bubble_label != null and enode.bubble_label.visible
+		print("SMOKE_VISUAL_OK gear=", enode.gear.visible if enode != null and enode.gear != null else false,
+			" bubble=", enode.bubble_label.text if enode != null and enode.bubble_label != null else "?")
+		if not visual_ok:
+			print("SMOKE_FAIL colonist visuals")
+			quit(1)
+			return
 		# ── Phase 3 外交窗口：四大派系、赠礼与商队按钮 ──
 		main.hud.faction_window.toggle()
 		await process_frame

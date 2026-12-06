@@ -19,6 +19,10 @@ var last_pos := Vector2.ZERO
 var vel := Vector2.ZERO
 var name_label: Label = null
 var count_label: Label = null
+var gear: Sprite2D = null
+var bubble_label: Label = null
+var _bubble_sig := ""
+var _gear_sig := ""
 var _vis_sig := ""
 var _name_sig := ""
 var _count_sig := -9999
@@ -28,6 +32,12 @@ func _ready() -> void:
 	sprite.texture = view.atlas_tex
 	sprite.region_enabled = true
 	add_child(sprite)
+	gear = Sprite2D.new()
+	gear.texture = view.atlas_tex
+	gear.region_enabled = true
+	gear.visible = false
+	gear.scale = Vector2(0.8, 0.8)
+	add_child(gear)
 
 ## 灯火只在真正需要时创建（原先每个实体都挂一个 PointLight2D，3,700+ 盏灯是帧率杀手）
 func _ensure_light() -> void:
@@ -73,8 +83,8 @@ func _visual_sig(e) -> String:
 	var sel: bool = view.selection.has(eid)
 	match e.etype:
 		"pawn":
-			return "p%d|%s|%s|%s|%s|%s" % [int(e.hp), str(e.drafted), str(e.downed),
-				str(e.breaking), str(e.sleeping), str(sel)]
+			return "p%d|%s|%s|%s|%s|%s|%s|%d" % [int(e.hp), str(e.drafted), str(e.downed),
+				str(e.breaking), str(e.sleeping), str(sel), str(e.weapon), int(e.hunger)]
 		"animal":
 			return "a%d|%s" % [int(e.hp), str(sel)]
 		"bld":
@@ -122,6 +132,23 @@ func _update_pawn(e, w, walk_t: float) -> void:
 	elif not e.downed:
 		sprite.rotation_degrees = 0.0
 	sprite.modulate.a = 0.82 if e.sleeping else 1.0
+	# 外观差异：按姓名哈希给不同肤色/衣着的整体色调（无美术分层素材时的轻量方案）
+	if int(e.faction) == 0:
+		var h: int = absi(hash(str(e.pname)))
+		var skin: Color = [Color(1.0, 0.96, 0.9), Color(0.98, 0.9, 0.82),
+			Color(0.92, 0.86, 0.8), Color(0.88, 0.8, 0.72)][h % 4]
+		# 护甲：铁器偏冷灰、皮革偏暖褐
+		if str(e.body_item) in ["iron_breastplate", "morion"]:
+			skin = skin.lerp(Color(0.82, 0.86, 0.9), 0.35)
+		elif str(e.body_item) in ["leather_coat", "leather_armor"]:
+			skin = skin.lerp(Color(0.9, 0.74, 0.55), 0.3)
+		sprite.modulate = skin
+	else:
+		sprite.modulate = Color(1, 1, 1)
+	# 手持武器：在身侧画出武器小图标
+	_update_gear(e)
+	# 情境气泡（交谈/饥饿/疲惫/战斗/研究等）
+	_update_bubble(e, w)
 	# 名牌：殖民者常显，袭击者受伤显血量
 	var show_name := int(e.faction) == 0
 	var txt := ""
@@ -139,6 +166,61 @@ func _update_pawn(e, w, walk_t: float) -> void:
 		elif e.drafted:
 			col = Color(1, 0.9, 0.4, 0.95)
 	_set_label(show_name, txt, col)
+
+func _update_gear(e) -> void:
+	var wid: String = str(e.weapon)
+	var sp: String = str(Defs.SPRITE_OF_ITEM.get(wid, ""))
+	if wid == "" or sp == "" or not view.atlas_map.has(sp):
+		gear.visible = false
+		_gear_sig = ""
+		return
+	if _gear_sig != wid:
+		_gear_sig = wid
+		gear.region_rect = view.atlas_map[sp]
+		gear.visible = true
+	# 放在身体侧后方；朝向随精灵翻转
+	var right: bool = not sprite.flip_h
+	gear.position = Vector2(10.0 if right else -10.0, -3.0)
+	gear.flip_h = not right
+	gear.rotation_degrees = -35.0 if right else 35.0
+	gear.modulate = Color(1, 1, 1, 0.9)
+
+func _update_bubble(e, w) -> void:
+	var txt := ""
+	var bub: String = str(e.bubble_txt)
+	if bub != "" and int(e.bubble_until) > int(w.t):
+		txt = bub
+	elif bool(e.breaking):
+		txt = "💢"
+	elif int(e.faction) == 0 and float(e.hunger) < 25.0:
+		txt = "🍖"
+	elif int(e.faction) == 0 and float(e.sleep) < 25.0:
+		txt = "💤"
+	elif int(e.faction) == 0 and str(e.job.get("type", "")) == "firefight":
+		txt = "🔥"
+	elif int(e.faction) == 0 and str(e.job.get("type", "")) == "research":
+		txt = "💡"
+	elif bool(e.drafted):
+		txt = "⚔"
+	if txt == _bubble_sig:
+		return
+	_bubble_sig = txt
+	if txt == "":
+		if bubble_label != null:
+			bubble_label.visible = false
+		return
+	if bubble_label == null:
+		bubble_label = Label.new()
+		bubble_label.add_theme_font_size_override("font_size", 15)
+		bubble_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		bubble_label.add_theme_constant_override("outline_size", 3)
+		bubble_label.position = Vector2(-14, -54)
+		bubble_label.size = Vector2(28, 18)
+		bubble_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		bubble_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(bubble_label)
+	bubble_label.text = txt
+	bubble_label.visible = true
 
 func _update_animal(e, w) -> void:
 	if absf(vel.x) > 0.3:
