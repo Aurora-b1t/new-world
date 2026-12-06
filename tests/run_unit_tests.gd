@@ -1183,6 +1183,18 @@ func _test_audio() -> void:
 		and sfx._streams.has("arrow") and sfx._streams.has("build"))
 	_check("音频：背景音乐与音效池就绪", sfx.music_player != null
 		and sfx.music_player.stream != null and sfx._pool.size() == 6)
+	_check("音频：界面音效池与 UI 总线独立", sfx._ui_pool.size() == 3
+		and AudioServer.get_bus_index("UI") >= 0)
+	# 动态 BGM：四情景切换
+	sfx.set_music_scene("raid")
+	_check("音频：切换袭击 BGM", str(sfx.music_scene()) == "raid"
+		and sfx._music_streams.has("raid") and sfx.music_player.stream != null)
+	sfx.set_music_scene("victory")
+	_check("音频：切换胜利 BGM", str(sfx.music_scene()) == "victory"
+		and sfx._music_streams.has("victory"))
+	sfx.set_music_scene("night")
+	_check("音频：切换夜晚 BGM", str(sfx.music_scene()) == "night"
+		and sfx._music_streams.has("night"))
 	# 环境音随天气/群系/昼夜切换
 	var w = _mk_world(7170)
 	w.weather = "rain"
@@ -1207,8 +1219,9 @@ func _test_audio() -> void:
 	_check("音频：主音量实时作用于 Master 总线",
 		absf(AudioServer.get_bus_volume_db(idx) - linear_to_db(0.5)) < 0.1)
 	sets.set_master_volume(old_master)
-	_check("音频：设置包含音乐/环境音量字段", float(sets.audio_music_volume) >= 0.0
-		and float(sets.audio_ambient_volume) >= 0.0 and float(sets.audio_sfx_volume) >= 0.0)
+	_check("音频：设置包含音乐/环境/音效/界面音量字段", float(sets.audio_music_volume) >= 0.0
+		and float(sets.audio_ambient_volume) >= 0.0 and float(sets.audio_sfx_volume) >= 0.0
+		and float(sets.audio_ui_volume) >= 0.0)
 	# 播放接口在 headless 下应安全空操作
 	sfx.play("shot")
 	sfx.play_fx("hit")

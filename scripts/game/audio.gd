@@ -10,7 +10,11 @@ const RATE := 22050
 var _streams := {}
 var _pool: Array = []
 var _pool_i := 0
+var _ui_pool: Array = []
+var _ui_pool_i := 0
 var music_player: AudioStreamPlayer = null
+var _music_streams := {}
+var _music_scene := "peace"
 var ambient_player: AudioStreamPlayer = null
 var _ambient_streams := {}
 var _ambient_kind := ""
@@ -20,6 +24,7 @@ func _ready() -> void:
 	_ensure_bus("Music")
 	_ensure_bus("Ambient")
 	_ensure_bus("SFX")
+	_ensure_bus("UI")
 	_streams["click"] = _synth_click()
 	_streams["tick"] = _synth_tick()
 	_streams["alert"] = _synth_alert()
@@ -33,9 +38,16 @@ func _ready() -> void:
 		p.bus = "SFX"
 		add_child(p)
 		_pool.append(p)
+	# 界面音效独立小池（走 UI 总线，可单独调音量）
+	for i in 3:
+		var up := AudioStreamPlayer.new()
+		up.bus = "UI"
+		add_child(up)
+		_ui_pool.append(up)
 	music_player = AudioStreamPlayer.new()
 	music_player.bus = "Music"
-	music_player.stream = _synth_music()
+	_music_streams["peace"] = _synth_music_peace()
+	music_player.stream = _music_streams["peace"]
 	music_player.volume_db = -6.0
 	add_child(music_player)
 	ambient_player = AudioStreamPlayer.new()
@@ -55,6 +67,36 @@ func _ensure_bus(bus_name: String) -> int:
 	AudioServer.set_bus_send(idx, "Master")
 	return idx
 
+## 动态 BGM：peace / night / raid / victory（切换时淡出淡入，避免硬切）
+func set_music_scene(scene: String) -> void:
+	if scene == _music_scene:
+		return
+	if not _music_streams.has(scene):
+		match scene:
+			"night":
+				_music_streams[scene] = _synth_music_night()
+			"raid":
+				_music_streams[scene] = _synth_music_raid()
+			"victory":
+				_music_streams[scene] = _synth_music_victory()
+			_:
+				_music_streams[scene] = _synth_music_peace()
+	_music_scene = scene
+	if music_player == null or _silent() or not AppSettings.audio_music:
+		if music_player != null:
+			music_player.stream = _music_streams[scene]
+		return
+	var tw := create_tween()
+	tw.tween_property(music_player, "volume_db", -40.0, 0.7)
+	tw.tween_callback(func() -> void:
+		music_player.stream = _music_streams[scene]
+		music_player.volume_db = -40.0
+		music_player.play())
+	tw.tween_property(music_player, "volume_db", -6.0, 1.1)
+
+func music_scene() -> String:
+	return _music_scene
+
 # ---------------------------------------------------------------- 音量/开关
 func apply_audio() -> void:
 	# Master 由 AppSettings 控制；这里只负责 Music/Ambient/SFX 三个子总线
@@ -62,9 +104,11 @@ func apply_audio() -> void:
 	var music_mul: float = AppSettings.audio_music_volume if AppSettings.audio_music else 0.0
 	var amb_mul: float = AppSettings.audio_ambient_volume if AppSettings.audio_ambient else 0.0
 	var sfx_mul: float = AppSettings.audio_sfx_volume
+	var ui_mul: float = AppSettings.audio_ui_volume if AppSettings.audio_ui else 0.0
 	_set_bus_gain("Music", m * music_mul)
 	_set_bus_gain("Ambient", m * amb_mul)
 	_set_bus_gain("SFX", m * sfx_mul)
+	_set_bus_gain("UI", m * ui_mul)
 	_sync_music_playback()
 
 func _set_bus_gain(bus_name: String, gain: float) -> void:
@@ -98,8 +142,13 @@ func play(sfx_name: String, gain := 1.0) -> void:
 		return
 	if sfx_name in ["click", "tick"] and not AppSettings.audio_ui:
 		return
-	var p: AudioStreamPlayer = _pool[_pool_i]
-	_pool_i = (_pool_i + 1) % _pool.size()
+	var p: AudioStreamPlayer
+	if sfx_name in ["click", "tick"]:
+		p = _ui_pool[_ui_pool_i]
+		_ui_pool_i = (_ui_pool_i + 1) % _ui_pool.size()
+	else:
+		p = _pool[_pool_i]
+		_pool_i = (_pool_i + 1) % _pool.size()
 	p.stream = _streams[sfx_name]
 	p.volume_db = linear_to_db(maxf(0.0001, 0.9 * gain))
 	p.play()
@@ -163,6 +212,9 @@ func shutdown() -> void:
 	for p in _pool:
 		p.stop()
 		p.stream = null
+	for up in _ui_pool:
+		up.stop()
+		up.stream = null
 	if music_player != null:
 		music_player.stop()
 		music_player.stream = null
@@ -171,6 +223,7 @@ func shutdown() -> void:
 		ambient_player.stream = null
 	_streams.clear()
 	_ambient_streams.clear()
+	_music_streams.clear()
 
 # ---------------------------------------------------------------- 波形合成
 func _tone(hz: float, dur: float, gain: float, decay: float) -> PackedFloat32Array:
@@ -285,33 +338,72 @@ func _synth_build() -> AudioStreamWAV:
 	_mix_into(buf, _noise(0.10, 0.15, 0.7), 0.0)
 	return _to_wav(buf)
 
-# ---- 音乐：五声音阶旋律 + 持续低音 + 简易回声
-func _synth_music() -> AudioStreamWAV:
-	var dur := 7.2
+# ---- 音乐：四个情景（和平/夜晚/袭击/胜利），共用低音+旋律+回声基底
+func _music_base(dur: float, drone_hz: Array, drone_gain: float) -> PackedFloat32Array:
 	var n := int(RATE * dur)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
-	# 低音持续音（A2 + E3），缓慢起伏
 	for i in n:
 		var t := float(i) / RATE
 		var lfo := 0.75 + 0.25 * sin(TAU * 0.07 * t)
-		buf[i] += sin(TAU * 110.0 * t) * 0.055 * lfo
-		buf[i] += sin(TAU * 164.81 * t) * 0.035 * lfo
-	# 五声音阶拨弦旋律（固定节奏型，循环自然）
-	var scale := [261.63, 293.66, 329.63, 392.0, 440.0, 523.25]
-	var pattern := [0, 2, 4, 2, 3, 1, 4, 5, 3, 2, 0, 1]
-	var step := 0.6
-	for k in range(int(dur / step)):
+		for k in drone_hz.size():
+			buf[i] += sin(TAU * float(drone_hz[k]) * t) * drone_gain * (1.0 - float(k) * 0.3) * lfo
+	return buf
+
+func _mix_melody(buf: PackedFloat32Array, scale: Array, pattern: Array, step: float,
+		gain: float, decay: float, echo := 0.22) -> void:
+	for k in range(int(float(buf.size()) / RATE / step)):
 		var hz: float = float(scale[int(pattern[k % pattern.size()])])
-		var note := _tone(hz, 0.55, 0.075, 0.18)
-		_mix_into(buf, note, float(k) * step)
+		_mix_into(buf, _tone(hz, minf(0.55, step * 0.9), gain, decay), float(k) * step)
 		if k % 4 == 0:
-			_mix_into(buf, _tone(hz * 0.5, 0.7, 0.035, 0.3), float(k) * step)
-	# 简易回声（延迟 150ms）
-	var delay := int(RATE * 0.15)
-	var echo := buf.duplicate()
-	for i in range(delay, n):
-		buf[i] += echo[i - delay] * 0.22
+			_mix_into(buf, _tone(hz * 0.5, minf(0.7, step * 1.2), gain * 0.45, decay * 1.6), float(k) * step)
+	if echo > 0.0:
+		var delay := int(RATE * 0.15)
+		var src := buf.duplicate()
+		for i in range(delay, buf.size()):
+			buf[i] += src[i - delay] * echo
+
+func _synth_music_peace() -> AudioStreamWAV:
+	var buf := _music_base(7.2, [110.0, 164.81], 0.05)
+	_mix_melody(buf, [261.63, 293.66, 329.63, 392.0, 440.0, 523.25],
+		[0, 2, 4, 2, 3, 1, 4, 5, 3, 2, 0, 1], 0.6, 0.075, 0.18)
+	return _to_wav(buf, true)
+
+func _synth_music_night() -> AudioStreamWAV:
+	var buf := _music_base(8.4, [82.41, 123.47], 0.06)
+	# 夜晚：更慢、更稀疏、更低的五声音阶
+	_mix_melody(buf, [196.0, 220.0, 261.63, 293.66, 329.63],
+		[0, 2, 1, 3, 2, 4, 3, 0], 1.05, 0.055, 0.35, 0.28)
+	return _to_wav(buf, true)
+
+func _synth_music_raid() -> AudioStreamWAV:
+	var dur := 6.0
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	# 战鼓：每 0.45s 一记低频鼓点，附急促小调固定音型
+	var beat := 0.45
+	for k in range(int(dur / beat)):
+		var at := float(k) * beat
+		_mix_into(buf, _tone(62.0, 0.28, 0.30, 0.05), at)
+		_mix_into(buf, _tone(58.0, 0.22, 0.18, 0.04), at + beat * 0.5)
+	_mix_melody(buf, [146.83, 174.61, 196.0, 220.0, 146.83, 174.61],
+		[0, 2, 1, 3, 0, 1, 2, 4], 0.30, 0.06, 0.10, 0.10)
+	return _to_wav(buf, true)
+
+func _synth_music_victory() -> AudioStreamWAV:
+	var dur := 6.0
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	# 大调号角：C-E-G-C 上行 + 持续和弦
+	_mix_into(buf, _tone(523.25, 1.4, 0.10, 0.6), 0.0)
+	_mix_into(buf, _tone(659.25, 1.4, 0.08, 0.6), 0.25)
+	_mix_into(buf, _tone(783.99, 1.6, 0.08, 0.7), 0.5)
+	_mix_into(buf, _tone(261.63, 4.0, 0.05, 2.0), 0.0)
+	_mix_into(buf, _tone(392.0, 4.0, 0.04, 2.0), 0.0)
+	_mix_melody(buf, [523.25, 659.25, 783.99, 1046.5],
+		[0, 1, 2, 3, 2, 1, 2, 3], 0.5, 0.05, 0.22, 0.25)
 	return _to_wav(buf, true)
 
 # ---- 环境音

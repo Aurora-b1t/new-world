@@ -31,6 +31,12 @@ jobs:
       - name: 导入资源
         run: godot --headless --path . --import
 
+      - name: 静态资源与数据校验
+        run: godot --headless --path . -s tests/check_assets.gd
+
+      - name: 存档兼容性（v1 → v2）
+        run: godot --headless --path . -s tests/save_compat_test.gd
+
       - name: 轻量单元测试
         run: godot --headless --path . -s tests/run_unit_tests.gd
 

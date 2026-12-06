@@ -39,6 +39,22 @@ func color_of_name(n: String) -> Color:
 			return COLORS[int(player_colors.get(k, 0)) % COLORS.size()]
 	return COLORS[0]
 
+## 当前网络往返延迟（毫秒，-1=单机/无连接）
+func latency_ms() -> int:
+	if not active or not multiplayer.has_multiplayer_peer():
+		return -1
+	var peer = null
+	if is_server:
+		var ids: Array = multiplayer.get_peers()
+		if ids.is_empty():
+			return -1
+		peer = multiplayer.get_peer(ids[0])
+	else:
+		peer = multiplayer.get_peer(1)
+	if peer is ENetPacketPeer:
+		return int((peer as ENetPacketPeer).get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
+	return -1
+
 func player_names() -> Array:
 	var out: Array = []
 	for v in players.values():

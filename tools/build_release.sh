@@ -14,6 +14,8 @@ run() {
 }
 
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
+  run --headless --path . -s tests/check_assets.gd
+  run --headless --path . -s tests/save_compat_test.gd
   run --headless --path . -s tests/run_unit_tests.gd
   run --headless --path . -s tests/run_tests.gd
 fi

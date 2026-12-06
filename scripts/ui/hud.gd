@@ -139,6 +139,16 @@ func _ready() -> void:
 	Session.chat_msg.connect(_on_chat)
 	AppSettings.changed.connect(func(_k: String) -> void: _apply_fps())
 
+func _music_scene_for(w) -> String:
+	if bool(w.won):
+		return "victory"
+	for p in w.pawn_list:
+		if int(p.faction) == 1 and not p.dead and not p.leaving:
+			return "raid"
+	if w.is_night():
+		return "night"
+	return "peace"
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
 		if minimap != null:
@@ -743,7 +753,8 @@ func _process(delta: float) -> void:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if Net.active:
 		var names: Array = Net.player_names()
-		players_label.text = "👥 " + "、".join(names)
+		var lat: int = Net.latency_ms()
+		players_label.text = "👥 " + "、".join(names) + ("" if lat < 0 else " ｜ %dms" % lat)
 	# 变速分段控件同步
 	for b in speed_btns:
 		var on: bool = int(b.get_meta("speed")) == w.speed
@@ -768,6 +779,7 @@ func _process(delta: float) -> void:
 		_refresh_log()
 		_refresh_goal()
 		Sfx.set_ambience_for(w)
+		Sfx.set_music_scene(_music_scene_for(w))
 		# 窗口刷新带全图扫描：统一节流到 5Hz（原先每帧执行，浪费 CPU）
 		if colonist_window != null and colonist_window.visible:
 			colonist_window.refresh()

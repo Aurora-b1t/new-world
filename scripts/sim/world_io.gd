@@ -6,6 +6,8 @@ const AnimalC := preload("res://scripts/sim/animal.gd")
 const ItemC := preload("res://scripts/sim/item_entity.gd")
 const BldC := preload("res://scripts/sim/building.gd")
 const Factions := preload("res://scripts/sim/factions.gd")
+## 存档结构版本：1=初始版本；2=健康/护甲/派系/远征/群系/历史等扩展
+const SAVE_VERSION := 2
 const Caravan := preload("res://scripts/sim/caravan.gd")
 
 static func to_dict(w) -> Dictionary:
@@ -81,7 +83,7 @@ static func to_dict(w) -> Dictionary:
 		if e.etype == "bld" and not e.users.is_empty():
 			table_users.append([e.id, e.users.duplicate()])
 	return {
-		"v": 1, "sv": w.seed_v, "sz": [w.size.x, w.size.y], "t": w.t, "sp": w.speed,
+		"v": SAVE_VERSION, "sv": w.seed_v, "sz": [w.size.x, w.size.y], "t": w.t, "sp": w.speed,
 		"ter": rle, "home": [w.home.x, w.home.y], "nid": w.next_id,
 		"col": w.colonists, "gov": w.governor.id if w.governor != null else 0,
 		"ents": ents,

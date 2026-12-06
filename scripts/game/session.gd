@@ -179,6 +179,7 @@ func _make_meta() -> Dictionary:
 	var w = world
 	var stats: Dictionary = w.stats if w != null else {}
 	return {
+		"ver": 2,
 		"day": w.day(),
 		"clock": w.clock_text(),
 		"colonists": w.colonists.size(),

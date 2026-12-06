@@ -22,6 +22,10 @@ function Run-Godot([string[]]$args) {
 }
 
 if (-not $SkipTests) {
+    Write-Host "== 静态资源校验 =="
+    Run-Godot @("--headless", "--path", ".", "-s", "tests/check_assets.gd")
+    Write-Host "== 存档兼容性 =="
+    Run-Godot @("--headless", "--path", ".", "-s", "tests/save_compat_test.gd")
     Write-Host "== 轻量单元测试 =="
     Run-Godot @("--headless", "--path", ".", "-s", "tests/run_unit_tests.gd")
     Write-Host "== 主回归 =="

@@ -292,6 +292,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				drag_start = mb.position
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			# Alt+左键：地图标记（联机时队友可见）
+			if mb.alt_pressed:
+				Net.send_ping(mouse_cell())
+				Session.alert.emit("已标记地图位置（队友可见）", "info")
+				get_viewport().set_input_as_handled()
+				return
 			if mode != Mode.NONE:
 				drag_paint = true
 				paint_start = mouse_cell()

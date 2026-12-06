@@ -29,6 +29,8 @@ func _refresh_all() -> void:
 	content.add_child(_slider_row("主音量", AppSettings.audio_master, 0.0, 1.0, 0.05,
 			func(v: float) -> void: AppSettings.set_master_volume(v)))
 	content.add_child(_row("界面音效", _toggle(AppSettings.audio_ui, AppSettings.set_ui_sfx)))
+	content.add_child(_slider_row("界面音效音量", AppSettings.audio_ui_volume, 0.0, 1.0, 0.05,
+			func(v: float) -> void: AppSettings.set_ui_volume(v)))
 	content.add_child(_row("背景音乐", _toggle(AppSettings.audio_music, AppSettings.set_music)))
 	content.add_child(_slider_row("音乐音量", AppSettings.audio_music_volume, 0.0, 1.0, 0.05,
 			func(v: float) -> void: AppSettings.set_music_volume(v)))
