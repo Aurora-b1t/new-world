@@ -224,7 +224,7 @@ python3 assets/gen_assets.py   # 需要 Pillow
 - **架构拆分（Phase 1）**：[world_io.gd](scripts/sim/world_io.gd)（存档序列化/迁移）、[world_ops.gd](scripts/sim/world_ops.gd)（权威指令执行）、[world_rooms.gd](scripts/sim/world_rooms.gd)（房间/地板/照明查询）、[world_net.gd](scripts/sim/world_net.gd)（Dirty-Set 增量与客户端应用）四个领域模块从 `world.gd` 拆出，均以显式 `w` 参数工作；`world.gd` 保留同名门面方法，外部接口与存档格式零改动，行数由 3,520 降至约 2,530。
 - **测试基建**：`tests/run_unit_tests.gd`（48×48，15 秒级）、`tests/bench_perf.gd`（144×144 仿真与增量基准）、smoke 测试扩展 P0 回归并实现退出**零 ObjectDB 泄漏**。
 
-**规划中（后续迭代）**：小地图与统计图表、完整音频系统、联机协作打磨、CI 与导出工程、Mod 支持。
+**后续增强（规划中）**：地形/墙体 Autotile、多分辨率自适应与键位自定义、主机房管理（踢人/房间密码/暂停锁定/局域网 UDP 发现）、延迟丢包图标、`res://data/*.json` 数据外置与 Mod 叠加。完整进度、测试数据与待办清单见 [开发进度总结报告](docs/PROGRESS_REPORT.md)。
 
 ## 许可说明
 
