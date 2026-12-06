@@ -1,4 +1,9 @@
 extends SceneTree
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖（静态成员），
+## 这里显式给脚本类起常量别名，保证脚本单独运行/被 preload 时也能解析。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## Sprint B 验收：多群系 × 多难度 30 游戏日无头挂机稳定性测试。
 ##   目标：零崩溃、零卡死、零永久失踪/绑架实体、内存与任务表有界。
 ## 用法：

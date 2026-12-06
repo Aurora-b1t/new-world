@@ -1,4 +1,9 @@
 extends "res://scripts/ui/ui_window.gd"
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 外交窗口（Phase 3）：查看四大派系关系、赠礼提升好感、派信使请商队。
 
 const Factions := preload("res://scripts/sim/factions.gd")

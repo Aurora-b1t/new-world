@@ -1,4 +1,9 @@
 extends RefCounted
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 世界存档序列化（v1/v2）与反序列化（从 world.gd 拆出的领域模块）。
 ## to_dict 以显式 w（SimWorld）参数工作；from_dict 负责重建世界并做旧档迁移。
 

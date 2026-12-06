@@ -1,4 +1,9 @@
 extends RefCounted
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 多派系与外交（Phase 3，从虚构的美洲殖民背景出发）：
 ##   - 林间和平部落（初始中立 +10，擅长草药/食物/毛皮贸易）
 ##   - 好战羽蛇部族（初始敌对 -60，主力袭击者，可通过放归俘虏/赠礼改善）

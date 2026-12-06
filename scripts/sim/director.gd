@@ -1,4 +1,9 @@
 extends RefCounted
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 事件导演：季节轮转、天气、袭击节奏与小事件（幸存者/补给/美洲豹）。
 ## 两层状态：季节（w.season，旱季/雨季/风暴季）之上叠加天气（w.weather，晴/雨）。
 

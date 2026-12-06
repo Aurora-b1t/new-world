@@ -1,0 +1,145 @@
+{
+  "s_smoke": {
+    "name": "熏制技艺",
+    "branch": "survival",
+    "cost": 100.0,
+    "req": [],
+    "desc": "解锁熏制台：生肉熏成熏肉，更耐存放、吃着也香"
+  },
+  "s_tan": {
+    "name": "制皮术",
+    "branch": "survival",
+    "cost": 120.0,
+    "req": [
+      "s_smoke"
+    ],
+    "desc": "解锁制皮架：兽皮鞣成皮革，还可缝制新衣鼓舞士气"
+  },
+  "s_fish": {
+    "name": "捕鱼",
+    "branch": "survival",
+    "cost": 80.0,
+    "req": [],
+    "desc": "在池塘边结网捕鱼，圈定水面即可获得稳定的渔获"
+  },
+  "b_light": {
+    "name": "火盆",
+    "branch": "build",
+    "cost": 100.0,
+    "req": [],
+    "desc": "解锁火盆：比火把更亮的营火，卧室与道路更安稳"
+  },
+  "b_masonry": {
+    "name": "石作工艺",
+    "branch": "build",
+    "cost": 150.0,
+    "req": [],
+    "desc": "解锁石门：比木门坚固得多"
+  },
+  "b_trap": {
+    "name": "陷阱",
+    "branch": "build",
+    "cost": 120.0,
+    "req": [],
+    "desc": "解锁陷阱：野兽与袭击者踩中即受伤，一次性消耗"
+  },
+  "b_tower": {
+    "name": "瞭望塔",
+    "branch": "build",
+    "cost": 200.0,
+    "req": [
+      "b_masonry"
+    ],
+    "desc": "解锁瞭望塔：征召的殖民者站上塔顶，远程射程大幅延伸"
+  },
+  "f_tobacco": {
+    "name": "烟草",
+    "branch": "farm",
+    "cost": 150.0,
+    "req": [],
+    "desc": "解锁烟草田：高价经济作物，商人抢着要"
+  },
+  "f_cotton": {
+    "name": "棉花",
+    "branch": "farm",
+    "cost": 150.0,
+    "req": [
+      "f_tobacco"
+    ],
+    "desc": "解锁棉田：收获布匹，是绷带与衣物的原料"
+  },
+  "f_irrig": {
+    "name": "灌溉",
+    "branch": "farm",
+    "cost": 180.0,
+    "req": [],
+    "desc": "临近水源的农田生长加快 25%"
+  },
+  "m_apoth": {
+    "name": "药剂学",
+    "branch": "med",
+    "cost": 160.0,
+    "req": [],
+    "desc": "解锁药剂台：草药与布匹熬制药剂，疗效远胜草药"
+  },
+  "m_surgery": {
+    "name": "外科术",
+    "branch": "med",
+    "cost": 250.0,
+    "req": [
+      "m_apoth"
+    ],
+    "desc": "医师优先用「药剂」治疗（疗效远胜草药），卧床伤员恢复更快"
+  },
+  "i_iron": {
+    "name": "铁器",
+    "branch": "iron",
+    "cost": 180.0,
+    "req": [],
+    "desc": "在矿脉中辨认出铁矿：可开采铁矿石"
+  },
+  "i_forge": {
+    "name": "锻炉",
+    "branch": "iron",
+    "cost": 220.0,
+    "req": [
+      "i_iron"
+    ],
+    "desc": "解锁锻炉：铁矿石锻造铁剑；皮革木料制成弩"
+  },
+  "i_powder": {
+    "name": "火药",
+    "branch": "iron",
+    "cost": 300.0,
+    "req": [
+      "i_forge"
+    ],
+    "desc": "解锁锻枪配方：铁矿石锻造火绳枪，火力自给"
+  },
+  "x_map": {
+    "name": "制图学",
+    "branch": "exp",
+    "cost": 150.0,
+    "req": [],
+    "desc": "绘制内陆地图：帝国斥候的传闻带来更多情报（+研究点）"
+  },
+  "x_diplo": {
+    "name": "部落外交",
+    "branch": "exp",
+    "cost": 200.0,
+    "req": [
+      "x_map"
+    ],
+    "desc": "与部落缔结盟约：商人到访更频繁、停留时间翻倍"
+  },
+  "x_camp": {
+    "name": "远征营地",
+    "branch": "exp",
+    "cost": 350.0,
+    "req": [
+      "x_map",
+      "x_diplo"
+    ],
+    "desc": "终局科技：解锁「帝国信标」——燃起狼烟让帝国找到这里，踏上归途（通关）"
+  }
+}

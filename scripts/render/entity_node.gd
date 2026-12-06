@@ -1,4 +1,9 @@
 extends Node2D
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 单个动态实体的视觉节点：精灵 + 血条 + 状态标记。
 ## 性能要点（v1.2.1）：
 ##   1. 只有人/动物/建筑/地面物资才有节点，静态植被由 FloraTileMapLayer 合批渲染；

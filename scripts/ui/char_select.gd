@@ -1,4 +1,9 @@
 extends Control
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 开局选人：从8名随机幸存者中挑选3-6名。卡片悬停微亮、选中金框徽标。
 
 signal launch(picked: Array, biome: String, difficulty: int)

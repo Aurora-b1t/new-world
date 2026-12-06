@@ -1,0 +1,29 @@
+{
+  "0": {
+    "name": "平稳发展",
+    "desc": "袭击更少更弱，病害与腐败更慢，开局物资更多。",
+    "start_mult": 1.35,
+    "raid_bonus": -1,
+    "raid_gap": 1.35,
+    "disease": 0.7,
+    "spoilage": 0.7
+  },
+  "1": {
+    "name": "荒野求生",
+    "desc": "标准体验：资源紧平衡，袭击与病害遵循设计数值。",
+    "start_mult": 1.0,
+    "raid_bonus": 0,
+    "raid_gap": 1.0,
+    "disease": 1.0,
+    "spoilage": 1.0
+  },
+  "2": {
+    "name": "铁血远征",
+    "desc": "袭击更频繁更庞大，疾病与腐败加速，开局物资紧缺。",
+    "start_mult": 0.8,
+    "raid_bonus": 1,
+    "raid_gap": 0.72,
+    "disease": 1.4,
+    "spoilage": 1.4
+  }
+}

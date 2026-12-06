@@ -1,0 +1,351 @@
+{
+  "wall_wood": {
+    "name": "木墙",
+    "cost": {
+      "wood": 4
+    },
+    "hp": 140,
+    "passable": false,
+    "sight": true,
+    "work": 4.0
+  },
+  "wall_stone": {
+    "name": "石墙",
+    "cost": {
+      "stone": 5
+    },
+    "hp": 320,
+    "passable": false,
+    "sight": true,
+    "work": 6.0
+  },
+  "door_wood": {
+    "name": "木门",
+    "cost": {
+      "wood": 4
+    },
+    "hp": 110,
+    "passable": false,
+    "sight": true,
+    "door": true,
+    "work": 4.0
+  },
+  "bed": {
+    "name": "床铺",
+    "cost": {
+      "wood": 6
+    },
+    "hp": 60,
+    "passable": true,
+    "sight": false,
+    "bed": true,
+    "work": 3.5
+  },
+  "campfire": {
+    "name": "篝火",
+    "cost": {
+      "wood": 4
+    },
+    "hp": 40,
+    "passable": true,
+    "sight": false,
+    "cook": 1.0,
+    "light": 1,
+    "work": 2.5
+  },
+  "stove": {
+    "name": "灶台",
+    "cost": {
+      "wood": 8,
+      "stone": 4
+    },
+    "hp": 80,
+    "passable": false,
+    "sight": false,
+    "cook": 1.6,
+    "light": 1,
+    "work": 6.0
+  },
+  "torch": {
+    "name": "火把",
+    "cost": {
+      "wood": 2
+    },
+    "hp": 30,
+    "passable": true,
+    "sight": false,
+    "light": 1,
+    "work": 1.2
+  },
+  "table": {
+    "name": "餐桌",
+    "cost": {
+      "wood": 5
+    },
+    "hp": 50,
+    "passable": true,
+    "sight": false,
+    "dine": true,
+    "seats": 2,
+    "work": 3.0
+  },
+  "grave": {
+    "name": "坟墓",
+    "cost": {
+      "stone": 3
+    },
+    "hp": 120,
+    "passable": false,
+    "sight": false,
+    "grave": true,
+    "work": 2.0
+  },
+  "training_dummy": {
+    "name": "训练桩",
+    "cost": {
+      "wood": 8
+    },
+    "hp": 70,
+    "passable": false,
+    "sight": false,
+    "train": true,
+    "work": 3.0
+  },
+  "research_table": {
+    "name": "制图研究台",
+    "cost": {
+      "wood": 12,
+      "stone": 4
+    },
+    "hp": 90,
+    "passable": false,
+    "sight": false,
+    "research": true,
+    "work": 8.0
+  },
+  "door_stone": {
+    "name": "石门",
+    "cost": {
+      "stone": 6
+    },
+    "hp": 260,
+    "passable": false,
+    "sight": true,
+    "door": true,
+    "work": 7.0,
+    "tech": "b_masonry"
+  },
+  "brazier": {
+    "name": "火盆",
+    "cost": {
+      "stone": 4,
+      "wood": 2
+    },
+    "hp": 60,
+    "passable": true,
+    "sight": false,
+    "light": 2,
+    "work": 3.0,
+    "tech": "b_light"
+  },
+  "trap": {
+    "name": "陷阱",
+    "cost": {
+      "wood": 4,
+      "stone": 2
+    },
+    "hp": 40,
+    "passable": true,
+    "sight": false,
+    "trap": true,
+    "work": 2.5,
+    "tech": "b_trap"
+  },
+  "sandbags": {
+    "name": "沙袋",
+    "cost": {
+      "wood": 3
+    },
+    "hp": 90,
+    "passable": true,
+    "sight": false,
+    "cover": 0.55,
+    "work": 3.0
+  },
+  "stakes": {
+    "name": "木拒马",
+    "cost": {
+      "wood": 4
+    },
+    "hp": 120,
+    "passable": false,
+    "sight": false,
+    "cover": 0.55,
+    "work": 4.0
+  },
+  "arrow_slit": {
+    "name": "射箭孔墙",
+    "cost": {
+      "wood": 2,
+      "stone": 4
+    },
+    "hp": 220,
+    "passable": false,
+    "sight": false,
+    "cover": 0.45,
+    "work": 6.0,
+    "tech": "b_masonry"
+  },
+  "caltrops": {
+    "name": "尖桩阵",
+    "cost": {
+      "wood": 2
+    },
+    "hp": 50,
+    "passable": true,
+    "sight": false,
+    "spike": true,
+    "work": 2.5
+  },
+  "smoker": {
+    "name": "熏制台",
+    "cost": {
+      "wood": 10,
+      "stone": 2
+    },
+    "hp": 80,
+    "passable": false,
+    "sight": false,
+    "craft": "smoke",
+    "light": 1,
+    "work": 7.0,
+    "tech": "s_smoke"
+  },
+  "tannery": {
+    "name": "制皮架",
+    "cost": {
+      "wood": 8
+    },
+    "hp": 60,
+    "passable": false,
+    "sight": false,
+    "craft": "tan",
+    "work": 5.0,
+    "tech": "s_tan"
+  },
+  "apothecary": {
+    "name": "药剂台",
+    "cost": {
+      "wood": 8,
+      "stone": 2
+    },
+    "hp": 70,
+    "passable": false,
+    "sight": false,
+    "craft": "apothecary",
+    "work": 6.0,
+    "tech": "m_apoth"
+  },
+  "forge": {
+    "name": "锻炉",
+    "cost": {
+      "stone": 10,
+      "wood": 6
+    },
+    "hp": 120,
+    "passable": false,
+    "sight": false,
+    "craft": "forge",
+    "light": 1,
+    "work": 9.0,
+    "tech": "i_forge"
+  },
+  "floor_wood": {
+    "name": "木地板",
+    "cost": {
+      "wood": 1
+    },
+    "hp": 40,
+    "passable": true,
+    "sight": false,
+    "floor": true,
+    "work": 0.6
+  },
+  "floor_stone": {
+    "name": "石板路",
+    "cost": {
+      "stone": 1
+    },
+    "hp": 80,
+    "passable": true,
+    "sight": false,
+    "floor": true,
+    "work": 0.8
+  },
+  "watchtower": {
+    "name": "瞭望塔",
+    "cost": {
+      "stone": 8,
+      "wood": 6
+    },
+    "hp": 320,
+    "passable": true,
+    "sight": false,
+    "light": 2,
+    "tower": true,
+    "work": 9.0,
+    "tech": "b_tower"
+  },
+  "dice_table": {
+    "name": "骰子桌",
+    "cost": {
+      "wood": 6
+    },
+    "hp": 60,
+    "passable": true,
+    "sight": false,
+    "entertain": "dice",
+    "work": 3.5
+  },
+  "lute": {
+    "name": "琴乐架",
+    "cost": {
+      "wood": 3
+    },
+    "hp": 50,
+    "passable": true,
+    "sight": false,
+    "entertain": "lute",
+    "work": 2.5
+  },
+  "surgery_table": {
+    "name": "外科手术台",
+    "cost": {
+      "wood": 12,
+      "stone": 6,
+      "cloth": 2
+    },
+    "hp": 110,
+    "passable": false,
+    "sight": false,
+    "surgery": true,
+    "work": 10.0,
+    "tech": "m_surgery"
+  },
+  "beacon": {
+    "name": "帝国信标",
+    "cost": {
+      "wood": 20,
+      "stone": 15,
+      "gold": 12,
+      "cloth": 5
+    },
+    "hp": 260,
+    "passable": false,
+    "sight": false,
+    "light": 3,
+    "beacon": true,
+    "work": 14.0,
+    "tech": "x_camp"
+  }
+}

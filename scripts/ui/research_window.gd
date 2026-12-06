@@ -1,4 +1,9 @@
 extends "res://scripts/ui/ui_window.gd"
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 研究窗口：科技树面板（按分支分组，点选设定研究目标）。
 ## 现代重制版：分支分节卡片 + 状态徽标 + 平滑进度条。
 

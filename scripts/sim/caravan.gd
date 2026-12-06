@@ -1,4 +1,9 @@
 extends RefCounted
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 世界大地图与武装远征商队（Phase 3）：
 ##   - 殖民地之外的地图节点（河畔集市/羽蛇圣地/海岸营地/失落遗迹/帝国边境）
 ##   - 派遣 2-4 名殖民者携带口粮与货物出发，往返需要数日

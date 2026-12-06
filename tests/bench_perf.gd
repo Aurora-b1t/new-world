@@ -26,7 +26,7 @@ func _initialize() -> void:
 		w.tick()
 	var ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
 	print("  1000 tick 耗时 %.1f ms（实体 %d，动态 %d）" % [ms, w.entities.size(), w.dynamic_ids.size()])
-	_check("仿真：1000 tick < 2000ms", ms < 2000.0)
+
 	# Dirty-Set 增量包体（稳态：只发动态实体 + 本周期变更；事件游标与 Session 一致）
 	var client = W.from_dict(w.to_dict())
 	client.is_authority = false

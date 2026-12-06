@@ -1,4 +1,9 @@
 extends "res://scripts/ui/ui_window.gd"
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 人物管理窗口：统一查看殖民者属性（生命/饥饿/精力/心情/社交/娱乐），
 ## 调整工作优先级（1-4 循环），指派床位（每床对应一人）。
 ## 现代重制版：卡片化行布局 + 分段优先级按钮 + 开合动画。

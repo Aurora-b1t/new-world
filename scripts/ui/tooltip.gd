@@ -1,4 +1,9 @@
 extends Control
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 悬停工具提示：跟随鼠标，展示所指实体/地块的关键信息。
 ## 现代重制版：深色卡片 + 金标题 + 出现动画（只在新目标时触发）。
 

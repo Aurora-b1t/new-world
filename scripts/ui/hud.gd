@@ -1,4 +1,9 @@
 extends CanvasLayer
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 全中文HUD（现代重制版）：
 ##   顶中：资源条 + 目标卡 / 左上：信息卡 / 右上：警报浮层（滑入淡出）
 ##   底部：殖民者卡片 + 菜单按钮 + 建造·区域·指令弹层（上滑浮出）

@@ -1,4 +1,9 @@
 extends RefCounted
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 世界核心：权威模拟（主机/单机）与客户端副本共用。
 ## tick() 只在权威端调用；客户端通过 apply_delta() 更新。
 
@@ -624,8 +629,16 @@ func _ensure_regions() -> void:
 		return
 	region_dirty = false
 	region_p = _flood_regions(0)
-	region_a = _flood_regions(1)
-	region_h = _flood_regions(2)
+	# 动物/敌对者分区按需构建：和平期只维护殖民者分区，省下两次全图泛洪
+	region_a = PackedInt32Array()
+	region_h = PackedInt32Array()
+
+## 按需要构建分区表（1=动物 2=敌对者）
+func _ensure_region_kind(kind: int) -> void:
+	if kind == 1 and region_a.is_empty():
+		region_a = _flood_regions(1)
+	elif kind == 2 and region_h.is_empty():
+		region_h = _flood_regions(2)
 
 ## 全图洪水填充分区（kind：0=人物 1=动物 2=敌对者）
 func _flood_regions(kind: int) -> PackedInt32Array:
@@ -662,6 +675,8 @@ func _flood_regions(kind: int) -> PackedInt32Array:
 ## 同一分区才能互相走通（两端都有效时才剪枝）
 func _region_reachable(from: Vector2i, to: Vector2i, kind := 0) -> bool:
 	_ensure_regions()
+	if kind != 0:
+		_ensure_region_kind(kind)
 	var reg: PackedInt32Array = region_p
 	if kind == 1:
 		reg = region_a
@@ -721,8 +736,23 @@ func _ensure_astar() -> void:
 		return
 	_astar_ver = _astar_want
 	_astar_p = _make_astar(0)
-	_astar_a = _make_astar(1)
-	_astar_h = _make_astar(2)
+	# 动物/敌对者寻路图按需构建（首次真正用到时才建，省下两次 2 万格重建）
+	_astar_a = null
+	_astar_h = null
+
+## 取某种类的 A* 图（0=人物 1=动物 2=敌对者）
+func _astar_for(kind: int) -> AStarGrid2D:
+	_ensure_astar()
+	match kind:
+		1:
+			if _astar_a == null:
+				_astar_a = _make_astar(1)
+			return _astar_a
+		2:
+			if _astar_h == null:
+				_astar_h = _make_astar(2)
+			return _astar_h
+	return _astar_p
 
 func find_path(from: Vector2i, to: Vector2i, p) -> Array:
 	var key := _fail_key(from, to)
@@ -746,7 +776,7 @@ func find_path(from: Vector2i, to: Vector2i, p) -> Array:
 		path_fail[key] = t + 40
 		return []
 	_ensure_astar()
-	var graph: AStarGrid2D = _astar_h if hostile else _astar_p
+	var graph: AStarGrid2D = _astar_for(2 if hostile else 0)
 	var ids: Array = graph.get_id_path(from, to)
 	if ids.size() > 0:
 		ids.remove_at(0)
@@ -772,7 +802,7 @@ func find_path_animal(from: Vector2i, to: Vector2i) -> Array:
 		path_fail[key] = t + 40
 		return []
 	_ensure_astar()
-	var ids2: Array = _astar_a.get_id_path(from, to)
+	var ids2: Array = _astar_for(1).get_id_path(from, to)
 	if ids2.size() > 0:
 		ids2.remove_at(0)
 	if ids2.is_empty():
@@ -2635,9 +2665,14 @@ func _prune_buffers() -> void:
 		if net != null:
 			net_host = bool(net.active) and bool(net.is_server)
 	if not net_host:
-		dirty_ids.clear()
-		new_net_ids.clear()
-		removed_ids.clear()
+		# 单机没有网络消费者，脏集合会随局长增长；但不直接清空——
+		# 测试与存档/回放仍可能用当前世界生成一次增量包。
+		if dirty_ids.size() > 10000:
+			dirty_ids.clear()
+		if new_net_ids.size() > 10000:
+			new_net_ids.clear()
+		if removed_ids.size() > 512:
+			removed_ids = removed_ids.slice(removed_ids.size() - 512)
 		net_fx.clear()
 	if flora_changed.size() > 4000:
 		flora_changed = flora_changed.slice(flora_changed.size() - 4000)

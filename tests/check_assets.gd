@@ -204,6 +204,39 @@ func _initialize() -> void:
 			"RAW_FOODS 的 %s 不是 cat=food" % raw)
 	_check(not Defs.RAW_FOODS.has("smoked_meat"),
 		"熏肉是成品，不能算生食（会导致零消耗刷炖菜）")
+	# 9) 外置数据（res://data/*.json）与 Mod 叠加样例（Sprint C）
+	var data_tables := ["items", "weapons", "buildings", "recipes", "crops",
+		"research", "animals", "biomes", "difficulties"]
+	for tname in data_tables:
+		_check(FileAccess.file_exists("res://data/%s.json" % tname), "缺少外置数据 res://data/%s.json" % tname)
+	Defs.load_data()
+	_check(Defs.ITEMS.size() == Defs.DEF_ITEMS.size(),
+		"外置 items.json 与内置表条目数不一致（%d vs %d）" % [Defs.ITEMS.size(), Defs.DEF_ITEMS.size()])
+	_check(int(Defs.ITEMS["wood"].get("stack", -1)) == int(Defs.DEF_ITEMS["wood"].stack),
+		"外置 JSON 的数字类型未按模板还原为 int（stack=%s）" % str(Defs.ITEMS["wood"].get("stack")))
+	_check(Defs.data_errors.is_empty(), "外置数据加载报错：%s" % str(Defs.data_errors))
+	# Mod 叠加：user://mods/<id>/data/items.json 深合并覆盖 + 新增条目
+	var mod_dir := "user://mods/_gate_probe/data"
+	DirAccess.make_dir_recursive_absolute(mod_dir)
+	var mod_f := FileAccess.open("%s/items.json" % mod_dir, FileAccess.WRITE)
+	if mod_f != null:
+		mod_f.store_string(JSON.stringify({
+			"wood": {"name": "木材(MOD)", "stack": 99},
+			"_gate_probe_item": {"name": "校验用物品", "stack": 1, "cat": "mat"},
+		}))
+		mod_f.close()
+		Defs.load_data()
+		_check(str(Defs.ITEMS.get("wood", {}).get("name", "")).contains("MOD"), "Mod 覆盖未生效")
+		_check(int(Defs.ITEMS.get("wood", {}).get("stack", 0)) == 99, "Mod 数值覆盖未生效")
+		_check(Defs.ITEMS.has("_gate_probe_item"), "Mod 新增条目未生效")
+		_check(Defs.mods_loaded.has("_gate_probe"), "Mod 未被登记：%s" % str(Defs.mods_loaded))
+		# 清理：删除 Mod 后必须完全恢复默认
+		DirAccess.remove_absolute("%s/items.json" % mod_dir)
+		DirAccess.remove_absolute("user://mods/_gate_probe/data")
+		DirAccess.remove_absolute("user://mods/_gate_probe")
+		Defs.load_data()
+		_check(not Defs.ITEMS.has("_gate_probe_item"), "移除 Mod 后仍残留新增条目")
+		_check(not str(Defs.ITEMS.get("wood", {}).get("name", "")).contains("MOD"), "移除 Mod 后仍残留覆盖")
 	# 输出
 	if fails.is_empty():
 		print("CHECK_ASSETS_OK 通过 %d 项检查（图集 %d 键）" % [checks, atlas.size()])

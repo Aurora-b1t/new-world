@@ -1,4 +1,9 @@
 extends Node
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## Session — 自动加载单例：持有世界、驱动tick、应用指令、存档读档。
 ## 存档为多槽位：auto=自动存档 / quick=快捷保存 / slot1..slot6=手动存档。
 

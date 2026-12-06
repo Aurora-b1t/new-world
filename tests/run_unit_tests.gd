@@ -1,4 +1,9 @@
 extends SceneTree
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖（静态成员），
+## 这里显式给脚本类起常量别名，保证脚本单独运行/被 preload 时也能解析。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 轻量单元测试（48×48 小地图夹具，目标 < 20 秒）：
 ##   godot --headless --path . -s tests/run_unit_tests.gd
 ## 覆盖 Phase 0 修复点：铁矿链、搬运送货、耗时结算、睡眠质量、房间正交泛洪、

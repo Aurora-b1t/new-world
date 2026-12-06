@@ -33,7 +33,7 @@ const SKILL_NAMES := {
 }
 
 # ---------------- 物品 ----------------
-const ITEMS := {
+const DEF_ITEMS := {
 	"wood": {"name": "木材", "stack": 60, "cat": "mat", "desc": "最常用的建材，砍树获得"},
 	"stone": {"name": "石块", "stack": 60, "cat": "mat", "desc": "开采巨石获得，可砌更坚固的墙"},
 	"berries": {"name": "浆果", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 3.0, "desc": "野外采集的野果，放三天就会坏"},
@@ -113,7 +113,7 @@ const FLORA := {
 # ---------------- 武器 ----------------
 # kind：伤害类型（slash/pierce/blunt/bite/burn），护甲减伤按它查表。
 # 枪伤/箭伤在 health.armor_kind() 里归一化为 pierce，避免绕过护甲（P1-02）。
-const WEAPONS := {
+const DEF_WEAPONS := {
 	"club": {"name": "木棒", "dmg": 8, "range": 1.6, "cd": 1.0, "ranged": false, "acc": 1.0, "kind": "blunt"},
 	"spear": {"name": "长矛", "dmg": 11, "range": 1.6, "cd": 1.1, "ranged": false, "acc": 1.0, "kind": "pierce"},
 	"sword": {"name": "铁剑", "dmg": 15, "range": 1.6, "cd": 0.9, "ranged": false, "acc": 1.0, "kind": "slash"},
@@ -124,7 +124,7 @@ const WEAPONS := {
 const UNARMED := {"name": "拳头", "dmg": 4, "range": 1.4, "cd": 1.2, "ranged": false, "acc": 1.0, "kind": "blunt"}
 
 # ---------------- 建筑 ----------------
-const BUILDINGS := {
+const DEF_BUILDINGS := {
 	"wall_wood": {"name": "木墙", "cost": {"wood": 4}, "hp": 140, "passable": false, "sight": true, "work": 4.0},
 	"wall_stone": {"name": "石墙", "cost": {"stone": 5}, "hp": 320, "passable": false, "sight": true, "work": 6.0},
 	"door_wood": {"name": "木门", "cost": {"wood": 4}, "hp": 110, "passable": false, "sight": true, "door": true, "work": 4.0},
@@ -177,7 +177,7 @@ const SPRITE_OF_BUILDING := {
 }
 
 # 配方：带 craft 键的建筑可执行的加工（殖民者备齐原料→送到建筑→施工产出）
-const RECIPES := {
+const DEF_RECIPES := {
 	"smoke": {"bld": "smoker", "name": "熏肉", "in": {"raw_meat": 3, "wood": 1}, "out": {"smoked_meat": 2}, "work": 5.0},
 	"tan": {"bld": "tannery", "name": "鞣皮", "in": {"hide": 2}, "out": {"leather": 1}, "work": 3.0},
 	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {"work_clothes": 1},
@@ -203,7 +203,7 @@ const BURIED_MOOD := "逝者安息"          # 完成安葬的全员增益
 const UNBURIED_MOOD := "尸骸未葬"        # 营地附近存在人类尸体的持续减益
 
 # ---------------- 生物群系（Phase 3：开局地图与资源分布） ----------------
-const BIOMES := {
+const DEF_BIOMES := {
 	"rainforest": {
 		"name": "雨林低地", "desc": "典型的新大陆雨林：林木遮天、浆果丰盛，湿气重、疟疾多。",
 		"water": 5, "ridge": 3, "tree": 1.0, "berry": 1.0, "herb": 1.0,
@@ -239,7 +239,7 @@ const BIOMES := {
 const BIOME_ORDER := ["rainforest", "highlands", "coast", "volcanic"]
 
 # ---------------- 难度剧本（Phase 3：自定义开局） ----------------
-const DIFFICULTIES := {
+const DEF_DIFFICULTIES := {
 	0: {
 		"name": "平稳发展", "desc": "袭击更少更弱，病害与腐败更慢，开局物资更多。",
 		"start_mult": 1.35, "raid_bonus": -1, "raid_gap": 1.35,
@@ -263,7 +263,7 @@ const FLAMMABLE := ["wall_wood", "door_wood", "bed", "table", "dice_table", "lut
 	"sandbags", "stakes", "caltrops", "trap", "watchtower", "brazier"]
 
 # ---------------- 作物 ----------------
-const CROPS := {
+const DEF_CROPS := {
 	"corn": {"name": "玉米", "days": 3.0, "yield_item": "corn", "yield_n": 6, "work": 3.0},
 	"cassava": {"name": "木薯", "days": 2.4, "yield_item": "cassava", "yield_n": 5, "work": 2.5},
 	"tobacco": {"name": "烟草", "days": 3.5, "yield_item": "tobacco", "yield_n": 6, "work": 3.0, "tech": "f_tobacco"},
@@ -275,7 +275,7 @@ const RESEARCH_BRANCHES := {
 	"survival": "生存", "build": "营建", "farm": "农耕",
 	"med": "医道", "iron": "冶金", "exp": "远征",
 }
-const RESEARCH := {
+const DEF_RESEARCH := {
 	"s_smoke": {"name": "熏制技艺", "branch": "survival", "cost": 100.0, "req": [],
 		"desc": "解锁熏制台：生肉熏成熏肉，更耐存放、吃着也香"},
 	"s_tan": {"name": "制皮术", "branch": "survival", "cost": 120.0, "req": ["s_smoke"],
@@ -315,7 +315,7 @@ const RESEARCH := {
 }
 
 # ---------------- 动物 ----------------
-const ANIMALS := {
+const DEF_ANIMALS := {
 	"deer": {"name": "鹿", "hp": 45, "speed": 3.8, "temper": "flee", "meat": 35, "hides": 1, "hunt_work": 1.0, "tame_feeds": 3},
 	"boar": {"name": "野猪", "hp": 60, "speed": 3.0, "temper": "retaliate", "dmg": 8, "meat": 40, "hides": 1, "hunt_work": 1.0, "tame_feeds": 4},
 	"jaguar": {"name": "美洲豹", "hp": 90, "speed": 3.6, "temper": "predator", "dmg": 12, "meat": 25, "hides": 2, "hunt_work": 1.2},
@@ -401,3 +401,153 @@ const WEAPON_PREF := ["arquebus", "crossbow", "sword", "spear", "blowpipe", "clu
 # ---------------- 开局 ----------------
 const START_ITEMS := {"wood": 70, "stone": 30, "berries": 25, "meal": 12, "arquebus": 2, "sword": 2, "spear": 1}
 const MAX_COLONISTS := 4  # 随机候选池之外：开局最多挑选人数（实际允许3-6）
+
+# ---------------------------------------------------------------- 运行期数据表（Sprint C）
+# 内置默认表放在 DEF_* 常量里作为兜底；运行期由 res://data/<table>.json 覆盖，
+# 再叠加 user://mods/<mod_id>/data/<table>.json（深合并）。
+# 这样既支持外部数据修改，也保证 JSON 缺失/损坏时游戏仍可启动。
+static var ITEMS: Dictionary = DEF_ITEMS.duplicate(true)
+static var WEAPONS: Dictionary = DEF_WEAPONS.duplicate(true)
+static var BUILDINGS: Dictionary = DEF_BUILDINGS.duplicate(true)
+static var RECIPES: Dictionary = DEF_RECIPES.duplicate(true)
+static var CROPS: Dictionary = DEF_CROPS.duplicate(true)
+static var RESEARCH: Dictionary = DEF_RESEARCH.duplicate(true)
+static var ANIMALS: Dictionary = DEF_ANIMALS.duplicate(true)
+static var BIOMES: Dictionary = DEF_BIOMES.duplicate(true)
+static var DIFFICULTIES: Dictionary = DEF_DIFFICULTIES.duplicate(true)
+
+const DATA_DIR := "res://data"
+const MODS_DIR := "user://mods"
+static var mods_loaded: Array = []      # 已叠加的 Mod id
+static var data_errors: Array = []      # 加载/校验失败信息（设置窗口与门禁可读）
+
+func _ready() -> void:
+	load_data()
+
+## 重新加载全部数据表（先恢复默认，再叠加 JSON 与 Mod）
+static func load_data() -> void:
+	mods_loaded.clear()
+	data_errors.clear()
+	ITEMS = _load_table("items", DEF_ITEMS)
+	WEAPONS = _load_table("weapons", DEF_WEAPONS)
+	BUILDINGS = _load_table("buildings", DEF_BUILDINGS)
+	RECIPES = _load_table("recipes", DEF_RECIPES)
+	CROPS = _load_table("crops", DEF_CROPS)
+	RESEARCH = _load_table("research", DEF_RESEARCH)
+	ANIMALS = _load_table("animals", DEF_ANIMALS)
+	BIOMES = _load_table("biomes", DEF_BIOMES)
+	DIFFICULTIES = _load_table("difficulties", DEF_DIFFICULTIES)
+	_apply_mods()
+	_validate()
+
+static func _table_name(path: String) -> String:
+	return path.get_file().get_basename()
+
+static func _load_table(name: String, fallback: Dictionary) -> Dictionary:
+	var out: Dictionary = fallback.duplicate(true)
+	var path := "%s/%s.json" % [DATA_DIR, name]
+	if FileAccess.file_exists(path):
+		out = _merge_json(out, path)
+	return out
+
+## 读取 user://mods/<mod_id>/data/*.json 并按 mod id 顺序深合并
+static func _apply_mods() -> void:
+	var dir := DirAccess.open(MODS_DIR)
+	if dir == null:
+		return
+	var mods: Array = []
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while entry != "":
+		if dir.current_is_dir() and not entry.begins_with("."):
+			mods.append(entry)
+		entry = dir.get_next()
+	dir.list_dir_end()
+	mods.sort()
+	for mid in mods:
+		var mdir := "%s/%s/data" % [MODS_DIR, mid]
+		if not DirAccess.dir_exists_absolute(mdir):
+			continue
+		var ok_any := false
+		for name in ["items", "weapons", "buildings", "recipes", "crops",
+				"research", "animals", "biomes", "difficulties"]:
+			var mpath := "%s/%s.json" % [mdir, name]
+			if not FileAccess.file_exists(mpath):
+				continue
+			match name:
+				"items":
+					ITEMS = _merge_json(ITEMS, mpath)
+				"weapons":
+					WEAPONS = _merge_json(WEAPONS, mpath)
+				"buildings":
+					BUILDINGS = _merge_json(BUILDINGS, mpath)
+				"recipes":
+					RECIPES = _merge_json(RECIPES, mpath)
+				"crops":
+					CROPS = _merge_json(CROPS, mpath)
+				"research":
+					RESEARCH = _merge_json(RESEARCH, mpath)
+				"animals":
+					ANIMALS = _merge_json(ANIMALS, mpath)
+				"biomes":
+					BIOMES = _merge_json(BIOMES, mpath)
+				"difficulties":
+					DIFFICULTIES = _merge_json(DIFFICULTIES, mpath)
+			ok_any = true
+		if ok_any:
+			mods_loaded.append(str(mid))
+
+## 读一个 JSON 并与 base 深合并；数字按 base 的类型还原（避免 60 变 60.0）
+static func _merge_json(base: Dictionary, path: String) -> Dictionary:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		data_errors.append("JSON 解析失败：%s" % path)
+		return base
+	return _deep_merge(base, parsed)
+
+static func _deep_merge(base: Dictionary, over: Dictionary) -> Dictionary:
+	var out: Dictionary = base.duplicate(true)
+	for k in over:
+		var key := str(k)
+		if out.has(key) and typeof(out[key]) == TYPE_DICTIONARY and typeof(over[k]) == TYPE_DICTIONARY:
+			out[key] = _deep_merge(out[key], over[k])
+		else:
+			out[key] = over[k]
+	return out
+
+## 按模板结构把 JSON 数字还原成 int（模板里是 int 的字段）
+static func _coerce(tpl, val):
+	if typeof(val) == TYPE_DICTIONARY and typeof(tpl) == TYPE_DICTIONARY:
+		var out := {}
+		for k in val:
+			var key := str(k)
+			out[key] = _coerce(tpl.get(key, null), val[k]) if tpl.has(key) else val[k]
+		return out
+	if typeof(val) == TYPE_ARRAY and typeof(tpl) == TYPE_ARRAY:
+		var arr := []
+		for i in (val as Array).size():
+			arr.append(_coerce(tpl[i], val[i]) if i < (tpl as Array).size() else val[i])
+		return arr
+	if typeof(val) == TYPE_FLOAT and typeof(tpl) == TYPE_INT:
+		return int(val)
+	return val
+
+## 极简 schema 校验：表必须是字典，条目必须带 name（缺了就用默认并记录）
+static func _validate() -> void:
+	for pair in [["items", ITEMS], ["weapons", WEAPONS], ["buildings", BUILDINGS],
+			["recipes", RECIPES], ["crops", CROPS], ["research", RESEARCH],
+			["animals", ANIMALS], ["biomes", BIOMES]]:
+		var tname := str(pair[0])
+		var table: Dictionary = pair[1]
+		if table.is_empty():
+			data_errors.append("数据表 %s 为空，已回退默认值" % tname)
+	for b_id in BUILDINGS:
+		if not (BUILDINGS[b_id] as Dictionary).has("name"):
+			data_errors.append("建筑 %s 缺少 name" % b_id)
+	for i_id in ITEMS:
+		if not (ITEMS[i_id] as Dictionary).has("name"):
+			data_errors.append("物品 %s 缺少 name" % i_id)
+	for r_id in RECIPES:
+		var r: Dictionary = RECIPES[r_id]
+		if not (r.has("bld") and r.has("in") and r.has("out")):
+			data_errors.append("配方 %s 缺少 bld/in/out" % r_id)

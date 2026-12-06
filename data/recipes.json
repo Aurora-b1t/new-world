@@ -1,0 +1,134 @@
+{
+  "smoke": {
+    "bld": "smoker",
+    "name": "熏肉",
+    "in": {
+      "raw_meat": 3,
+      "wood": 1
+    },
+    "out": {
+      "smoked_meat": 2
+    },
+    "work": 5.0
+  },
+  "tan": {
+    "bld": "tannery",
+    "name": "鞣皮",
+    "in": {
+      "hide": 2
+    },
+    "out": {
+      "leather": 1
+    },
+    "work": 3.0
+  },
+  "clothes": {
+    "bld": "tannery",
+    "name": "缝衣",
+    "in": {
+      "leather": 3
+    },
+    "out": {
+      "work_clothes": 1
+    },
+    "mood": [
+      "穿上新衣",
+      6.0,
+      1.0
+    ],
+    "work": 5.0
+  },
+  "leather_coat": {
+    "bld": "tannery",
+    "name": "缝皮衣",
+    "in": {
+      "leather": 3
+    },
+    "out": {
+      "leather_coat": 1
+    },
+    "work": 6.0
+  },
+  "leather_armor": {
+    "bld": "tannery",
+    "name": "制皮甲",
+    "in": {
+      "leather": 4,
+      "hide": 2
+    },
+    "out": {
+      "leather_armor": 1
+    },
+    "work": 8.0
+  },
+  "apothecary": {
+    "bld": "apothecary",
+    "name": "熬药",
+    "in": {
+      "herbs": 2,
+      "cloth": 1
+    },
+    "out": {
+      "medicine": 1
+    },
+    "work": 5.0
+  },
+  "forge_sword": {
+    "bld": "forge",
+    "name": "锻剑",
+    "in": {
+      "iron": 2,
+      "wood": 1
+    },
+    "out": {
+      "sword": 1
+    },
+    "work": 8.0
+  },
+  "forge_crossbow": {
+    "bld": "forge",
+    "name": "制弩",
+    "in": {
+      "wood": 2,
+      "leather": 1
+    },
+    "out": {
+      "crossbow": 1
+    },
+    "work": 8.0
+  },
+  "forge_arquebus": {
+    "bld": "forge",
+    "name": "锻枪",
+    "in": {
+      "iron": 3,
+      "wood": 2
+    },
+    "out": {
+      "arquebus": 1
+    },
+    "work": 10.0
+  },
+  "forge_breastplate": {
+    "bld": "forge",
+    "name": "打制胸甲",
+    "in": {
+      "iron": 3
+    },
+    "out": {
+      "iron_breastplate": 1
+    },
+    "work": 9.0
+  },
+  "forge_morion": {
+    "bld": "forge",
+    "name": "打制钢盔",
+    "in": {
+      "iron": 2
+    },
+    "out": {
+      "morion": 1
+    },
+    "work": 6.0
+  }
+}

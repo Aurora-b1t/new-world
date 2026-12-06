@@ -1,4 +1,9 @@
 extends Node2D
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
+## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 游戏世界渲染：瓦片地图、实体节点、镜头、选择框、指令、特效、昼夜。
 
 const TILE := 32

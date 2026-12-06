@@ -1,4 +1,9 @@
 extends SceneTree
+
+## 数据表运行期可被 res://data/*.json 与 Mod 覆盖（静态成员），
+## 这里显式给脚本类起常量别名，保证脚本单独运行/被 preload 时也能解析。
+const Defs := preload("res://scripts/data/defs.gd")
+
 ## 一次性冒烟测试：真实启动对局 + HUD，验证 UI 脚本运行时无错误。
 
 func _initialize() -> void:
