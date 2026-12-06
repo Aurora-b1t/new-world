@@ -61,6 +61,22 @@ const ITEMS := {
 	"fish": {"name": "生鱼", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 1.5, "desc": "池塘捕来的鱼，一天半就会坏，炖煮后更香"},
 	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "shelf": 6.0, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
 	"rotten": {"name": "腐坏食物", "stack": 40, "cat": "waste", "desc": "已经变质，不能再吃（可堆在倾倒区）"},
+	# ── 服装与护甲（Phase 2）：slot=body/head，armor 为各类伤害减免比例，dur 为耐久
+	"work_clothes": {"name": "亚麻工装", "stack": 10, "cat": "apparel", "slot": "body",
+		"dur": 60, "armor": {"slash": 0.08, "pierce": 0.05, "blunt": 0.04, "bite": 0.10, "burn": 0.05},
+		"rain": 0.5, "desc": "布料缝制的工装：挡雨、御寒，聊胜于无"},
+	"leather_coat": {"name": "熟皮外衣", "stack": 10, "cat": "apparel", "slot": "body",
+		"dur": 90, "armor": {"slash": 0.22, "pierce": 0.12, "blunt": 0.10, "bite": 0.20, "burn": 0.08},
+		"rain": 0.7, "desc": "鞣制皮革外衣，能挡住刀刃与爪牙"},
+	"leather_armor": {"name": "皮甲", "stack": 10, "cat": "apparel", "slot": "body",
+		"dur": 130, "armor": {"slash": 0.35, "pierce": 0.25, "blunt": 0.18, "bite": 0.20, "burn": 0.12},
+		"desc": "多层硬皮甲，兼顾灵活与防护"},
+	"iron_breastplate": {"name": "西班牙铁胸甲", "stack": 6, "cat": "apparel", "slot": "body",
+		"dur": 180, "armor": {"slash": 0.42, "pierce": 0.52, "blunt": 0.28, "bite": 0.35, "burn": 0.15},
+		"desc": "旧大陆带来的铁胸甲，几乎是火绳枪的克星"},
+	"morion": {"name": "莫里翁钢盔", "stack": 6, "cat": "apparel", "slot": "head",
+		"dur": 120, "armor": {"slash": 0.40, "pierce": 0.45, "blunt": 0.30, "bite": 0.25, "burn": 0.18},
+		"desc": "带高脊的钢盔，护住头部要害"},
 }
 
 const SPRITE_OF_ITEM := {
@@ -73,6 +89,9 @@ const SPRITE_OF_ITEM := {
 	"smoked_meat": "it_smoked_meat", "leather": "it_leather", "cloth": "it_cloth",
 	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
 	"fish": "it_fish", "egg": "it_egg", "rotten": "it_hide",
+	"work_clothes": "it_cloth", "leather_coat": "it_leather",
+	"leather_armor": "it_leather", "iron_breastplate": "it_iron",
+	"morion": "it_iron",
 }
 
 # ---------------- 植被（世界物件，可点选查看） ----------------
@@ -121,9 +140,10 @@ const BUILDINGS := {
 	"watchtower": {"name": "瞭望塔", "cost": {"stone": 8, "wood": 6}, "hp": 320, "passable": true, "sight": false, "light": 2, "tower": true, "work": 9.0, "tech": "b_tower"},
 	"dice_table": {"name": "骰子桌", "cost": {"wood": 6}, "hp": 60, "passable": true, "sight": false, "entertain": "dice", "work": 3.5},
 	"lute": {"name": "琴乐架", "cost": {"wood": 3}, "hp": 50, "passable": true, "sight": false, "entertain": "lute", "work": 2.5},
+	"surgery_table": {"name": "外科手术台", "cost": {"wood": 12, "stone": 6, "cloth": 2}, "hp": 110, "passable": false, "sight": false, "surgery": true, "work": 10.0, "tech": "m_surgery"},
 	"beacon": {"name": "帝国信标", "cost": {"wood": 20, "stone": 15, "gold": 12, "cloth": 5}, "hp": 260, "passable": false, "sight": false, "light": 3, "beacon": true, "work": 14.0, "tech": "x_camp"},
 }
-const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "watchtower", "floor_wood", "floor_stone", "beacon"]
+const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon"]
 
 const SPRITE_OF_BUILDING := {
 	"wall_wood": "b_wall_wood", "wall_stone": "b_wall_stone", "door_wood": "b_door",
@@ -133,7 +153,7 @@ const SPRITE_OF_BUILDING := {
 	"trap": "b_trap", "smoker": "b_smoker", "tannery": "b_tannery",
 	"apothecary": "b_apothecary", "forge": "b_forge",
 	"floor_wood": "f_floor_wood", "floor_stone": "f_floor_stone",
-	"watchtower": "b_watchtower", "beacon": "b_beacon",
+	"watchtower": "b_watchtower", "beacon": "b_beacon", "surgery_table": "b_table",
 	"dice_table": "b_dice", "lute": "b_lute",
 }
 
@@ -141,17 +161,22 @@ const SPRITE_OF_BUILDING := {
 const RECIPES := {
 	"smoke": {"bld": "smoker", "name": "熏肉", "in": {"raw_meat": 3, "wood": 1}, "out": {"smoked_meat": 2}, "work": 5.0},
 	"tan": {"bld": "tannery", "name": "鞣皮", "in": {"hide": 2}, "out": {"leather": 1}, "work": 3.0},
-	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {},
+	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {"work_clothes": 1},
 		"mood": ["穿上新衣", 6.0, 1.0], "work": 5.0},
+	"leather_coat": {"bld": "tannery", "name": "缝皮衣", "in": {"leather": 3}, "out": {"leather_coat": 1}, "work": 6.0},
+	"leather_armor": {"bld": "tannery", "name": "制皮甲", "in": {"leather": 4, "hide": 2}, "out": {"leather_armor": 1}, "work": 8.0},
 	"apothecary": {"bld": "apothecary", "name": "熬药", "in": {"herbs": 2, "cloth": 1}, "out": {"medicine": 1}, "work": 5.0},
 	"forge_sword": {"bld": "forge", "name": "锻剑", "in": {"iron": 2, "wood": 1}, "out": {"sword": 1}, "work": 8.0},
 	"forge_crossbow": {"bld": "forge", "name": "制弩", "in": {"wood": 2, "leather": 1}, "out": {"crossbow": 1}, "work": 8.0},
 	"forge_arquebus": {"bld": "forge", "name": "锻枪", "in": {"iron": 3, "wood": 2}, "out": {"arquebus": 1}, "work": 10.0},
+	"forge_breastplate": {"bld": "forge", "name": "打制胸甲", "in": {"iron": 3}, "out": {"iron_breastplate": 1}, "work": 9.0},
+	"forge_morion": {"bld": "forge", "name": "打制钢盔", "in": {"iron": 2}, "out": {"morion": 1}, "work": 6.0},
 }
 const RECIPE_TECH := {
 	"smoke": "s_smoke", "tan": "s_tan", "clothes": "s_tan",
+	"leather_coat": "s_tan", "leather_armor": "s_tan",
 	"apothecary": "m_apoth", "forge_sword": "i_forge", "forge_crossbow": "i_forge",
-	"forge_arquebus": "i_powder",
+	"forge_arquebus": "i_powder", "forge_breastplate": "i_forge", "forge_morion": "i_forge",
 }
 
 # 心情事件文案
@@ -275,9 +300,11 @@ const JOB_LABELS := {
 	"research": "研究中", "craft_smoke": "熏制", "craft_tan": "鞣皮",
 	"craft_clothes": "缝制衣物", "craft_apothecary": "熬制药剂",
 	"craft_forge_sword": "锻剑", "craft_forge_crossbow": "制弩",
-	"craft_forge_arquebus": "锻枪",
+	"craft_forge_arquebus": "锻枪", "craft_leather_coat": "缝皮衣",
+	"craft_leather_armor": "制皮甲", "craft_forge_breastplate": "打制胸甲",
+	"craft_forge_morion": "打制钢盔",
 	"chat": "与人交谈", "recreate": "消遣中",
-	"firefight": "扑灭野火",
+	"firefight": "扑灭野火", "equip_gear": "更换护甲",
 }
 
 # ---------------- 心情与社交 ----------------

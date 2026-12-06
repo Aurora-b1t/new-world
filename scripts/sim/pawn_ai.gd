@@ -4,9 +4,13 @@ extends RefCounted
 
 const DT := 0.1
 const AI := preload("res://scripts/sim/pawn_ai.gd")
+const Health := preload("res://scripts/sim/health.gd")
 
 static func tick(w, p) -> void:
 	if p.dead:
+		return
+	# 健康系统：流血/愈合/感染/疾病（可能致死）
+	if Health.tick(w, p):
 		return
 	if not p.sleeping and not p.downed and not w.pawn_can_enter(p.cell, p):
 		_escape_entombed(w, p)
@@ -131,6 +135,8 @@ static func _mood_tick(w, p) -> void:
 	# 营地附近有未安葬的尸体：持续不安
 	if w.unburied_corpse_near_home():
 		target -= 6.0
+	# 伤病：疼痛、感染与疾病会持续磨人
+	target += Health.mood_delta(p)
 	var in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id) \
 			and int(w.entities[p.bed_id].bed_user) == int(p.id)
 	if p.sleeping:
@@ -632,6 +638,8 @@ static func _job_tick(w, p) -> void:
 			_do_recreate(w, p)
 		"equip":
 			_do_equip(w, p)
+		"equip_gear":
+			_do_equip_gear(w, p)
 		"construct":
 			_do_construct(w, p)
 		"deconstruct":
@@ -684,6 +692,14 @@ static func _job_tick(w, p) -> void:
 			p.job = {}
 
 static func _think(w, p) -> void:
+	# 更好的护甲：空闲时自动去捡（与自动换武器同优先级）
+	if p.faction == 0:
+		var gslot: String = _gear_upgrade_slot(w, p)
+		if gslot != "":
+			var gid: int = w.find_best_gear(p.pos, gslot, p)
+			if gid != 0 and not _nav_failed(p, gid, w.t):
+				p.job = {"type": "equip_gear", "target": gid, "slot": gslot, "stage": "goto"}
+				return
 	if p.faction == 0 and _want_better_weapon(w, p):
 		var wid: int = w.find_best_weapon(p.pos, p.weapon)
 		# 之前去拿过但走不到的武器：不再反复尝试，安心干活
@@ -749,6 +765,41 @@ static func _progress(w, p) -> bool:
 	return false
 
 # ---- 各任务执行 ----
+## 有空位/更优护甲可捡时返回槽位（body/head），否则 ""
+static func _gear_upgrade_slot(w, p) -> String:
+	for slot in ["body", "head"]:
+		if w.find_best_gear(p.pos, str(slot), p) != 0:
+			return str(slot)
+	return ""
+
+## 装备护甲：走到物品旁，换下旧护甲并穿上新护甲
+static func _do_equip_gear(w, p) -> void:
+	var it = w.entities.get(p.job.target)
+	if it == null or it.etype != "item" \
+			or str(Defs.ITEMS.get(str(it.item_id), {}).get("cat", "")) != "apparel":
+		_abort(w, p)
+		return
+	if p.cell == it.cell and p.path.is_empty():
+		var slot_now: String = str(Defs.ITEMS[it.item_id].get("slot", ""))
+		var old: String = p.body_item if slot_now == "body" else p.head_item
+		var slot: String = Health.equip_gear(p, str(it.item_id))
+		if slot == "":
+			_abort(w, p)
+			return
+		# 换下的旧装备放回地面
+		if old != "":
+			w.add_item(old, 1, p.cell)
+		w.remove_entity(it)
+		_abort(w, p)
+		return
+	if p.path.is_empty():
+		var dst: Vector2i = it.cell if w.pawn_can_enter(it.cell, p) else w.nearest_adjacent(it.cell, p.cell)
+		if dst == Vector2i(-1, -1):
+			_abort(w, p)
+			return
+		if not _goto(w, p, dst):
+			return
+
 static func _do_equip(w, p) -> void:
 	var it = w.entities.get(p.job.target)
 	if it == null or it.etype != "item":
@@ -810,6 +861,7 @@ static func _eat_fetch(w, p) -> void:
 					w.apply_mood_buff(p, "吃了顿好的", 8.0, 0.5)
 				else:
 					w.apply_mood_buff(p, "生食难咽", -3.0, 0.25)
+					_maybe_food_poison(w, p, str(it.item_id))
 				w.take_from_item(it, 1)
 				if w.rng.randf() < 0.3:
 					w.push_event("%s 匆匆吃了一顿。" % p.display_name(), "info", false)
@@ -916,6 +968,7 @@ static func _eat_consume(w, p) -> void:
 				w.push_event("%s 匆匆吃了一顿。" % p.display_name(), "info", false)
 	else:
 		w.apply_mood_buff(p, "生食难咽", -3.0, 0.25)
+		_maybe_food_poison(w, p, item_id)
 		if w.rng.randf() < 0.2:
 			w.push_event("%s 凑合吃了点生的。" % p.display_name(), "info", false)
 	# 只吃一份：搬运途中的整堆口粮不会被一顿吃完
@@ -952,6 +1005,12 @@ static func _apply_buff_refresh(w, p, txt: String, val: float, days: float) -> v
 			b.until = int(w.t) + int(w.DAY_TICKS * days)
 			return
 	w.apply_mood_buff(p, txt, val, days)
+
+## 生食/生鱼有食物中毒风险（健康系统）
+static func _maybe_food_poison(w, p, item_id: String) -> void:
+	if (item_id == "raw_meat" or item_id == "fish") and w.rng.randf() < 0.06:
+		Health.add_disease(p, "food_poison", 0.5)
+		w.push_event("%s 吃了生食，闹起了肚子。" % p.display_name(), "warn", false)
 
 # ---------------------------------------------------------------- 社交与消遣
 ## 闲时决策：先顾娱乐（快空了才去），再找人攀谈。返回 true 表示已接下微任务。

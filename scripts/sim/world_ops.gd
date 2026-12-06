@@ -4,6 +4,14 @@ extends RefCounted
 ## 所有函数以显式 w（SimWorld）参数工作，便于单独测试与维护。
 
 const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
+const Health := preload("res://scripts/sim/health.gd")
+
+## 是否存在已建成的外科手术台
+static func _has_surgery_table(w) -> bool:
+	for b in w.bld_list:
+		if b.state == "ok" and bool(Defs.BUILDINGS.get(b.def_id, {}).get("surgery", false)):
+			return true
+	return false
 
 static func exec_op(w, cmd: Dictionary) -> void:
 	var op: String = cmd.get("op", "")
@@ -118,6 +126,39 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					w.push_event("避难警报！非战斗平民将撤入安全区。", "warn")
 				else:
 					w.push_event("解除避难，平民恢复日常活动。", "info", false)
+		"surgery":
+			# 外科手术：为残废部位安装 16 世纪义肢（需外科手术台 + 材料）
+			var ps = w.entities.get(int(cmd.get("pawn", 0)))
+			if ps != null and ps.etype == "pawn" and int(ps.faction) == 0 and not ps.dead:
+				var part := str(cmd.get("part", ""))
+				if (part in Health.PARTS) \
+						and float(ps.health_parts.get(part, 1.0)) <= 0.0 \
+						and not ps.prosthetics.has(part):
+					if not _has_surgery_table(w):
+						w.push_event("需要先建造「外科手术台」才能做手术。", "warn", false)
+					else:
+						var cost := {}
+						if str(part).contains("leg"):
+							cost = {"wood": 2}
+						elif str(part).contains("arm"):
+							cost = {"iron": 2}
+						else:
+							cost = {"cloth": 1}
+						var mats_ok := true
+						for k in cost:
+							if w.count_item(str(k)) < int(cost[k]):
+								mats_ok = false
+								break
+						if not mats_ok:
+							w.push_event("安装义肢的材料不足。", "warn", false)
+						else:
+							for k in cost:
+								w.remove_items(str(k), int(cost[k]))
+							Health.install_prosthetic(ps, part)
+							w.apply_mood_buff(ps, "装上义肢", 4.0, 0.6)
+							w.push_event("%s 的%s装上了%s。" % [ps.display_name(),
+								Health.PART_NAMES[part], Health.prosthetic_name(str(ps.prosthetics[part]))],
+								"info")
 		"tame":
 			var tid := int(cmd.id)
 			if bool(cmd.on) and w.entities.has(tid) and w.entities[tid].etype == "animal":

@@ -172,6 +172,27 @@ func _initialize() -> void:
 				print("SMOKE_FAIL stock context menu")
 				quit(1)
 				return
+		# ── Phase 2 健康系统：受伤殖民者的信息卡与客户端同步 ──
+		var victim = w.entities[w.colonists[0]]
+		w.apply_damage(victim, 18.0, w.entities[w.colonists[1]])
+		main.game_view.selection = [int(victim.id)]
+		main.hud.on_selection_changed()
+		main.hud._refresh_info()
+		print("SMOKE_HEALTH_OK injuries=", victim.injuries.size())
+		if victim.injuries.is_empty():
+			print("SMOKE_FAIL health injury missing")
+			quit(1)
+			return
+		# 客户端信息卡：健康字段必须同步
+		var health_client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+		health_client.is_authority = false
+		health_client.apply_delta(w.delta_dict(-1))
+		w.net_ack()
+		var hv = health_client.entities.get(int(victim.id))
+		if hv == null or hv.injuries.size() != victim.injuries.size():
+			print("SMOKE_FAIL health net sync")
+			quit(1)
+			return
 		print("SMOKE_PHASE0_OK")
 	# 退出前释放世界/渲染/UI，保证 ObjectDB 零泄漏（KPI：leaked == 0）
 	var gv = main.game_view if main != null else null

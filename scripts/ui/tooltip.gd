@@ -3,6 +3,7 @@ extends Control
 ## 现代重制版：深色卡片 + 金标题 + 出现动画（只在新目标时触发）。
 
 const TU := preload("res://scripts/ui/theme_util.gd")
+const Health := preload("res://scripts/sim/health.gd")
 
 var hud
 var panel: PanelContainer
@@ -14,6 +15,7 @@ const TERRAIN_NAMES := ["草地", "丛林", "泥地", "水面", "岩壁"]
 const CAT_NAMES := {
 	"mat": "材料", "food": "生食", "meal": "熟食", "medicine": "药品",
 	"weapon": "武器", "luxury": "贵重", "corpse": "尸体", "waste": "废弃物",
+	"apparel": "服饰",
 }
 const PRI_NAMES := {1: "低", 2: "普通", 3: "重要", 4: "紧急"}
 
@@ -69,6 +71,13 @@ func refresh() -> void:
 							parts.append(Defs.TRAITS[t].name)
 						lines.append("特性：" + "、".join(parts))
 					lines.append(str(e.job_label) if str(e.job_label) != "" else "空闲")
+					lines.append("装备：" + Health.outfit_text(e))
+					if Health.injured(e) or not e.diseases.is_empty():
+						lines.append("健康：" + Health.parts_summary(e))
+						if Health.injured(e):
+							lines.append(Health.injuries_text(e))
+						if not e.diseases.is_empty():
+							lines.append("疾病：" + Health.diseases_text(e))
 				elif int(e.faction) == 1:
 					title = "部落袭击者"
 					lines.append("生命 %d/%d" % [int(ceil(e.hp)), int(e.max_hp)])
@@ -126,6 +135,16 @@ func refresh() -> void:
 					if Defs.WEAPONS.has(e.item_id):
 						var wd: Dictionary = Defs.WEAPONS[e.item_id]
 						lines.append("伤害 %d · 射程 %s · %s" % [int(wd.dmg), "近战" if not wd.ranged else str(wd.range) + "格", "命中率%d%%" % int(wd.acc * 100)])
+					if def.get("cat", "") == "apparel":
+						var arm: Dictionary = def.get("armor", {})
+						lines.append("护甲：近战减伤 %d%% · 远程减伤 %d%% · 耐久 %d" % [
+							int((float(arm.get("slash", 0.0)) + float(arm.get("pierce", 0.0))) * 50.0),
+							int(float(arm.get("pierce", 0.0)) * 100.0),
+							int(def.get("dur", 0))])
+						if str(def.get("slot", "")) == "head":
+							lines.append("头部护具（自动装备）")
+						else:
+							lines.append("身体护具（自动装备）")
 					if w.stock_zones.has(e.cell):
 						lines.append("位于储物区")
 			"bld":

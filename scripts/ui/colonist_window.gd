@@ -3,6 +3,7 @@ extends "res://scripts/ui/ui_window.gd"
 ## 调整工作优先级（1-4 循环），指派床位（每床对应一人）。
 ## 现代重制版：卡片化行布局 + 分段优先级按钮 + 开合动画。
 
+const Health := preload("res://scripts/sim/health.gd")
 
 var hud
 var scroll: ScrollContainer
@@ -422,6 +423,13 @@ func _status_of(p) -> String:
 			bed_txt = "睡觉中（自己床上）"
 		return bed_txt
 	var s := str(p.job_label) if str(p.job_label) != "" else "空闲"
+	if int(p.faction) == 0:
+		if Health.bleeding(p) > 0.0:
+			s += " ｜ 流血中"
+		elif Health.injured(p):
+			s += " ｜ 受伤"
+		if not p.diseases.is_empty():
+			s += " ｜ " + Health.diseases_text(p)
 	if p.drafted:
 		s += "（征召中）"
 	if not p.carried.is_empty():

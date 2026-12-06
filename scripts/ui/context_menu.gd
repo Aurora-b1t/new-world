@@ -107,7 +107,7 @@ func _add_cell_items(w, gv, cell: Vector2i, exclude_item := "") -> void:
 ## 储物区过滤与优先级（作用于与点击格连通的一整片储物区）
 const STOCK_CATS := [["mat", "材料"], ["food", "生食"], ["meal", "熟食"],
 	["medicine", "药品"], ["weapon", "武器"], ["luxury", "贵重"],
-	["corpse", "尸体"], ["waste", "废弃物"]]
+	["corpse", "尸体"], ["waste", "废弃物"], ["apparel", "服饰"]]
 const STOCK_PRI_NAMES := {1: "低", 2: "普通", 3: "重要", 4: "紧急"}
 
 func _stock_items(w, cell: Vector2i) -> void:

@@ -39,6 +39,9 @@ func _initialize() -> void:
 	_test_stock_filters()
 	_test_schedule()
 	_test_shelter_area()
+	_test_health()
+	_test_armor()
+	_test_surgery()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -84,6 +87,11 @@ func _test_world_defaults() -> void:
 # ---------------------------------------------------------------- P0-01 铁矿
 func _test_iron_mining() -> void:
 	var w = _mk_world(7001)
+	# 清掉美洲豹等捕食者并冻结事件导演：避免随机袭击/伤病影响采铁产出断言
+	for e in w.all_of_etype("animal"):
+		if e.temper == "predator":
+			w.remove_entity(e)
+	w.director = {"raid_at": 1 << 30, "event_at": 1 << 30, "last_raid": 0}
 	w.research_done.append("i_iron")
 	# 找一块铁矿脉（没有就人造一块）
 	var iron = null
@@ -680,3 +688,153 @@ func _test_shelter_area() -> void:
 	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
 	_check("安全区：存档往返保留区域", w2.activity_area.size() == w.activity_area.size())
 	_check("安全区：存档往返保留避难状态", w2.shelter == w.shelter)
+
+# ---------------------------------------------------------------- Phase 2：健康与伤病
+func _test_health() -> void:
+	var w = _mk_world(7109)
+	var H = load("res://scripts/sim/health.gd")
+	var p = w.entities[w.colonists[0]]
+	_check("健康：6 个部位初始化", p.health_parts.size() == 6)
+	var attacker = w.entities[w.colonists[1]]
+	attacker.weapon = "arquebus"
+	var hp0 := float(p.hp)
+	w.apply_damage(p, 25.0, attacker)
+	_check("健康：受伤生成伤口", not p.injuries.is_empty())
+	_check("健康：枪伤会流血", H.bleeding(p) > 0.0)
+	_run_ticks(w, 100)
+	_check("健康：流血持续掉血", float(p.hp) < hp0)
+	var bleed_before: float = H.bleeding(p)
+	var doctor = w.entities[w.colonists[2]]
+	w.finish_tend(doctor, p, "herbs")
+	_check("健康：包扎后止血", H.bleeding(p) < bleed_before)
+	# 感染与治疗
+	p.injuries[0]["inf"] = 0.8
+	var inf_before := float(p.injuries[0].inf)
+	w.finish_tend(doctor, p, "medicine")
+	_check("健康：治疗降低感染", float(p.injuries[0].get("inf", 0.0)) < inf_before)
+	# 热带病：掉血并在疗程结束后痊愈
+	H.add_disease(p, "malaria", 0.2)
+	_check("健康：可染上疟疾", p.diseases.has("malaria"))
+	var hp_d := float(p.hp)
+	_run_ticks(w, 600)
+	_check("健康：疟疾会掉血并痊愈", float(p.hp) <= hp_d and not p.diseases.has("malaria"))
+	# 残废部位影响能力（先恢复全部部位与伤口，排除随机命中部位的干扰）
+	for part in H.PARTS:
+		p.health_parts[part] = float(H.PART_MAX[part])
+	p.injuries = []
+	var wm0: float = p.work_mult("construct")
+	p.health_parts["l_arm"] = 0.0
+	_check("健康：残臂降低工作速度", p.work_mult("construct") < wm0)
+	var ms0: float = p.move_speed()
+	p.health_parts["l_leg"] = 0.0
+	_check("健康：残腿降低移动速度", p.move_speed() < ms0)
+	# 存档 & 增量同步（在死亡用例之前验证）
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("健康：存档往返保留伤口", p2 != null and p2.injuries.size() == p.injuries.size())
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	var cp = client.entities.get(p.id)
+	_check("健康：增量同步伤口与疾病", cp != null and cp.injuries.size() == p.injuries.size())
+	# 失血过多死亡
+	var q = w.entities[w.colonists[1]]
+	q.hp = 3.0
+	q.injuries.append({"part": "torso", "kind": "gunshot", "sev": 1.0,
+		"bleed": 2.0, "band": 0, "inf": 0.0})
+	_run_ticks(w, 80)
+	_check("健康：失血过多会死亡", q.dead)
+
+# ---------------------------------------------------------------- Phase 2：服装与护甲
+func _test_armor() -> void:
+	var w = _mk_world(7111)
+	var H = load("res://scripts/sim/health.gd")
+	var p = w.entities[w.colonists[0]]
+	var attacker = w.entities[w.colonists[1]]
+	attacker.weapon = "sword"
+	# 无甲参考伤害
+	p.hp = p.max_hp
+	p.injuries = []
+	w.apply_damage(p, 20.0, attacker)
+	var hp_no_armor: float = p.max_hp - float(p.hp)
+	# 穿上铁胸甲后同样的攻击伤害更低
+	p.hp = p.max_hp
+	p.injuries = []
+	_check("护甲：可装备胸甲", H.equip_gear(p, "iron_breastplate") == "body")
+	w.apply_damage(p, 20.0, attacker)
+	var hp_armor: float = p.max_hp - float(p.hp)
+	_check("护甲：铁胸甲显著减伤", hp_armor < hp_no_armor * 0.8)
+	_check("护甲：装备有耐久记录", float(p.gear_dur.get("body", 0.0)) > 0.0)
+	# 耐久耗尽后装备损坏
+	p.gear_dur["body"] = 2.0
+	w.apply_damage(p, 20.0, attacker)
+	_check("护甲：耐久耗尽后损坏", p.body_item == "")
+	# 自动拾取并装备更好的护甲
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 1), 2)
+	w.spawn_item("leather_armor", 1, c)
+	for pid in w.colonists:
+		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+	var equipped := false
+	for i in 600:
+		w.tick()
+		if str(p.body_item) == "leather_armor":
+			equipped = true
+			break
+	_check("护甲：闲置时会自动装备更好的护甲", equipped)
+	# 存档 / 网络同步
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("护甲：存档往返保留装备", p2 != null and str(p2.body_item) == str(p.body_item))
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	var cp = client.entities.get(p.id)
+	_check("护甲：增量同步装备", cp != null and str(cp.body_item) == str(p.body_item))
+	# 配方产出
+	var tc: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 3), 2)
+	var tan = w.spawn_building("tannery", tc, true)
+	w.research_done.append("s_tan")
+	tan.inv["leather"] = 6
+	w.finish_craft(tan, "leather_coat")
+	_check("护甲：制皮架可缝制皮衣", int(tan.inv.get("leather_coat", 0)) >= 1)
+
+# ---------------------------------------------------------------- Phase 2：外科手术与义肢
+func _test_surgery() -> void:
+	var w = _mk_world(7112)
+	var H = load("res://scripts/sim/health.gd")
+	var p = w.entities[w.colonists[0]]
+	p.health_parts["l_arm"] = 0.0
+	var wm_before: float = p.work_mult("construct")
+	_check("手术：残臂被识别", H.missing_limbs(p).has("l_arm"))
+	# 没有手术台：手术被拒绝
+	w.exec_op({"op": "surgery", "pawn": int(p.id), "part": "l_arm"})
+	_check("手术：无手术台时无法安装义肢", not p.prosthetics.has("l_arm"))
+	# 建手术台 + 铁材料 → 安装铁钩手
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, -2), 3)
+	_check("手术：手术台可建造", w.spawn_building("surgery_table", c, true) != null)
+	w.add_item("iron", 6, w.find_nearby_passable(w.home + Vector2i(-2, 2), 2))
+	w.exec_op({"op": "surgery", "pawn": int(p.id), "part": "l_arm"})
+	_check("手术：安装铁钩手", str(p.prosthetics.get("l_arm", "")) == "iron_hook")
+	_check("手术：义肢恢复部分工作能力", p.work_mult("construct") > wm_before)
+	_check("手术：材料被消耗", w.count_item("iron") < 6)
+	# 腿部：木腿需要木材
+	var q = w.entities[w.colonists[1]]
+	q.health_parts["r_leg"] = 0.0
+	var ms_before: float = q.move_speed()
+	w.add_item("wood", 8, w.find_nearby_passable(w.home + Vector2i(-3, 1), 2))
+	w.exec_op({"op": "surgery", "pawn": int(q.id), "part": "r_leg"})
+	_check("手术：安装木腿并恢复移动", str(q.prosthetics.get("r_leg", "")) == "wooden_leg"
+		and q.move_speed() > ms_before)
+	# 存档 / 网络同步
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("手术：存档往返保留义肢", p2 != null and str(p2.prosthetics.get("l_arm", "")) == "iron_hook")
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	var cp = client.entities.get(p.id)
+	_check("手术：增量同步义肢", cp != null and str(cp.prosthetics.get("l_arm", "")) == "iron_hook")

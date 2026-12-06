@@ -12,6 +12,7 @@ const AnimalAI := preload("res://scripts/sim/animal_ai.gd")
 const Board := preload("res://scripts/sim/job_board.gd")
 const Director := preload("res://scripts/sim/director.gd")
 const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
+const Health := preload("res://scripts/sim/health.gd")
 const NetDelta := preload("res://scripts/sim/world_net.gd")
 const WorldIO := preload("res://scripts/sim/world_io.gd")
 const WorldOps := preload("res://scripts/sim/world_ops.gd")
@@ -1209,6 +1210,25 @@ func find_weapon(pos: Vector2) -> int:
 			best_id = e.id
 	return best_id
 
+## 地面上一件比当前更好的护甲（slot=body/head），没有返回 0
+func find_best_gear(pos: Vector2, slot: String, p) -> int:
+	var cur_score: float = Health.armor_score(p.body_item if slot == "body" else p.head_item)
+	var best := 0
+	var bd := 1e18
+	for e in ground_items():
+		var d: Dictionary = Defs.ITEMS.get(str(e.item_id), {})
+		if str(d.get("cat", "")) != "apparel" or str(d.get("slot", "")) != slot:
+			continue
+		if Health.armor_score(str(e.item_id)) <= cur_score + 0.001:
+			continue
+		if int(e.count) <= int(e.reserved):
+			continue
+		var dist: float = e.pos.distance_to(pos)
+		if dist < bd:
+			bd = dist
+			best = int(e.id)
+	return best
+
 func find_food(pos: Vector2) -> int:
 	# 优先地面（炖菜>生食），其次建筑库存（灶台）
 	var best_id := 0
@@ -1675,6 +1695,14 @@ func finish_tend(doctor, target, kind: String) -> void:
 	target.tended_until = t + int(DAY_TICKS * 0.4)
 	apply_mood_buff(target, "得到救治", 6.0, 0.4)
 	apply_mood_buff(doctor, "救死扶伤", 4.0, 0.3)
+	# 健康系统：包扎最严重的未包扎伤口 + 处理感染（医疗水平=博学技能）
+	var quality: int = {"none": 1, "herbs": 2, "medicine": 3}.get(kind, 1)
+	var med_skill: int = int(doctor.skill("intellect"))
+	var band_res: Dictionary = Health.bandage(target, quality, med_skill)
+	if bool(band_res.get("ok", false)):
+		push_event("%s 为 %s %s。" % [doctor.display_name(), target.display_name(),
+			str(band_res.get("txt", ""))], "info", false)
+	Health.treat_infection(target, quality)
 	if kind == "medicine":
 		push_event("%s 用熬制的药剂精心医治了 %s。" % [doctor.display_name(), target.display_name()], "info", false)
 	elif kind == "herbs":
@@ -1728,9 +1756,27 @@ func push_event(txt: String, kind: String = "info", important := true) -> void:
 		on_event.call(txt, kind)
 
 func apply_damage(target, dmg: float, attacker) -> void:
-	target.hp = float(target.hp) - dmg
+	var incoming: float = dmg
+	var kind := "blunt"
+	if target.etype == "pawn":
+		# 伤口类型（用于护甲减免与伤口分类）
+		if attacker != null:
+			if str(attacker.etype) == "animal":
+				kind = "bite"
+			elif str(attacker.etype) == "pawn":
+				kind = Health.weapon_kind(str(attacker.weapon))
+		incoming = Health.reduce_damage(target, dmg, kind)
+	target.hp = float(target.hp) - incoming
 	push_fx({"k": "hit", "a": target.pos})
 	if target.etype == "pawn":
+		Health.apply_hit(self, target, incoming, kind, rng)
+		# 护甲被磨损/击碎
+		var broken: Array = Health.wear_gear(target, dmg)
+		if not broken.is_empty():
+			apply_mood_buff(target, "衣衫褴褛", -3.0, 0.6)
+			for br in broken:
+				var iname: String = str(Defs.ITEMS.get(str(br.item), {}).get("name", str(br.item)))
+				push_event("%s 的%s被打坏了。" % [target.display_name(), iname], "warn", false)
 		if target.sleeping:
 			target.sleeping = false
 			# 被惊醒只清占用，认领关系保留
@@ -2086,6 +2132,8 @@ func job_valid(p, job: Dictionary) -> bool:
 			return b != null and b.etype == "bld" and int(b.inv.get(job.item, 0)) > 0
 		"equip":
 			return entities.has(job.target)
+		"equip_gear":
+			return entities.has(job.target)
 		"construct":
 			var b = entities.get(job.target)
 			return b != null and b.etype == "bld" and b.state == "bp"
@@ -2257,6 +2305,15 @@ func _slow_tick() -> void:
 			z.g = minf(1.0, float(z.g) + 1.0 / (days * DAY_TICKS) * 10.0 * mul)
 	_tick_fires()
 	_tick_animals()
+	# 雨季/风暴季蚊虫滋生：疟疾风险（健康系统；测试夹具可用 hazards=false 关闭）
+	if season != "dry" and hazards:
+		for pid in colonists:
+			var pc = entities.get(int(pid))
+			if pc == null or pc.dead or pc.diseases.has("malaria"):
+				continue
+			if rng.randf() < 0.00015:
+				Health.add_disease(pc, "malaria", 2.5)
+				push_event("%s 被蚊虫叮咬，染上了疟疾……" % pc.display_name(), "warn")
 	# 浆果灌木再生与尸体腐烂（_slow_tick 每 10 tick 一次，故每次推进 10.0，
 	# 否则实际耗时会比设计慢 10 倍）。只遍历灌木/尸体小集合，不再扫全图物品表。
 	var rotten: Array = []

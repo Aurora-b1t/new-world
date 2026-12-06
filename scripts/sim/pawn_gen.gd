@@ -2,6 +2,7 @@ extends RefCounted
 ## 人物随机生成（殖民者与袭击者）。
 
 const PawnC := preload("res://scripts/sim/pawn.gd")
+const Health := preload("res://scripts/sim/health.gd")
 
 ## 标准作息：22:00-05:59 睡眠，06-07 自由，08-17 工作，18-21 娱乐
 static func standard_schedule() -> Array:
@@ -190,6 +191,18 @@ static func from_dict(d: Dictionary):
 			p.schedule = (raw as Array).duplicate()
 	if p.schedule.size() != 24:
 		p.schedule = standard_schedule()
+	# 健康系统（旧档无字段时初始化完好部位）
+	if d.has("hp2") and typeof(d.hp2) == TYPE_DICTIONARY:
+		Health.from_dict(p, d.hp2)
+	else:
+		Health.init(p)
+	# 服装/护甲
+	p.body_item = str(d.get("body", ""))
+	p.head_item = str(d.get("head", ""))
+	if d.has("gdur") and typeof(d.gdur) == TYPE_DICTIONARY:
+		p.gear_dur = (d.gdur as Dictionary).duplicate()
+	if d.has("pros") and typeof(d.pros) == TYPE_DICTIONARY:
+		p.prosthetics = (d.pros as Dictionary).duplicate()
 	if d.has("wk"):
 		for k in d.wk:
 			p.set_meta(str(k), int(d.wk[k]))

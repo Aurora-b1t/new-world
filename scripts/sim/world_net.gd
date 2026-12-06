@@ -4,6 +4,7 @@ extends RefCounted
 ## 所有函数以显式 w（SimWorld）参数工作，便于单独测试与维护。
 
 const PawnC := preload("res://scripts/sim/pawn.gd")
+const Health := preload("res://scripts/sim/health.gd")
 const AnimalC := preload("res://scripts/sim/animal.gd")
 const ItemC := preload("res://scripts/sim/item_entity.gd")
 const BldC := preload("res://scripts/sim/building.gd")
@@ -263,6 +264,33 @@ static func _apply_net_fields(w, e, ed: Dictionary) -> void:
 				e.priorities = ed.get("pr4", {})
 			if ed.has("sch"):
 				e.schedule = PawnC.SCHED_PARSE(str(ed.sch), PawnGen.standard_schedule())
+			# 健康系统：部位百分比 / 伤口 / 疾病（客户端信息卡与状态显示）
+			if ed.has("bparts"):
+				var bpa: Array = ed.bparts
+				for hpi in mini(bpa.size(), Health.PARTS.size()):
+					var part: String = str(Health.PARTS[hpi])
+					e.health_parts[part] = float(int(bpa[hpi])) / 100.0 * float(Health.PART_MAX[part])
+			e.injuries = []
+			for ijs in ed.get("inj", []):
+				if (ijs as Array).size() < 6:
+					continue
+				e.injuries.append({"part": str(ijs[0]), "kind": str(ijs[1]),
+					"sev": float(ijs[2]) / 100.0, "bleed": float(ijs[3]) / 1000.0,
+					"band": int(ijs[4]), "inf": float(ijs[5]) / 100.0})
+			if ed.has("ot") and (ed.ot as Array).size() >= 4:
+				var ot: Array = ed.ot
+				e.body_item = str(ot[0])
+				e.head_item = str(ot[1])
+				e.gear_dur["body"] = float(ot[2])
+				e.gear_dur["head"] = float(ot[3])
+			e.prosthetics = {}
+			if ed.has("prs") and typeof(ed.prs) == TYPE_DICTIONARY:
+				e.prosthetics = (ed.prs as Dictionary).duplicate()
+			e.diseases = {}
+			for ds in ed.get("dis", []):
+				if (ds as Array).size() < 2:
+					continue
+				e.diseases[str(ds[0])] = {"left": float(ds[1]), "sev": 1.0}
 			if ed.has("ca"):
 				e.carried = ed.ca
 			else:

@@ -221,7 +221,8 @@ func _stove_raw_count(stove) -> int:
 	return n
 
 # 产出上限：避免无节制生产占满储物区
-const CRAFT_CAPS := {"sword": 6, "crossbow": 6, "arquebus": 4, "medicine": 12, "leather": 14, "cloth": 14}
+const CRAFT_CAPS := {"sword": 6, "crossbow": 6, "arquebus": 4, "medicine": 12, "leather": 14, "cloth": 14,
+	"work_clothes": 16, "leather_coat": 6, "leather_armor": 6, "iron_breastplate": 4, "morion": 4}
 
 ## 选定某工艺建筑下一个可执行的配方（原料够、科技已研究、产出未超上限）
 ## 有玩家工单时严格按工单顺序执行；没有工单才回退到按建筑固定的自动配方顺序。
@@ -251,8 +252,9 @@ func _pick_recipe(e) -> String:
 				return rid
 		return ""
 	var order := {
-		"smoker": ["smoke"], "tannery": ["tan", "clothes"],
-		"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus"],
+		"smoker": ["smoke"], "tannery": ["tan", "clothes", "leather_coat", "leather_armor"],
+		"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus",
+			"forge_breastplate", "forge_morion"],
 	}
 	for rid in order.get(str(e.def_id), []):
 		if not w.tech_done(str(Defs.RECIPE_TECH.get(rid, ""))):
@@ -433,8 +435,9 @@ func _scan_stove_inv() -> void:
 						keep[k] = true
 		elif is_craft:
 			var order := {
-				"smoker": ["smoke"], "tannery": ["tan", "clothes"],
-				"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus"],
+				"smoker": ["smoke"], "tannery": ["tan", "clothes", "leather_coat", "leather_armor"],
+				"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus",
+			"forge_breastplate", "forge_morion"],
 			}
 			for rid in order.get(str(e.def_id), []):
 				if w.tech_done(str(Defs.RECIPE_TECH.get(rid, ""))):

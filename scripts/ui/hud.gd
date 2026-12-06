@@ -14,6 +14,7 @@ const HelpOverlay := preload("res://scripts/ui/help_overlay.gd")
 const ColonistWindow := preload("res://scripts/ui/colonist_window.gd")
 const ResearchWindow := preload("res://scripts/ui/research_window.gd")
 const ItemsWindow := preload("res://scripts/ui/items_window.gd")
+const Health := preload("res://scripts/sim/health.gd")
 
 var main
 var info_panel: PanelContainer
@@ -869,6 +870,30 @@ func _info_pawn(p) -> void:
 		buffs_txt.append("%s%+d" % [str(b.txt), int(b.val)])
 	if not buffs_txt.is_empty():
 		info_box.add_child(TU.label(" ".join(buffs_txt.slice(0, 4)), 11, TU.COL_TEXT_DIM))
+	# 健康：部位 / 伤口 / 疾病（Phase 2）
+	var h_parts: String = Health.parts_summary(p)
+	var h_col: Color = TU.COL_OK if h_parts == "完好" else TU.COL_WARN
+	info_box.add_child(TU.label("健康：" + h_parts, 12, h_col))
+	if Health.injured(p):
+		info_box.add_child(TU.label("伤口：" + Health.injuries_text(p), 12,
+			TU.COL_DANGER if Health.bleeding(p) > 0.0 else TU.COL_WARN))
+	if Health.bleeding(p) > 0.0:
+		info_box.add_child(TU.label("⚠ 流血中——需要队友包扎（草药/药剂更好）", 12, TU.COL_DANGER))
+	if not p.diseases.is_empty():
+		info_box.add_child(TU.label("疾病：" + Health.diseases_text(p), 12, TU.COL_DANGER))
+	info_box.add_child(TU.label("装备：" + Health.outfit_text(p), 12, TU.COL_TEXT_DIM))
+	var missing_limbs: Array = Health.missing_limbs(p)
+	if not missing_limbs.is_empty():
+		info_box.add_child(TU.label("残肢：可在外科手术台安装义肢", 12, TU.COL_DANGER))
+		var srow := TU.hbox(6)
+		for ml_part in missing_limbs:
+			var pname: String = str(Health.PART_NAMES.get(str(ml_part), str(ml_part)))
+			var pid_s := int(p.id)
+			var part_s := str(ml_part)
+			srow.add_child(TU.btn("安装" + pname + "义肢", func() -> void:
+				Session.request_command({"op": "surgery", "pawn": pid_s, "part": part_s}),
+				Vector2(124, 26)))
+		info_box.add_child(srow)
 	# 交情：挚友与不和
 	var best_f: Array = []
 	var rivals: Array = []
@@ -1098,6 +1123,14 @@ func _info_item(e) -> void:
 		info_box.add_child(TU.label("新鲜度：还剩 %.1f 天 / 共 %.1f 天" % [e.fresh, float(def.shelf)], 13, fresh_col))
 	elif str(e.item_id) == "rotten":
 		info_box.add_child(TU.label("已腐坏：不能食用，堆在倾倒区或任其消失", 12, TU.COL_DANGER))
+	if def.get("cat", "") == "apparel":
+		var arm2: Dictionary = def.get("armor", {})
+		info_box.add_child(TU.label("护甲：砍伤 -%d%% · 穿刺 -%d%% · 钝击 -%d%% · 咬伤 -%d%%" % [
+			int(float(arm2.get("slash", 0.0)) * 100.0), int(float(arm2.get("pierce", 0.0)) * 100.0),
+			int(float(arm2.get("blunt", 0.0)) * 100.0), int(float(arm2.get("bite", 0.0)) * 100.0)],
+			12, TU.COL_OK))
+		info_box.add_child(TU.label("耐久 %d · 闲置的殖民者会自动装备更好的护甲" % int(def.get("dur", 0)),
+			12, TU.COL_TEXT_DIM))
 	if w_stock_has(e.cell):
 		info_box.add_child(TU.label("位于储物区", 12, TU.COL_TEXT_DIM))
 		# 同格混放的其他物资一览（储物区允许叠放）

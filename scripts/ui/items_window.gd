@@ -5,7 +5,7 @@ extends "res://scripts/ui/ui_window.gd"
 
 const CAT_NAMES := {
 	"mat": "材料", "food": "食物", "meal": "熟食", "weapon": "武器",
-	"medicine": "药品", "luxury": "贵重", "corpse": "尸体",
+	"medicine": "药品", "luxury": "贵重", "corpse": "尸体", "apparel": "服饰",
 }
 
 var hud
