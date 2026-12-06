@@ -1,7 +1,9 @@
 # Godot
 .godot/
 *.translation
-export_presets.cfg
+
+# 构建产物
+build/
 
 # Godot 引擎二进制与压缩包（体积过大，不随仓库分发）
 Godot_v4.7.2-stable_linux.x86_64
