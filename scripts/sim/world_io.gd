@@ -102,6 +102,8 @@ static func to_dict(w) -> Dictionary:
 		"cvs": Caravan.to_dict(w),
 		"bio": w.biome, "dif": w.difficulty, "end": w.ending_id,
 		"hist": w.history.duplicate(true),
+		# 随机数状态：不落盘会让读档后的天气/袭击/掉落与存档前脱节（可被读档刷随机数）
+		"rn": [int(w.rng.seed), int(w.rng.state)],
 	}
 
 static func from_dict(d: Dictionary):
@@ -113,6 +115,12 @@ static func from_dict(d: Dictionary):
 	w.home = Vector2i(int(d.home[0]), int(d.home[1]))
 	w.next_id = int(d.nid)
 	w.over = bool(d.get("over", false))
+	# 恢复随机数状态（旧档没有该字段：用种子重建，保证至少可复现）
+	if d.has("rn") and (d.rn as Array).size() >= 2:
+		w.rng.seed = int(d.rn[0])
+		w.rng.state = int(d.rn[1])
+	else:
+		w.rng.seed = w.seed_v
 	# 地形 RLE
 	w.terrain.resize(w.size.x * w.size.y)
 	var i := 0

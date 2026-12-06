@@ -222,6 +222,8 @@ static func from_dict(d: Dictionary):
 	p.tended_until = int(d.get("td", 0))
 	p.leave_at = int(d.get("la", 0))
 	p.leaving = bool(d.get("lv", false))
+	if d.has("oc") and (d.oc as Array).size() >= 2:
+		p.order_cell = Vector2i(int(d.oc[0]), int(d.oc[1]))
 	if d.has("sch"):
 		var raw = d.sch
 		if typeof(raw) == TYPE_STRING:

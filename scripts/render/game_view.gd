@@ -326,7 +326,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					box_select(Rect2(a, b - a).abs())
 				get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_right_click(w)
+			_right_click(w, mb.position)
+			# P0-03：game_view 晚于 ui_layer 入树，若不标记已处理，同一次点击会继续
+			# 派发给 context_menu._unhandled_input() 立刻把刚打开的菜单关掉。
+			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if dragging and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
@@ -336,7 +339,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			paint_now = mouse_cell()
 			paint_cells = _cells_in_rect(paint_start, paint_now)
 	elif event is InputEventKey and event.pressed:
-		var k := (event as InputEventKey).keycode
+		var ke := event as InputEventKey
+		# 输入框聚焦时不吃快捷键（聊天/筛选里打字不应触发征召与暂停）
+		if ke.echo or _text_input_focused():
+			return
+		var k := ke.keycode
 		if k == KEY_SPACE:
 			Session.request_command({"op": "speed", "v": 0 if w.speed > 0 else 1})
 			get_viewport().set_input_as_handled()
@@ -346,12 +353,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			Session.request_command({"op": "speed", "v": 2})
 		elif k == KEY_3:
 			Session.request_command({"op": "speed", "v": 3})
-		elif k == KEY_D:
+		elif k == KEY_R:
+			# P1-18：D 与镜头平移冲突，征召改用 R
 			_toggle_draft()
-		elif k == KEY_C or k == KEY_P:
+			get_viewport().set_input_as_handled()
+		elif k == KEY_C:
+			# P1-18：C = 人物管理；P 键还给地图标记，避免同一按键两处生效
 			var hud2 = get_tree().root.get_node_or_null("Main").hud
 			if hud2 != null:
 				hud2.toggle_priority()
+			get_viewport().set_input_as_handled()
+		elif k == KEY_G:
+			# G = 地图标记（与 Alt+左键等价）
+			Net.send_ping(mouse_cell())
+			Session.alert.emit("已标记地图位置（队友可见）", "info")
 			get_viewport().set_input_as_handled()
 		elif k == KEY_H:
 			var hud2 = get_tree().root.get_node_or_null("Main").hud
@@ -361,12 +376,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif k == KEY_ESCAPE and mode != Mode.NONE:
 			mode = Mode.NONE
 			get_viewport().set_input_as_handled()
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and mode != Mode.NONE:
-		pass
+
+## 是否有文本输入控件正在接收键盘（快捷键盘事件不应抢占）
+func _text_input_focused() -> bool:
+	var fo: Control = get_viewport().gui_get_focus_owner()
+	return fo is LineEdit or fo is TextEdit
 
 func mouse_cell() -> Vector2i:
 	var m := get_global_mouse_position()
 	return Vector2i(int(floor(m.x / TILE)), int(floor(m.y / TILE)))
+
+## 屏幕坐标 → 格子（必须用事件自带的 position：合成事件/回放输入不会更新鼠标位置）
+func cell_at_screen(pos: Vector2) -> Vector2i:
+	var wp: Vector2 = get_canvas_transform().affine_inverse() * pos
+	return Vector2i(int(floor(wp.x / TILE)), int(floor(wp.y / TILE)))
 
 # ---------------------------------------------------------------- 放置/绘制模式
 func enter_mode(m: int, def := "") -> void:
@@ -447,13 +470,12 @@ func _commit_paint(w) -> void:
 				Session.request_command({"op": "hunt", "id": tgt.id, "on": true})
 				push_local_fx("order_atk", Vector2(start) * TILE + Vector2(16, 16))
 
-func _right_click(w) -> void:
+func _right_click(w, screen_pos: Vector2) -> void:
 	if mode != Mode.NONE:
 		mode = Mode.NONE
 		return
-	var cell := mouse_cell()
+	var cell := cell_at_screen(screen_pos)
 	var target = _pick_entity_at(w, cell)
-	var screen_pos: Vector2 = get_canvas_transform() * (Vector2(cell) * TILE + Vector2(16, 16))
 	var hud = get_tree().root.get_node_or_null("Main").hud
 	# 征召中的殖民者：移动/攻击指令（商人是特例——打开交易菜单）
 	var drafted: Array = []
@@ -490,7 +512,7 @@ func _toggle_draft() -> void:
 
 # ---------------------------------------------------------------- 选择
 func _click_select(w, screen_pos: Vector2) -> void:
-	var cell := mouse_cell()
+	var cell := cell_at_screen(screen_pos)
 	var e = _pick_entity_at(w, cell)
 	selection.clear()
 	if e != null:

@@ -93,13 +93,20 @@ static func _needs(w, p) -> void:
 	# 作息排班：睡眠档强制回床；自由/工作/娱乐档只在极度困倦时才就地睡
 	if not p.sleeping and not p.downed:
 		var sched: int = sched_now(w, p)
-		if sched == 3 and not p.drafted and p.sleep < 99.0:
-			_start_sleep(w, p)
-		elif p.sleep < 1.0:
-			_start_sleep(w, p)
-		elif sched != 3 and not p.drafted and p.faction == 0 and p.sleep < 8.0:
-			# 白天强撑不住：无论如何打一盹
-			_start_sleep(w, p)
+		# P0-12：惊醒后短暂禁止立刻重新入睡。原先 _sleeping 惊醒后 return，
+		# 下 tick _needs 又先把人塞回床上，形成「睡↔醒」每 tick 死循环
+		# （夜袭时原地睡死、饿醒时永远吃不上饭）。
+		var guarded: bool = int(w.t) < int(p.get_meta("wake_guard_until", 0))
+		var starving: bool = p.hunger <= 12.0
+		var threatened: bool = p.faction == 0 and w.nearest_hostile(p.pos, 5.0) != null
+		if not guarded and not starving and not threatened:
+			if sched == 3 and not p.drafted and p.sleep < 99.0:
+				_start_sleep(w, p)
+			elif p.sleep < 1.0:
+				_start_sleep(w, p)
+			elif sched != 3 and not p.drafted and p.faction == 0 and p.sleep < 8.0:
+				# 白天强撑不住：无论如何打一盹
+				_start_sleep(w, p)
 	# 睡眠质量结算的时效窗：只在刚睡醒后短时间内判定一次
 	if p.has_meta("sleep_quality_done") and bool(p.get_meta("sleep_quality_done", false)) \
 			and int(p.get_meta("sleep_quality_until", 0)) < int(w.t):
@@ -181,12 +188,7 @@ static func _start_sleep(w, p) -> void:
 		w.add_item(p.carried[0], int(p.carried[1]), p.cell)
 		p.carried = []
 	if p.carrying_pawn != 0:
-		var tp = w.entities.get(p.carrying_pawn)
-		p.carrying_pawn = 0
-		if tp != null:
-			tp.cell = p.cell
-			tp.pos = p.pos
-			tp.rpos = p.pos
+		w.drop_carried(p, "入睡")
 	# 已在前往自己预约的床：不要每 tick 换床重寻路
 	if bool(p.get_meta("goto_bed", false)):
 		if p.bed_id != 0 and w.entities.has(p.bed_id) \
@@ -252,6 +254,8 @@ static func _wake(w, p) -> void:
 	var was_in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id) \
 			and int(w.entities[p.bed_id].bed_user) == int(p.id)
 	p.sleeping = false
+	# P0-12：唤醒冷却（6 秒游戏时间），期间 _needs 不会把人立刻塞回床上
+	p.set_meta("wake_guard_until", int(w.t) + 60)
 	# 醒来只清占用，保留床铺认领（下次还睡自己的床）
 	if p.bed_id != 0 and w.entities.has(p.bed_id):
 		w.entities[p.bed_id].bed_user = 0
@@ -291,6 +295,9 @@ static func _wake(w, p) -> void:
 		p.set_meta("eat_cd", 0)
 
 static func _downed(w, p) -> void:
+	# P0-13：倒地时若还扛着别人，先放下
+	if int(p.carrying_pawn) != 0:
+		w.drop_carried(p, "倒地")
 	if p.hp >= 38.0:
 		p.downed = false
 		return
@@ -350,10 +357,12 @@ static func _move(w, p) -> void:
 	if p.path.is_empty() and p.has_meta("goto_bed") and p.get_meta("goto_bed"):
 		p.set_meta("goto_bed", false)
 		p.sleeping = true
-	# 搬运中的倒地者跟随
+	# 搬运中的倒地者跟随（并校验其仍然倒地——若中途自愈则自动放下，P0-13）
 	if p.carrying_pawn != 0:
 		var tp = w.entities.get(p.carrying_pawn)
-		if tp != null:
+		if tp == null or bool(tp.dead) or not bool(tp.downed):
+			w.drop_carried(p)
+		else:
 			tp.cell = p.cell
 			tp.pos = p.pos
 			tp.rpos = p.pos
@@ -809,7 +818,8 @@ static func _do_equip_gear(w, p) -> void:
 		# 换下的旧装备放回地面
 		if old != "":
 			w.add_item(old, 1, p.cell)
-		w.remove_entity(it)
+		# P1-01：只取一件，不能把整堆护甲一起删掉
+		w.take_from_item(it, 1)
 		_abort(w, p)
 		return
 	if p.path.is_empty():
@@ -830,7 +840,8 @@ static func _do_equip(w, p) -> void:
 			w.add_item(p.weapon, 1, p.cell)
 			p.set_meta("swap_weapon", false)
 		p.weapon = it.item_id
-		w.remove_entity(it)
+		# P1-01：开局「火绳枪×2」只该拿走一把，整堆删除会让第二把凭空消失
+		w.take_from_item(it, 1)
 		_abort(w, p)
 		return
 	if p.path.is_empty():
@@ -1411,7 +1422,7 @@ static func _do_tame(w, p) -> void:
 	var goal: int = int(Defs.ANIMALS[a.species].get("tame_feeds", 3))
 	if int(a.tame_prog) >= goal:
 		w.finish_tame(a)
-		w.finish_work(p, "hunt")
+		w.finish_work(p, "shooting")
 		_finish(w, p)
 		return
 	var stage: String = str(p.job.get("stage", "fetch"))
@@ -1545,7 +1556,7 @@ static func _do_fish(w, p) -> void:
 		return
 	if _progress(w, p):
 		w.finish_fish(c, p.cell)
-		w.finish_work(p, "hunt")
+		w.finish_work(p, "shooting")
 
 static func _do_cook(w, p) -> void:
 	var stove = w.entities.get(p.job.target)
@@ -1620,7 +1631,7 @@ static func _do_cook(w, p) -> void:
 static func _stove_raw_count(stove) -> int:
 	var n := 0
 	for k in stove.inv:
-		if Defs.ITEMS[k].get("cat", "") == "food":
+		if Defs.RAW_FOODS.has(str(k)):
 			n += int(stove.inv[k])
 	return n
 
@@ -1863,6 +1874,9 @@ static func _do_hunt(w, p) -> void:
 				_abort(w, p)
 
 static func _do_rescue(w, p) -> void:
+	# P0-13：扛着另一个人时不再接管新伤员，先放下旧伤员
+	if int(p.carrying_pawn) != 0 and int(p.carrying_pawn) != int(p.job.target):
+		w.drop_carried(p, "更换救援目标")
 	var t = w.entities.get(p.job.target)
 	if t == null or t.etype != "pawn" or not t.downed or t.dead:
 		if p.carrying_pawn != 0:
@@ -2409,7 +2423,9 @@ static func _burner_ai(w, p) -> bool:
 	p.think_cd -= DT
 	if p.combat_target != 0:
 		var t = w.entities.get(p.combat_target)
-		if t == null or bool(t.get("dead")) or (t.etype == "bld" and t.state != "ok"):
+		# P0-09：只接受「已建成且可燃」的建筑。旧实现只判 dead/state，
+		# 普通袭击流程把目标设成殖民者 Pawn 后，这里会保留该目标并在近身时访问 .state/.def_id 崩溃。
+		if t == null or t.etype != "bld" or str(t.state) != "ok" or not w.is_flammable(str(t.def_id)):
 			p.combat_target = 0
 	if p.combat_target == 0:
 		if p.think_cd > 0.0:
@@ -2420,15 +2436,17 @@ static func _burner_ai(w, p) -> bool:
 			return false
 		p.combat_target = int(b.id)
 	var tb = w.entities.get(p.combat_target)
-	if tb == null:
+	if tb == null or tb.etype != "bld" or str(tb.state) != "ok" or not w.is_flammable(str(tb.def_id)):
+		# 目标已消失/已毁/不可燃：交回普通袭击逻辑，避免死盯一个失效目标
 		p.combat_target = 0
-		return true
+		return false
 	if w.is_adjacent(p.cell, tb.cell) or p.cell == tb.cell:
 		p.path.clear()
 		if int(p.get_meta("burn_cd", 0)) <= int(w.t):
 			p.set_meta("burn_cd", int(w.t) + 12)
 			w.apply_damage(tb, 8.0, p)
-			if tb.state == "ok" and w.rng.randf() < 0.5:
+			# 攻击后建筑可能已被摧毁：点火前必须重新校验仍在场且仍完好
+			if w.entities.has(tb.id) and tb.state == "ok" and w.rng.randf() < 0.5:
 				w.fires[tb.cell] = int(w.DAY_TICKS * 0.5)
 				w.fires_dirty = true
 				w.push_event("袭击者点燃了%s！" % str(Defs.BUILDINGS[tb.def_id].name), "danger", false)

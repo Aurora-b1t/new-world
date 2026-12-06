@@ -145,8 +145,15 @@ func _on_del(slot: String, meta: Dictionary, b: Button) -> void:
 	_rebuild()
 
 func _do_load(slot: String) -> void:
-	if Session.world != null and Session.world.is_authority:
-		Session.save_game(Session.SLOT_AUTO, true)
+	var w = Session.world
+	if w != null:
+		# P1-16：联机副总督在本地读档会把自己变成 is_authority=true 的独立世界，仍连着服务器
+		if not w.is_authority:
+			Session.alert.emit("联机副总督无法读取存档——请由总督读取。", "danger")
+			return
+		# P0-07：读「自动存档」前先写自动存档会立刻覆盖掉要读的那份存档，永久毁档
+		if slot != Session.SLOT_AUTO:
+			Session.save_game(Session.SLOT_AUTO, true)
 	if Session.load_game(slot):
 		close_win()
 	else:

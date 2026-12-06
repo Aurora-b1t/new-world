@@ -36,6 +36,7 @@ var season_label: Label
 var players_label: Label
 var res_box: HBoxContainer = null
 var res_panel: PanelContainer = null
+var bottom_bar: PanelContainer = null
 var log_panel: PanelContainer = null
 var log_box: VBoxContainer = null
 var log_collapse_btn: Button = null
@@ -73,13 +74,18 @@ var stats_window = null
 var minimap = null
 var help_overlay = null
 var _info_timer := 0.0
+var _net_poll := 0.0
+var _net_rtt := -1
+var _net_loss := -1
 var _alerts := []
 var _log_last_seq := -1
 var _info_was_visible := false
 var _mode_prev := -2
 
 func _ready() -> void:
-	layer = 12
+	# P0-05：HUD 必须低于 Main.ui_layer（模态菜单/设置/存档/结算所在层），
+	# 否则暂停菜单与结算画面会被顶栏、底栏遮挡且无法点击。
+	layer = 10
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -139,6 +145,16 @@ func _ready() -> void:
 	Session.chat_msg.connect(_on_chat)
 	AppSettings.changed.connect(func(_k: String) -> void: _apply_fps())
 
+## 网络健康配色：绿（良好）/ 黄（一般）/ 红（拥塞）
+func _net_health_color() -> Color:
+	if _net_rtt < 0:
+		return TU.COL_TEXT_DIM
+	if _net_rtt > 220 or (_net_loss >= 0 and _net_loss >= 8):
+		return TU.COL_DANGER
+	if _net_rtt > 90 or (_net_loss >= 0 and _net_loss >= 2):
+		return TU.COL_ACCENT
+	return TU.COL_OK
+
 func _music_scene_for(w) -> String:
 	if bool(w.won):
 		return "victory"
@@ -156,8 +172,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if minimap.visible:
 				minimap._redraw_map()
 			get_viewport().set_input_as_handled()
-	# P：地图标记（联机时广播给队友，单机仅本地）
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P:
+	# G：地图标记（联机时广播给队友，单机仅本地）；P 键留给人物管理，避免一键两用
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
 		var gvp = _gv()
 		if gvp != null:
 			Net.send_ping(gvp.mouse_cell())
@@ -183,7 +199,11 @@ func _build_info(root: Control) -> void:
 func _build_alerts(root: Control) -> void:
 	alert_box = VBoxContainer.new()
 	alert_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	alert_box.position = Vector2(-400, 12)
+	# 锚点控件的 position 会叠加锚点偏移，必须用 offset 才能贴住右上角
+	alert_box.offset_left = -400.0
+	alert_box.offset_right = -12.0
+	alert_box.offset_top = 12.0
+	alert_box.offset_bottom = 12.0
 	alert_box.custom_minimum_size = Vector2(388, 0)
 	alert_box.alignment = BoxContainer.ALIGNMENT_END
 	alert_box.add_theme_constant_override("separation", 6)
@@ -193,7 +213,8 @@ func _build_alerts(root: Control) -> void:
 func _build_goal(root: Control) -> void:
 	goal_panel = PanelContainer.new()
 	goal_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	goal_panel.position = Vector2(-210, 78)
+	goal_panel.offset_top = 78.0
+	goal_panel.offset_bottom = 78.0
 	goal_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := TU._panel_style(TU.COL_BG, TU.COL_ACCENT_DARK, TU.R_PANEL, 10)
 	goal_panel.add_theme_stylebox_override("panel", sb)
@@ -249,7 +270,8 @@ func _build_res_bar(root: Control) -> void:
 	var bar := PanelContainer.new()
 	res_panel = bar
 	bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	bar.position = Vector2(-280, 10)
+	bar.offset_top = 10.0
+	bar.offset_bottom = 10.0
 	var sb := TU._panel_style(Color(0.075, 0.09, 0.068, 0.82), TU.COL_BORDER, 999, 6)
 	bar.add_theme_stylebox_override("panel", sb)
 	root.add_child(bar)
@@ -257,13 +279,19 @@ func _build_res_bar(root: Control) -> void:
 	bar.add_child(res_box)
 	_center_top(bar)
 
-## 顶中浮层按实际内容宽度居中（原先写死偏移，内容一变就偏）
+## 顶中浮层按实际内容宽度居中（P0-04）
+## 注意：对锚点为 CENTER_TOP 的控件写 position 会叠加父级宽度的一半，整块面板被推到屏幕左侧外。
+## 必须直接改 offset_left/right，锚点才会把它真正居中。
 func _center_top(c: Control, y := -1.0) -> void:
 	if c == null:
 		return
 	c.reset_size()
-	var yy: float = c.position.y if y < 0.0 else y
-	c.position = Vector2(-c.size.x * 0.5, yy)
+	var w: float = c.size.x
+	var yy: float = c.offset_top if y < 0.0 else y
+	c.offset_left = -w * 0.5
+	c.offset_right = w * 0.5
+	c.offset_top = yy
+	c.offset_bottom = yy + c.size.y
 
 func _refresh_res_bar() -> void:
 	var w = Session.world
@@ -295,7 +323,10 @@ func _refresh_res_bar() -> void:
 func _build_log(root: Control) -> void:
 	log_panel = PanelContainer.new()
 	log_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	log_panel.position = Vector2(12, -280)
+	log_panel.offset_left = 12.0
+	log_panel.offset_right = 12.0
+	log_panel.offset_top = -280.0
+	log_panel.offset_bottom = -280.0
 	log_panel.custom_minimum_size = Vector2(360, 0)
 	var sb := TU._panel_style(TU.COL_BG, TU.COL_BORDER, TU.R_PANEL, 10)
 	sb.content_margin_top = 8
@@ -354,6 +385,7 @@ func _refresh_log() -> void:
 # ---------------------------------------------------------------- 底栏
 func _build_bar(root: Control) -> void:
 	var bar := PanelContainer.new()
+	bottom_bar = bar
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_top = -64
 	var sb := StyleBoxFlat.new()
@@ -667,12 +699,29 @@ func _toggle_chat() -> void:
 	if chat_panel.visible:
 		chat_edit.grab_focus()
 
-func close_menus() -> void:
-	if context != null:
+## 关闭所有 HUD 浮层/子窗口；返回是否真的关掉了东西（ESC 按层级退出的依据，P1-18）
+func close_menus() -> bool:
+	var closed := false
+	if context != null and context.is_open():
 		context.close()
-	build_popup.visible = false
-	zone_popup.visible = false
-	design_popup.visible = false
+		closed = true
+	for p in [build_popup, zone_popup, design_popup]:
+		if p != null and p.visible:
+			p.visible = false
+			closed = true
+	for win in [colonist_window, research_window, items_window, trade_win, faction_window,
+			expedition_window, stats_window, pawn_menu]:
+		if win == null or not is_instance_valid(win) or not win.visible:
+			continue
+		if win.has_method("close_win"):
+			win.close_win()
+		else:
+			win.visible = false
+		closed = true
+	if help_overlay != null and help_overlay.visible:
+		help_overlay.visible = false
+		closed = true
+	return closed
 
 func open_context(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 	context.open(target, screen_pos, cell)
@@ -682,7 +731,7 @@ func open_trade(merchant_id: int) -> void:
 
 # ---------------------------------------------------------------- 人物管理窗口
 func toggle_priority() -> void:
-	## P 键 / 旧入口：打开统一的人物管理窗口
+	## C 键 / 旧入口：打开统一的人物管理窗口
 	colonist_window.toggle()
 
 func open_priority_for(pid: int) -> void:
@@ -693,7 +742,11 @@ func open_priority_for(pid: int) -> void:
 func _build_chat(root: Control) -> void:
 	chat_panel = PanelContainer.new()
 	chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	chat_panel.position = Vector2(-430, -320)
+	# 放在小地图上方（小地图占 -282..-94），避让重叠（P1-20）
+	chat_panel.offset_left = -430.0
+	chat_panel.offset_right = -12.0
+	chat_panel.offset_top = -566.0
+	chat_panel.offset_bottom = -306.0
 	chat_panel.custom_minimum_size = Vector2(410, 240)
 	var sb := TU._panel_style(TU.COL_BG_SOLID, TU.COL_BORDER, TU.R_PANEL, 12)
 	chat_panel.add_theme_stylebox_override("panel", sb)
@@ -728,8 +781,11 @@ func _build_fps(root: Control) -> void:
 	fps_label = TU.label("", 12, TU.COL_TEXT_DIM)
 	fps_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	# 贴在底栏上方、联机频道面板下方，避开聊天窗与日志窗
-	fps_label.position = Vector2(-70, -78)
-	fps_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	fps_label.offset_left = -130.0
+	fps_label.offset_right = -12.0
+	fps_label.offset_top = -78.0
+	fps_label.offset_bottom = -56.0
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	root.add_child(fps_label)
 	_apply_fps()
 
@@ -753,8 +809,19 @@ func _process(delta: float) -> void:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if Net.active:
 		var names: Array = Net.player_names()
-		var lat: int = Net.latency_ms()
-		players_label.text = "👥 " + "、".join(names) + ("" if lat < 0 else " ｜ %dms" % lat)
+		# P0-01：延迟查询原先每帧执行（联机首帧还会因 SceneMultiplayer 没有 get_peer() 直接崩），
+		# 现降频到 0.6s 一次并做健康度分色（Sprint C 网络健康可观测性）。
+		_net_poll -= delta
+		if _net_poll <= 0.0:
+			_net_poll = 0.6
+			_net_rtt = Net.latency_ms()
+			_net_loss = Net.packet_loss_pct()
+		players_label.text = "👥 " + "、".join(names)
+		if _net_rtt >= 0:
+			players_label.text += " ｜ ● %dms" % _net_rtt
+			if _net_loss >= 0:
+				players_label.text += " / %d%%" % _net_loss
+		players_label.add_theme_color_override("font_color", _net_health_color())
 	# 变速分段控件同步
 	for b in speed_btns:
 		var on: bool = int(b.get_meta("speed")) == w.speed

@@ -80,6 +80,11 @@ const ITEMS := {
 		"desc": "带高脊的钢盔，护住头部要害"},
 }
 
+## 可下锅的「生食」白名单（P0-14）：
+## 熏肉虽然同属 cat="food"，但它已经是成品、下锅会被灶台忽略，
+## 若把它算进生食就会「零消耗产出炖菜」——必须显式区分。
+const RAW_FOODS := ["berries", "corn", "cassava", "raw_meat", "fish", "egg"]
+
 const SPRITE_OF_ITEM := {
 	"wood": "it_wood", "stone": "it_stone", "berries": "it_berries",
 	"corn": "it_corn", "cassava": "it_cassava", "raw_meat": "it_raw_meat",
@@ -106,15 +111,17 @@ const FLORA := {
 }
 
 # ---------------- 武器 ----------------
+# kind：伤害类型（slash/pierce/blunt/bite/burn），护甲减伤按它查表。
+# 枪伤/箭伤在 health.armor_kind() 里归一化为 pierce，避免绕过护甲（P1-02）。
 const WEAPONS := {
-	"club": {"name": "木棒", "dmg": 8, "range": 1.6, "cd": 1.0, "ranged": false, "acc": 1.0},
-	"spear": {"name": "长矛", "dmg": 11, "range": 1.6, "cd": 1.1, "ranged": false, "acc": 1.0},
-	"sword": {"name": "铁剑", "dmg": 15, "range": 1.6, "cd": 0.9, "ranged": false, "acc": 1.0},
-	"blowpipe": {"name": "吹箭筒", "dmg": 7, "range": 7.0, "cd": 1.6, "ranged": true, "acc": 0.65},
-	"crossbow": {"name": "弩", "dmg": 14, "range": 8.0, "cd": 2.0, "ranged": true, "acc": 0.78},
-	"arquebus": {"name": "火绳枪", "dmg": 24, "range": 9.0, "cd": 3.4, "ranged": true, "acc": 0.70},
+	"club": {"name": "木棒", "dmg": 8, "range": 1.6, "cd": 1.0, "ranged": false, "acc": 1.0, "kind": "blunt"},
+	"spear": {"name": "长矛", "dmg": 11, "range": 1.6, "cd": 1.1, "ranged": false, "acc": 1.0, "kind": "pierce"},
+	"sword": {"name": "铁剑", "dmg": 15, "range": 1.6, "cd": 0.9, "ranged": false, "acc": 1.0, "kind": "slash"},
+	"blowpipe": {"name": "吹箭筒", "dmg": 7, "range": 7.0, "cd": 1.6, "ranged": true, "acc": 0.65, "kind": "arrow"},
+	"crossbow": {"name": "弩", "dmg": 14, "range": 8.0, "cd": 2.0, "ranged": true, "acc": 0.78, "kind": "arrow"},
+	"arquebus": {"name": "火绳枪", "dmg": 24, "range": 9.0, "cd": 3.4, "ranged": true, "acc": 0.70, "kind": "gunshot"},
 }
-const UNARMED := {"name": "拳头", "dmg": 4, "range": 1.4, "cd": 1.2, "ranged": false, "acc": 1.0}
+const UNARMED := {"name": "拳头", "dmg": 4, "range": 1.4, "cd": 1.2, "ranged": false, "acc": 1.0, "kind": "blunt"}
 
 # ---------------- 建筑 ----------------
 const BUILDINGS := {

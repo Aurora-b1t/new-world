@@ -15,32 +15,73 @@ var _world = null
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
+const NODE_W := 116.0
+const NODE_H := 46.0
+const COL_W := 128.0
+const ROW_H := 56.0
+const BRANCH_GAP := 18.0
+const ORIGIN := Vector2(18.0, 16.0)
+
 func setup(w) -> void:
 	_world = w
 	nodes.clear()
 	hover = ""
 	var branches: Array = Defs.RESEARCH_BRANCHES.keys()
 	var depth_cache := {}
-	var max_x := 0.0
-	var max_y := 0.0
+	# P0-06：同一分支同深度的多个科技必须分到不同行，否则 7/18 个节点矩形完全重叠。
+	# 按 (branch, depth) 分桶，再按桶内序号逐行排布，分支总高取该分支最挤的一列。
+	var buckets := {}
+	var branch_max_depth := {}
+	var max_x := ORIGIN.x
 	for tech in Defs.RESEARCH:
 		var br: String = str(Defs.RESEARCH[tech].branch)
-		var bi: int = branches.find(br)
-		if bi < 0:
-			bi = branches.size()
+		if branches.find(br) < 0:
+			# 未登记的 branch 也单独成行，不能与已登记分支重叠
+			branches.append(br)
 		var d: int = _depth(str(tech), depth_cache)
-		var rect := Rect2(Vector2(18.0 + d * 128.0, 16.0 + bi * 64.0), Vector2(116, 46))
-		max_x = maxf(max_x, rect.end.x)
-		max_y = maxf(max_y, rect.end.y)
-		nodes.append({
-			"tech": str(tech), "rect": rect,
-			"done": w.research_done.has(tech),
-			"avail": w.tech_available(tech),
-			"target": str(w.research_target) == str(tech),
-		})
-	custom_minimum_size = Vector2(max_x + 40.0, max_y + 24.0)
+		var key := "%s|%d" % [br, d]
+		if not buckets.has(key):
+			buckets[key] = []
+		(buckets[key] as Array).append(str(tech))
+		branch_max_depth[br] = maxi(int(branch_max_depth.get(br, -1)), d)
+	var y := ORIGIN.y
+	for br_v in branches:
+		var br := str(br_v)
+		var md: int = int(branch_max_depth.get(br, -1))
+		if md < 0:
+			continue
+		var rows := 0
+		for d in range(md + 1):
+			rows = maxi(rows, (buckets.get("%s|%d" % [br, d], []) as Array).size())
+		for d in range(md + 1):
+			var list: Array = buckets.get("%s|%d" % [br, d], [])
+			for i in list.size():
+				var tech := str(list[i])
+				var rect := Rect2(Vector2(ORIGIN.x + float(d) * COL_W, y + float(i) * ROW_H),
+						Vector2(NODE_W, NODE_H))
+				max_x = maxf(max_x, rect.end.x)
+				nodes.append({
+					"tech": tech, "rect": rect,
+					"done": w.research_done.has(tech),
+					"avail": w.tech_available(tech),
+					"target": str(w.research_target) == tech,
+					"branch": br, "depth": d,
+				})
+		y += float(rows) * ROW_H - ROW_H + NODE_H + BRANCH_GAP
+	custom_minimum_size = Vector2(max_x + 40.0, y + 8.0)
 	size = custom_minimum_size
 	queue_redraw()
+
+## 供测试断言：全部节点矩形两两不相交
+func rects_overlap() -> Array:
+	var bad: Array = []
+	for i in nodes.size():
+		for j in range(i + 1, nodes.size()):
+			var a: Rect2 = nodes[i].rect
+			var b: Rect2 = nodes[j].rect
+			if a.intersects(b, false):
+				bad.append([str(nodes[i].tech), str(nodes[j].tech)])
+	return bad
 
 func _depth(tech: String, cache: Dictionary) -> int:
 	if cache.has(tech):
@@ -135,7 +176,8 @@ func _gui_input(event: InputEvent) -> void:
 				accept_event()
 
 func _hit(pos: Vector2) -> String:
-	for n in nodes:
-		if (n.rect as Rect2).has_point(pos):
-			return str(n.tech)
+	# 倒序命中：与绘制顺序相反，保证画在最上层的节点优先被点中（P0-06）
+	for i in range(nodes.size() - 1, -1, -1):
+		if (nodes[i].rect as Rect2).has_point(pos):
+			return str(nodes[i].tech)
 	return ""

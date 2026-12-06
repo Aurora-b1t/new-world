@@ -10,7 +10,7 @@ const TU := preload("res://scripts/ui/theme_util.gd")
 const SettingsWindow := preload("res://scripts/ui/settings_window.gd")
 const SavesWindow := preload("res://scripts/ui/saves_window.gd")
 
-const VERSION := "1.2"
+const VERSION := "2.0.0-rc1"
 
 var host_panel: PanelContainer
 var join_panel: PanelContainer

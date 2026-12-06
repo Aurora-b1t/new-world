@@ -51,6 +51,17 @@ func _initialize() -> void:
 	_test_history()
 	_test_audio()
 	_test_coop()
+	# ── Sprint A：P0 回归 ──
+	_test_p0_burner_target()
+	_test_p0_construct_astar()
+	_test_p0_hostile_doors()
+	_test_p0_sleep_wake_loop()
+	_test_p0_carrying_release()
+	_test_p0_cook_guard()
+	# ── Sprint B 早期回归 ──
+	_test_p1_equip_stack()
+	_test_p1_armor_vs_gun()
+	_test_p1_best_weapon()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -1258,3 +1269,206 @@ func _test_coop() -> void:
 		and (payload[0] as Array).size() == 2)
 	net.players.clear()
 	net.player_colors.clear()
+
+# ================================================================ P0 回归（Sprint A）
+# 每项都是《开发计划》3.1 中 P0 缺陷的最小复现用例，修复后必须长期为绿。
+
+func _test_p0_burner_target() -> void:
+	var w = _mk_world(4401)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var Gen = load("res://scripts/sim/pawn_gen.gd")
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(4, 0), 3)
+	var r = Gen.gen_raider(w.rng, w, c, 2, "burner")
+	w.adopt_entity(r)
+	var cp = w.entities[int(w.colonists[0])]
+	# 模拟普通袭击流程把目标设成殖民者：纵火 AI 必须丢弃这个非法目标而不是访问 .state 崩溃
+	r.combat_target = int(cp.id)
+	var handled: bool = AI._burner_ai(w, r)
+	_check("P0-09 纵火工兵盯殖民者不崩溃且丢弃非法目标", int(r.combat_target) == 0)
+	_check("P0-09 无可燃目标时回退普通袭击 AI", handled == false)
+	# 有可燃建筑时正常锁定并点燃
+	var bc: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 2), 3)
+	var b = w.spawn_building("bed", bc, true)
+	if b != null:
+		r.combat_target = 0
+		r.think_cd = 0.0
+		AI._burner_ai(w, r)
+		_check("P0-09 可燃建筑可被纵火工兵锁定", int(r.combat_target) == int(b.id))
+		# 近身点火：把袭击者放到床边再走一 tick
+		r.cell = w.nearest_adjacent(b.cell, r.cell)
+		r.pos = Vector2(r.cell) + Vector2(0.5, 0.5)
+		r.set_meta("burn_cd", 0)
+		AI._burner_ai(w, r)
+		_check("P0-09 近身攻击后不崩溃（建筑可能已损坏）", true)
+
+func _test_p0_construct_astar() -> void:
+	var w = _mk_world(4402)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 3), 4)
+	var b = w.spawn_building("wall_wood", c, false)
+	_check("P0-10 蓝图已放置", b != null)
+	if b == null:
+		return
+	w._ensure_astar()
+	_check("P0-10 蓝图阶段寻路图仍可通行", not w._astar_p.is_point_solid(c))
+	w.finish_construct(b)
+	w._ensure_astar()
+	_check("P0-10 墙体完工后 A* 立即变为不可通行", w._astar_p.is_point_solid(c))
+	_check("P0-10 完工后区域图同步为不可通行", not w._region_pass_p(c))
+
+func _test_p0_hostile_doors() -> void:
+	var w = _mk_world(4403)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	# 铺出一块 7x7 的干净空地
+	var c0: Vector2i = w.clamp_cell(w.home + Vector2i(-12, -12))
+	for y in range(c0.y, c0.y + 7):
+		for x in range(c0.x, c0.x + 7):
+			var cc := Vector2i(x, y)
+			w.block_cell.erase(cc)
+			w.terrain[w.idx(cc)] = Defs.T_DIRT
+	var inner: Vector2i = c0 + Vector2i(3, 3)
+	# 围一圈木墙，东侧留一个门
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if dx == 0 and dy == 0:
+				continue
+			var wc: Vector2i = inner + Vector2i(dx, dy)
+			var def_id := "wall_wood"
+			if dx == 1 and dy == 0:
+				def_id = "door_wood"
+			var wb = w.spawn_building(def_id, wc, true)
+			_check("P0-11 围墙放置 %s" % def_id, wb != null)
+	w._regions_mark_dirty()
+	w._ensure_astar()
+	var outsider: Vector2i = inner + Vector2i(3, 0)
+	var colonist = w.entities[int(w.colonists[0])]
+	var raider = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, outsider, 0, "brute")
+	w.adopt_entity(raider)
+	# 殖民者可以穿自家门
+	var cp_path: Array = w.find_path(outsider, inner, colonist)
+	_check("P0-11 殖民者可穿门进入营地", not cp_path.is_empty())
+	# 袭击者不会开门：必须判不可达（从而触发拆门/拆墙分支）
+	var rp_path: Array = w.find_path(outsider, inner, raider)
+	_check("P0-11 袭击者不能穿门（寻路应为空）", rp_path.is_empty())
+	# 破墙分支：直线上的门会被 find_blocker_near 找到
+	var blocker = w.find_blocker_near(outsider, inner)
+	_check("P0-11 直线上能识别出需要撞开的建筑", blocker != null)
+
+func _test_p0_sleep_wake_loop() -> void:
+	var w = _mk_world(4404)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var p = w.entities[int(w.colonists[0])]
+	# 先造一张床并让他睡上去
+	var bed = w.spawn_building("bed", w.find_nearby_passable(p.cell + Vector2i(0, 1), 3), true)
+	_check("P0-12 床铺就位", bed != null)
+	if bed == null:
+		return
+	p.bed_id = int(bed.id)
+	bed.bed_user = int(p.id)
+	p.sleeping = true
+	p.sleep = 20.0
+	p.hunger = 1.0
+	AI._sleeping(w, p)
+	_check("P0-12 饿醒后不再入睡", p.sleeping == false)
+	# 关键：下一 tick 的 _needs 不能马上把人塞回床上
+	AI._needs(w, p)
+	_check("P0-12 惊醒冷却阻止秒睡（不会每 tick 睡↔醒）", p.sleeping == false)
+	_check("P0-12 唤醒时写入了冷却时间", int(p.get_meta("wake_guard_until", 0)) > int(w.t))
+
+func _test_p0_carrying_release() -> void:
+	var w = _mk_world(4405)
+	var a = w.entities[int(w.colonists[0])]
+	var b = w.entities[int(w.colonists[1])]
+	b.downed = true
+	a.carrying_pawn = int(b.id)
+	a.job = {"type": "rescue", "target": int(b.id), "stage": "tobed"}
+	w.release_job(a)
+	_check("P0-13 中止救援后 carrying_pawn 清零", int(a.carrying_pawn) == 0)
+	_check("P0-13 被搬运者被安全放到救人者所在格", b.cell == a.cell)
+	# 征召时同样要放下
+	a.carrying_pawn = int(b.id)
+	w.exec_op({"op": "draft", "ids": [int(a.id)], "on": true})
+	_check("P0-13 被征召时自动放下伤员", int(a.carrying_pawn) == 0 and not bool(a.drafted) == false)
+	# _move 中校验被搬运者已自愈 → 自动放下
+	a.carrying_pawn = int(b.id)
+	b.downed = false
+	AI_move_probe(w, a)
+	_check("P0-13 搬运目标自愈后自动放下", int(a.carrying_pawn) == 0)
+
+## 直接驱动 _move 的搬运校验分支（不移动也要过一遍）
+func AI_move_probe(w, p) -> void:
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	p.path = [p.cell]
+	AI._move(w, p)
+
+func _test_p0_cook_guard() -> void:
+	var w = _mk_world(4406)
+	var sc: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 0), 3)
+	var stove = w.spawn_building("stove", sc, true)
+	_check("P0-14 灶台就位", stove != null)
+	if stove == null:
+		return
+	# 只有熏肉：不能凭空产出炖菜
+	stove.inv["smoked_meat"] = 10
+	w.finish_cook(stove)
+	_check("P0-14 熏肉不会被当作生食刷炖菜", int(stove.inv.get("meal", 0)) == 0
+		and int(stove.inv.get("smoked_meat", 0)) == 10)
+	# 5 份生肉：正常产出 2 份炖菜并消耗原料
+	stove.inv["raw_meat"] = 5
+	w.finish_cook(stove)
+	_check("P0-14 5 份生食正常产出 2 份炖菜", int(stove.inv.get("meal", 0)) == 2)
+	_check("P0-14 生食按量扣减", int(stove.inv.get("raw_meat", 0)) == 0)
+	# 技能键：未知技能不再崩溃，合法技能正常成长
+	var p = w.entities[int(w.colonists[0])]
+	var lv0: int = p.skill("shooting")
+	for i in 96:
+		w.finish_work(p, "hunt")
+	_check("P0-14 finish_work 未知技能 96 次不崩溃", true)
+	_check("P0-14 未知技能不会再污染其它技能", p.skill("shooting") == lv0)
+	for i in 12:
+		w.finish_work(p, "shooting")
+	_check("P0-14 合法技能 12 次后 +1 级", p.skill("shooting") == lv0 + 1)
+
+func _test_p1_equip_stack() -> void:
+	var w = _mk_world(4407)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var p = w.entities[int(w.colonists[0])]
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(1, 1), 3)
+	var stack = w.spawn_item("arquebus", 2, c)
+	p.cell = c
+	p.pos = Vector2(c) + Vector2(0.5, 0.5)
+	p.path = []
+	p.job = {"type": "equip", "target": int(stack.id), "stage": "goto"}
+	AI._do_equip(w, p)
+	_check("P1-01 拾取武器只拿一件", str(p.weapon) == "arquebus")
+	var left = w.entities.get(int(stack.id))
+	_check("P1-01 整堆武器不会被一起删除", left != null and int(left.count) == 1)
+
+func _test_p1_armor_vs_gun() -> void:
+	var w = _mk_world(4408)
+	var Health = load("res://scripts/sim/health.gd")
+	var p = w.entities[int(w.colonists[0])]
+	p.body_item = "iron_breastplate"
+	p.gear_dur = {"body": 180.0, "head": 0.0}
+	var v_gun: float = Health.armor_value(p, "gunshot")
+	var v_pierce: float = Health.armor_value(p, "pierce")
+	_check("P1-02 枪伤与穿刺共用护甲系数", is_equal_approx(v_gun, v_pierce))
+	_check("P1-02 铁胸甲对火绳枪有效（>40%）", v_gun > 0.4)
+	_check("P1-02 枪伤伤害确实被减免", Health.reduce_damage(p, 20.0, "gunshot") < 20.0)
+
+func _test_p1_best_weapon() -> void:
+	var w = _mk_world(4409)
+	var p = w.entities[int(w.colonists[0])]
+	p.weapon = ""  # 徒手：任何武器都更优
+	# 清掉开局自带的武器，避免干扰
+	for e in w.entities.values().duplicate():
+		if e.etype == "item" and Defs.WEAPONS.has(str(e.item_id)):
+			w.remove_entity(e)
+	var near_c: Vector2i = w.find_nearby_passable(p.cell + Vector2i(1, 0), 3)
+	var far_c: Vector2i = w.find_nearby_passable(p.cell + Vector2i(6, 0), 3)
+	_check("P1-12 远近两格均已找到", near_c != Vector2i(-1, -1) and far_c != Vector2i(-1, -1)
+		and near_c != far_c)
+	var club = w.spawn_item("club", 1, near_c)
+	var gun = w.spawn_item("arquebus", 1, far_c)
+	_check("P1-12 测试用武器已就位", club != null and gun != null)
+	var best: int = w.find_best_weapon_item(p)
+	_check("P1-12 远处火绳枪优于近处木棒（先比档次再比距离）", best == int(gun.id))

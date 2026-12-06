@@ -1,11 +1,13 @@
 extends SceneTree
 ## 静态资源与数据一致性校验（CI 门禁）：
-##   - Defs 引用的所有精灵键必须存在于 atlas.json
+##   - Defs 引用的所有精灵键必须存在于 atlas.json（物品/建筑/动物/地形/作物/特效）
 ##   - 配方/建筑/作物/动物引用的物品与科技必须存在
-##   - 科技前置无环、配方科技均存在
+##   - 科技前置无环、配方科技均存在、菜单项可建造
+##   - 数据字段自洽：动物产出、狩猎掉落、建筑菜单、地形贴图
 ## 运行：godot --headless --path . -s tests/check_assets.gd
 
 const Defs := preload("res://scripts/data/defs.gd")
+const Health := preload("res://scripts/sim/health.gd")
 
 var fails: Array = []
 var checks := 0
@@ -31,7 +33,7 @@ func _initialize() -> void:
 	for k in parsed:
 		atlas[str(k)] = true
 	_check(atlas.size() > 0, "atlas 为空")
-	# 1) 精灵映射
+	# 1) 精灵映射：物品 / 建筑 / 动物
 	for item_id in Defs.SPRITE_OF_ITEM:
 		var sp: String = str(Defs.SPRITE_OF_ITEM[item_id])
 		_check(atlas.has(sp), "物品 %s 的精灵 %s 不在图集" % [item_id, sp])
@@ -44,54 +46,131 @@ func _initialize() -> void:
 		var sp3: String = str(Defs.ANIMAL_SPRITES[animal_id])
 		_check(atlas.has(sp3), "动物 %s 的精灵 %s 不在图集" % [animal_id, sp3])
 		_check(Defs.ANIMALS.has(animal_id), "ANIMAL_SPRITES 出现未知动物：%s" % animal_id)
+	# 1b) 反向覆盖：每个物品/建筑都必须有精灵（避免新道具静默无图）
+	for item_id2 in Defs.ITEMS:
+		_check(Defs.SPRITE_OF_ITEM.has(item_id2), "物品 %s 缺少精灵映射" % item_id2)
+	for bld_id2 in Defs.BUILDINGS:
+		_check(Defs.SPRITE_OF_BUILDING.has(bld_id2), "建筑 %s 缺少精灵映射" % bld_id2)
+	for animal_id2 in Defs.ANIMALS:
+		_check(Defs.ANIMAL_SPRITES.has(animal_id2), "动物 %s 缺少精灵映射" % animal_id2)
+	# 1c) 地形贴图（原审计漏检：TERRAIN_TILES 完全没校验过）
+	for tid in Defs.TERRAIN_TILES:
+		var tiles: Array = Defs.TERRAIN_TILES[tid]
+		_check(not tiles.is_empty(), "地形 %d 没有贴图" % int(tid))
+		for tn in tiles:
+			_check(atlas.has(str(tn)), "地形 %d 的贴图 %s 不在图集" % [int(tid), tn])
+	# 1d) 建造菜单：每项都必须可建造（原审计漏检 BUILD_MENU）
+	for menu_def in Defs.BUILD_MENU:
+		_check(Defs.BUILDINGS.has(str(menu_def)), "建造菜单出现未知建筑：%s" % menu_def)
+	# 1e) 作物三阶段贴图（原审计漏检作物与特效精灵）
+	for cid2 in Defs.CROPS:
+		for stage in 3:
+			var cn := "crop_%s_%d" % [str(cid2), stage]
+			_check(atlas.has(cn), "作物 %s 的阶段 %d 贴图 %s 缺失" % [str(cid2), stage, cn])
+	# 1f) 特效与界面必需图块
+	for fx_key in ["fx_flash", "fx_fire", "fx_arrow", "frame_overlay", "f_soil"]:
+		_check(atlas.has(fx_key), "必需图块 %s 不在图集" % fx_key)
 	# 2) 配方
 	for rid in Defs.RECIPES:
 		var r: Dictionary = Defs.RECIPES[rid]
 		_check(Defs.BUILDINGS.has(str(r.get("bld", ""))), "配方 %s 的工作台不存在：%s" % [rid, r.get("bld", "")])
-		for item_id2 in r.get("in", {}):
-			_check(Defs.ITEMS.has(str(item_id2)), "配方 %s 的原料不存在：%s" % [rid, item_id2])
-		for item_id3 in r.get("out", {}):
-			_check(Defs.ITEMS.has(str(item_id3)), "配方 %s 的产物不存在：%s" % [rid, item_id3])
+		_check((r.get("in", {}) as Dictionary).size() > 0, "配方 %s 没有原料" % rid)
+		_check((r.get("out", {}) as Dictionary).size() > 0, "配方 %s 没有产物" % rid)
+		for item_id3 in r.get("in", {}):
+			_check(Defs.ITEMS.has(str(item_id3)), "配方 %s 的原料不存在：%s" % [rid, item_id3])
+		for item_id4 in r.get("out", {}):
+			_check(Defs.ITEMS.has(str(item_id4)), "配方 %s 的产物不存在：%s" % [rid, item_id4])
 		if Defs.RECIPE_TECH.has(rid):
 			_check(Defs.RESEARCH.has(str(Defs.RECIPE_TECH[rid])), "配方 %s 的科技不存在：%s" % [
 				rid, Defs.RECIPE_TECH[rid]])
 	# 3) 建筑成本与科技
 	for bid in Defs.BUILDINGS:
 		var b: Dictionary = Defs.BUILDINGS[bid]
-		for item_id4 in b.get("cost", {}):
-			_check(Defs.ITEMS.has(str(item_id4)), "建筑 %s 的成本物品不存在：%s" % [bid, item_id4])
+		for item_id5 in b.get("cost", {}):
+			_check(Defs.ITEMS.has(str(item_id5)), "建筑 %s 的成本物品不存在：%s" % [bid, item_id5])
 		if b.has("tech"):
 			_check(Defs.RESEARCH.has(str(b.tech)), "建筑 %s 的科技不存在：%s" % [bid, b.tech])
-	# 4) 作物与动物产出
+		# 可烹饪建筑必须给出烹饪倍率
+		if b.has("cook"):
+			_check(float(b.cook) > 0.0, "建筑 %s 的烹饪倍率无效" % bid)
+	# 4) 作物与动物产出（原审计误查了不存在的 ANIMALS.drops）
 	for cid in Defs.CROPS:
 		var c: Dictionary = Defs.CROPS[cid]
 		_check(Defs.ITEMS.has(str(c.get("yield_item", ""))), "作物 %s 的产物不存在：%s" % [
 			cid, c.get("yield_item", "")])
+		_check(int(c.get("yield_n", 0)) > 0, "作物 %s 的产量无效" % cid)
 		if c.has("tech"):
 			_check(Defs.RESEARCH.has(str(c.tech)), "作物 %s 的科技不存在：%s" % [cid, c.tech])
 	for aid in Defs.ANIMALS:
 		var a: Dictionary = Defs.ANIMALS[aid]
-		for out_id in a.get("drops", {}):
-			_check(Defs.ITEMS.has(str(out_id)), "动物 %s 的掉落物不存在：%s" % [aid, out_id])
+		_check(int(a.get("hp", 0)) > 0, "动物 %s 的生命值无效" % aid)
+		# 真实字段：meat / hides / hunt_work / tame_feeds
+		_check(int(a.get("meat", -1)) >= 0, "动物 %s 缺少 meat 字段" % aid)
+		_check(int(a.get("hides", -1)) >= 0, "动物 %s 缺少 hides 字段" % aid)
+		_check(a.has("hunt_work"), "动物 %s 缺少 hunt_work 字段" % aid)
+		if a.has("tame_feeds"):
+			_check(int(a.tame_feeds) > 0, "动物 %s 的 tame_feeds 无效" % aid)
+	for out_sp in Defs.ANIMAL_OUTPUT:
+		var o: Dictionary = Defs.ANIMAL_OUTPUT[out_sp]
+		_check(Defs.ANIMALS.has(str(out_sp)), "ANIMAL_OUTPUT 出现未知动物：%s" % out_sp)
+		_check(Defs.ITEMS.has(str(o.get("item", ""))), "动物 %s 的周期产出物品不存在：%s" % [
+			out_sp, o.get("item", "")])
+		_check(int(o.get("n", 0)) > 0 and float(o.get("days", 0.0)) > 0.0,
+			"动物 %s 的周期产出参数无效" % out_sp)
+	for breed_sp in Defs.ANIMAL_BREED_DAYS:
+		_check(Defs.ANIMALS.has(str(breed_sp)), "ANIMAL_BREED_DAYS 出现未知动物：%s" % breed_sp)
 	# 5) 科技前置与无环
-	for tid in Defs.RESEARCH:
-		var t: Dictionary = Defs.RESEARCH[tid]
+	for tid2 in Defs.RESEARCH:
+		var t: Dictionary = Defs.RESEARCH[tid2]
+		_check(float(t.get("cost", 0.0)) > 0.0, "科技 %s 没有成本" % tid2)
+		_check(Defs.RESEARCH_BRANCHES.has(str(t.get("branch", ""))),
+			"科技 %s 的分支不存在：%s" % [tid2, t.get("branch", "")])
 		for req in t.get("req", []):
-			_check(Defs.RESEARCH.has(str(req)), "科技 %s 的前置不存在：%s" % [tid, req])
+			_check(Defs.RESEARCH.has(str(req)), "科技 %s 的前置不存在：%s" % [tid2, req])
 	# DFS 检测环
 	var state := {}
 	var stack: Array = []
 	var cyclic := [false]
-	for tid2 in Defs.RESEARCH:
+	for tid3 in Defs.RESEARCH:
 		if cyclic[0]:
 			break
-		_dfs(str(tid2), Defs.RESEARCH, state, stack, cyclic)
+		_dfs(str(tid3), Defs.RESEARCH, state, stack, cyclic)
 	_check(not cyclic[0], "科技树存在循环前置")
 	# 6) JOB_LABELS 引用的配方都存在
 	for key in Defs.JOB_LABELS:
 		var s: String = str(key)
 		if s.begins_with("craft_"):
 			_check(Defs.RECIPES.has(s.substr(6)), "任务标签引用了未知配方：%s" % s)
+	# 7) 技能/工种/护甲/武器数据自洽（P0-14 与 P1-02 的数据侧保障）
+	for sk in Defs.SKILLS:
+		_check(Defs.SKILL_NAMES.has(str(sk)), "技能 %s 缺少中文名" % sk)
+	for wk in Defs.WORKS:
+		_check(Defs.WORK_NAMES.has(str(wk)), "工种 %s 缺少中文名" % wk)
+	for wid in Defs.WEAPONS:
+		var wd: Dictionary = Defs.WEAPONS[wid]
+		_check(int(wd.get("dmg", 0)) > 0, "武器 %s 伤害无效" % wid)
+		_check(wd.has("kind"), "武器 %s 缺少伤害类型 kind（护甲减伤依赖它，P1-02）" % wid)
+		var wk: String = str(wd.get("kind", ""))
+		_check(wk in ["slash", "pierce", "blunt", "bite", "burn", "arrow", "gunshot"],
+			"武器 %s 的伤害类型 %s 非法" % [wid, wk])
+		# 枪伤/箭伤必须能归一化到护甲表里真实存在的键，否则远程伤害会绕过护甲
+		_check(Health.armor_kind(wk) in ["slash", "pierce", "blunt", "bite", "burn"],
+			"武器 %s 的伤害类型 %s 无法映射到护甲键" % [wid, wk])
+	for gid in Defs.ITEMS:
+		var idef: Dictionary = Defs.ITEMS[gid]
+		if str(idef.get("cat", "")) == "apparel":
+			_check(idef.has("slot") and idef.has("armor") and idef.has("dur"),
+				"护甲 %s 缺少 slot/armor/dur" % gid)
+			for dmg_key in (idef.get("armor", {}) as Dictionary):
+				_check(str(dmg_key) in ["slash", "pierce", "blunt", "bite", "burn"],
+					"护甲 %s 出现未知伤害类型 %s" % [gid, dmg_key])
+	# 8) 生食白名单必须都是真实食物（P0-14）
+	for raw in Defs.RAW_FOODS:
+		_check(Defs.ITEMS.has(str(raw)), "RAW_FOODS 出现未知物品：%s" % raw)
+		_check(str(Defs.ITEMS[str(raw)].get("cat", "")) == "food",
+			"RAW_FOODS 的 %s 不是 cat=food" % raw)
+	_check(not Defs.RAW_FOODS.has("smoked_meat"),
+		"熏肉是成品，不能算生食（会导致零消耗刷炖菜）")
 	# 输出
 	if fails.is_empty():
 		print("CHECK_ASSETS_OK 通过 %d 项检查（图集 %d 键）" % [checks, atlas.size()])

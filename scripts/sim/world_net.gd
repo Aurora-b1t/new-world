@@ -68,6 +68,8 @@ static func delta_dict(w, since_ev: int) -> Dictionary:
 		"cvs": _caravans_net(w),
 		"hist": w.history,
 		"wn": w.won, "wat": w.win_at,
+		# P1-14：结局 id 必须同步，否则客户端恒显「归途已开」而看不到羽蛇/黄金/自由城邦结局
+		"en": str(w.ending_id),
 	}
 	# 野火只在集合变化时同步（只发格子坐标，客户端仅渲染火层）
 	if w.fires_dirty:
@@ -117,32 +119,24 @@ static func apply_delta(w, d: Dictionary) -> void:
 	w.season = str(d.get("se", "dry"))
 	for rid in d.del:
 		var old = w.entities.get(int(rid))
-		if old != null:
-			w.entities.erase(int(rid))
-			if w.bld_cell.get(old.cell, 0) == int(rid):
-				w.bld_cell.erase(old.cell)
-			if w.floor_cell.get(old.cell, 0) == int(rid):
-				w.floor_cell.erase(old.cell)
-				w._mark_astar_dirty()
-			if w.block_cell.get(old.cell, 0) == int(rid):
-				w.block_cell.erase(old.cell)
-			if old.etype == "item" and w.item_index.has(old.cell) \
-					and w.item_index[old.cell].get(old.item_id) == old:
-				w.item_index[old.cell].erase(old.item_id)
-				if w.item_index[old.cell].is_empty():
-					w.item_index.erase(old.cell)
-			# 人物死亡/离场：同步 w.colonists 与 w.governor，客户端列表不能留幽灵
-			if old.etype == "pawn":
-				w.colonists.erase(int(rid))
-				if w.governor == old:
-					w.governor = null
-			# 被删实体若是餐桌/床：清掉引用它的人的占用
-			if old.etype == "bld":
-				for e2 in w.entities.values():
-					if e2.etype == "pawn" and int(e2.table_id) == int(rid):
-						e2.table_id = 0
-					if e2.etype == "pawn" and int(e2.bed_id) == int(rid):
-						e2.bed_id = 0
+		if old == null:
+			continue
+		# P1-13：原先只从 entities 里摘掉，漏清 bld_cell/item_index/动态集合/图块队列与任务索引，
+		# 客户端于是长期残留「战鼓 BGM 不停 / 砍完的树还立着 / 小地图鬼影 / 每帧遍历劣化」。
+		# 统一走 remove_entity（与权威端同一条清理路径），再补客户端特有的名单维护。
+		w.remove_entity(old)
+		# 人物死亡/离场：同步 w.colonists 与 w.governor，客户端列表不能留幽灵
+		if old.etype == "pawn":
+			w.colonists.erase(int(rid))
+			if w.governor == old:
+				w.governor = null
+		# 被删实体若是餐桌/床：清掉引用它的人的占用
+		if old.etype == "bld":
+			for e2 in w.entities.values():
+				if e2.etype == "pawn" and int(e2.table_id) == int(rid):
+					e2.table_id = 0
+				if e2.etype == "pawn" and int(e2.bed_id) == int(rid):
+					e2.bed_id = 0
 	for ed in d.ents:
 		var id := int(ed.i)
 		var e = w.entities.get(id)
@@ -155,7 +149,31 @@ static func apply_delta(w, d: Dictionary) -> void:
 			# 新出现的殖民者加入名单（击杀/离场时由 del 分支移除）
 			if e.etype == "pawn" and int(ed.get("fc", 0)) == 0 and not w.colonists.has(id):
 				w.colonists.append(id)
+		# 物资腐坏/合并会改 item_id，建筑完工/拆除会改 state：先记下旧值用于重建索引与渲染队列
+		var old_iid: String = str(e.item_id) if e.etype == "item" else ""
+		var old_cell: Vector2i = e.cell
+		var old_state: String = str(e.state) if e.etype == "bld" else ""
 		w._apply_net_fields(e, ed)
+		if e.etype == "item":
+			if str(e.item_id) != old_iid or e.cell != old_cell:
+				if w.item_index.has(old_cell) and w.item_index[old_cell].get(old_iid) == e:
+					w.item_index[old_cell].erase(old_iid)
+					if w.item_index[old_cell].is_empty():
+						w.item_index.erase(old_cell)
+				if not w.item_index.has(e.cell):
+					w.item_index[e.cell] = {}
+				w.item_index[e.cell][e.item_id] = e
+				w.dirty_ids[e.id] = true
+			# 灌木结果/消失状态改变：客户端图块层需要重画
+			if w._is_static_flora(str(e.item_id)) and (ed.has("hb") or old_iid != str(e.item_id)):
+				w.flora_changed.append([e.cell, str(e.item_id)])
+		elif e.etype == "bld":
+			# 地板蓝图完工/被拆：客户端地板层与 A* 都要刷新
+			if str(e.state) != old_state and bool(Defs.BUILDINGS.get(e.def_id, {}).get("floor", false)):
+				w.floor_changed.append([e.cell, str(e.def_id) if str(e.state) == "ok" else ""])
+				w._mark_astar_dirty()
+			if str(e.state) != old_state and str(e.state) == "ok":
+				w._regions_mark_dirty()
 	# 野火状态（仅集合变化时携带；客户端只用于渲染火层）
 	if d.has("fr"):
 		w.fires.clear()
@@ -195,6 +213,7 @@ static func apply_delta(w, d: Dictionary) -> void:
 	w.slaughter_des.clear()
 	for id in d.get("sd", []):
 		w.slaughter_des[int(id)] = true
+	w.farm_zones.clear()
 	for key in d.farm:
 		var parts: PackedStringArray = key.split(",")
 		var arr: Array = d.farm[key]
@@ -235,6 +254,8 @@ static func apply_delta(w, d: Dictionary) -> void:
 	w.stats = d.get("st", {"raiders_slain": 0}).duplicate(true)
 	w.won = bool(d.get("wn", false))
 	w.win_at = int(d.get("wat", 0))
+	if d.has("en"):
+		w.ending_id = str(d.en)
 
 static func _spawn_from_net(w, ed: Dictionary):
 	match ed.et:
@@ -263,6 +284,13 @@ static func _apply_net_fields(w, e, ed: Dictionary) -> void:
 			e.cell = Vector2i(int(ed.c[0]), int(ed.c[1]))
 			e.pos = Vector2(float(ed.p[0]), float(ed.p[1]))
 			e.faction = int(ed.get("fc", 0))
+			# P1-14：招降/阵亡后阵营变化要同步维护殖民者名单，
+			# 原先只在「新建实体」时 join，招降的人客户端永远不在名单里。
+			if e.faction == 0:
+				if not w.colonists.has(int(e.id)):
+					w.colonists.append(int(e.id))
+			else:
+				w.colonists.erase(int(e.id))
 			if ed.has("nm"):
 				e.pname = ed.get("nm", "")
 			if ed.has("ti"):

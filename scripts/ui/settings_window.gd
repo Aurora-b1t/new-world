@@ -73,10 +73,11 @@ func _slider_row(name: String, val: float, lo: float, hi: float, step: float, cb
 	vl.custom_minimum_size = Vector2(46, 0)
 	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	vl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var _sync := func() -> void:
-		vl.text = "%.2f" % s.value
+	# HSlider.value_changed 会传入 1 个 float 参数，回调签名必须匹配，否则 Godot 拒绝调用（P0-02）
+	var _sync := func(v: float) -> void:
+		vl.text = "%.2f" % v
 		if cb.is_valid():
-			cb.call(float(s.value))
+			cb.call(v)
 	s.value_changed.connect(_sync)
 	h.add_child(s)
 	h.add_child(vl)

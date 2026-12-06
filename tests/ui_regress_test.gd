@@ -1,0 +1,266 @@
+extends SceneTree
+## P0/P1 UI 回归（真实主场景 + HUD，硬断言布局/层级/交互）：
+##   - P0-04 顶中资源条与目标卡必须真正水平居中且完整在屏内
+##   - P0-05 HUD 层级必须低于模态层（暂停/设置/存档/结算）
+##   - P0-02 设置窗口 6 个滑杆拖动必须真正写回设置
+##   - P0-03 右键菜单打开后不会被同一次点击立刻关掉，点面板外才关闭
+##   - P0-06 科技树 18 个节点矩形两两不相交，且每个节点可被点击命中
+##   - P0-07 读取「自动存档」不能先把它覆盖销毁
+##   - P1-18 ESC 层级退出（结算画面不弹暂停菜单）
+##   - P1-19 Intro 跳过与可见性
+## 运行：godot --headless --path . -s tests/ui_regress_test.gd
+
+var fails: Array = []
+var checks := 0
+var main = null
+var hud = null
+
+func _check(ok: bool, msg: String) -> void:
+	checks += 1
+	if not ok:
+		fails.append(msg)
+
+func _initialize() -> void:
+	await process_frame
+	_watchdog()
+	var scene = load("res://scenes/main/main.tscn")
+	main = scene.instantiate()
+	root.add_child(main)
+	await process_frame
+	var s = root.get_node("/root/Session")
+	var picked: Array = s.gen_candidates(4)
+	s.start_new(777, picked.slice(0, 3))
+	for i in 30:
+		await process_frame
+	hud = main.hud
+	_check(hud != null, "HUD 未创建")
+	if hud == null:
+		_report()
+		return
+	var vp: Vector2 = hud.get_viewport().get_visible_rect().size
+	print("UIR_PANEL vp=", vp)
+	# ---------- P0-05 层级 ----------
+	_check(int(hud.layer) < int(main.ui_layer.layer), "P0-05 HUD 层级必须低于模态层")
+	# ---------- P0-04 顶中面板居中 ----------
+	await process_frame
+	await process_frame
+	var rp: Rect2 = hud.res_panel.get_global_rect()
+	_check(rp.size.x > 0.0 and rp.size.y > 0.0, "P0-04 资源条尺寸为空")
+	_check(absf(rp.get_center().x - vp.x * 0.5) <= 3.0,
+		"P0-04 资源条未水平居中（center=%.1f 期望=%.1f）" % [rp.get_center().x, vp.x * 0.5])
+	_check(rp.position.x >= -1.0 and rp.end.x <= vp.x + 1.0, "P0-04 资源条超出屏幕：%s" % str(rp))
+	var gp: Rect2 = hud.goal_panel.get_global_rect()
+	_check(hud.goal_panel.visible, "P0-04 目标卡应可见")
+	_check(absf(gp.get_center().x - vp.x * 0.5) <= 3.0,
+		"P0-04 目标卡未水平居中（center=%.1f 期望=%.1f）" % [gp.get_center().x, vp.x * 0.5])
+	_check(gp.position.x >= -1.0 and gp.end.x <= vp.x + 1.0, "P0-04 目标卡超出屏幕：%s" % str(gp))
+	# 目标卡不能压住左上信息卡
+	var ip: Rect2 = hud.info_panel.get_global_rect()
+	_check(not gp.intersects(ip) or not hud.info_panel.visible, "P0-04 目标卡压住左上信息卡")
+	# ---------- 其余浮层在屏内 ----------
+	hud.chat_panel.visible = true
+	await process_frame
+	for nm in ["alert_box", "log_panel", "chat_panel", "fps_label", "minimap"]:
+		var c: Control = hud.get(nm)
+		if c == null:
+			continue
+		var r: Rect2 = c.get_global_rect()
+		_check(r.position.x >= -2.0 and r.position.y >= -2.0 \
+			and r.end.x <= vp.x + 2.0 and r.end.y <= vp.y + 2.0,
+			"%s 超出屏幕：%s（viewport %s）" % [nm, str(r), str(vp)])
+	# 日志区不能压住底栏
+	var lb: Rect2 = hud.bottom_bar.get_global_rect()
+	var lg: Rect2 = hud.log_panel.get_global_rect()
+	_check(lg.end.y <= lb.position.y + 1.0, "日志面板压住底栏（log.end.y=%.1f bar.top=%.1f）" % [
+		lg.end.y, lb.position.y])
+	# 小地图不能压住联机频道
+	var mm: Rect2 = hud.minimap.get_global_rect()
+	var ch: Rect2 = hud.chat_panel.get_global_rect()
+	_check(not mm.intersects(ch), "小地图与联机频道重叠")
+	hud.chat_panel.visible = false
+	# ---------- P0-02 设置滑杆 ----------
+	var AppSettings = root.get_node("/root/AppSettings")
+	var old_pan: float = float(AppSettings.camera_pan_speed)
+	var old_master: float = float(AppSettings.audio_master)
+	main.settings_win._refresh_all()
+	await process_frame
+	var sliders: Array = []
+	_collect(main.settings_win, "HSlider", sliders)
+	_check(sliders.size() >= 6, "设置窗口滑杆数量不足：%d" % sliders.size())
+	if sliders.size() >= 6:
+		var s0: HSlider = sliders[0]
+		s0.value = 1.5
+		_check(absf(float(AppSettings.camera_pan_speed) - 1.5) < 0.01,
+			"P0-02 镜头速度滑杆未写回设置（%.2f）" % float(AppSettings.camera_pan_speed))
+		var s1: HSlider = sliders[1]
+		s1.value = 0.5
+		_check(absf(float(AppSettings.audio_master) - 0.5) < 0.01,
+			"P0-02 主音量滑杆未写回设置（%.2f）" % float(AppSettings.audio_master))
+		# 数值标签同步刷新
+		var lbl: Label = _value_label_for(s0)
+		_check(lbl != null and str(lbl.text) != "", "P0-02 滑杆数值标签未刷新")
+	# 还原设置，避免影响后续用例
+	AppSettings.set_pan_speed(old_pan)
+	AppSettings.set_master_volume(old_master)
+	# ---------- P0-03 右键上下文菜单 ----------
+	hud.context.close()
+	var w = s.world
+	var animal = null
+	for e in w.all_of_etype("animal"):
+		animal = e
+		break
+	_check(animal != null, "地图上没有动物，无法测试右键菜单")
+	if animal != null:
+		var gv = main.game_view
+		var sp: Vector2 = gv.get_canvas_transform() * (animal.rpos * 32.0)
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_RIGHT
+		ev.pressed = true
+		ev.position = sp
+		gv._unhandled_input(ev)
+		await process_frame
+		_check(hud.context.is_open(), "P0-03 右键点击后菜单未打开")
+		_check(gv.get_viewport().is_input_handled(), "P0-03 右键事件未被标记为已处理（会继续穿透并立刻关闭菜单）")
+		# 点在面板内部：不能关
+		var in_rect: Rect2 = hud.context.panel.get_global_rect()
+		var ev_in := InputEventMouseButton.new()
+		ev_in.button_index = MOUSE_BUTTON_LEFT
+		ev_in.pressed = true
+		ev_in.position = in_rect.get_center()
+		hud.context._unhandled_input(ev_in)
+		_check(hud.context.is_open(), "P0-03 点击面板内部不应关闭菜单")
+		# 点在面板外：关闭
+		var ev_out := InputEventMouseButton.new()
+		ev_out.button_index = MOUSE_BUTTON_LEFT
+		ev_out.pressed = true
+		ev_out.position = in_rect.position - Vector2(60, 60)
+		hud.context._unhandled_input(ev_out)
+		_check(not hud.context.is_open(), "P0-03 点击面板外应关闭菜单")
+	# ---------- P0-06 科技树 ----------
+	var TechTree = load("res://scripts/ui/tech_tree_canvas.gd")
+	var tc = TechTree.new()
+	root.add_child(tc)
+	tc.setup(w)
+	await process_frame
+	_check(tc.nodes.size() == 18, "P0-06 科技树节点数应为 18，实为 %d" % tc.nodes.size())
+	var overlaps: Array = tc.rects_overlap()
+	_check(overlaps.is_empty(), "P0-06 科技树节点矩形重叠：%s" % str(overlaps))
+	var hit_ok := true
+	for n in tc.nodes:
+		var center: Vector2 = (n.rect as Rect2).get_center()
+		if tc._hit(center) != str(n.tech):
+			hit_ok = false
+			print("UIR_HIT_MISS ", n.tech, " -> ", tc._hit(center))
+	_check(hit_ok, "P0-06 每个节点中心都应命中自身")
+	tc.queue_free()
+	# ---------- P0-07 自动存档不被自毁 ----------
+	s.save_game(s.SLOT_AUTO, true)
+	var auto_path := "user://saves/colony_auto.json"
+	_check(FileAccess.file_exists(auto_path), "P0-07 自动存档未生成")
+	var sig_before := _file_sig(auto_path)
+	main.saves_win.open_game_mode()
+	await process_frame
+	main.saves_win._do_load(s.SLOT_AUTO)
+	await process_frame
+	var sig_after := _file_sig(auto_path)
+	_check(sig_before == sig_after, "P0-07 读取自动存档前把它自己覆盖销毁了")
+	main.saves_win.close_win()
+	# ---------- P1-18 ESC 层级 ----------
+	# 结算画面存在时 ESC 不应再叠一个暂停菜单
+	main._on_colony_win()
+	await process_frame
+	_check(main.over_overlay != null, "P1-18 结算画面未创建")
+	main._unhandled_input(_esc_event())
+	await process_frame
+	_check(main.esc_menu == null, "P1-18 结算画面上不应弹出暂停菜单")
+	main._close_overlays()
+	await process_frame
+	main._unhandled_input(_esc_event())
+	await process_frame
+	_check(main.esc_menu != null, "P1-18 正常场景 ESC 应打开暂停菜单")
+	main._unhandled_input(_esc_event())
+	await process_frame
+	_check(main.esc_menu == null, "P1-18 再按 ESC 应关闭暂停菜单")
+	# HUD 子窗口存在时 ESC 先关窗口
+	hud.research_window.toggle()
+	for i in 6:
+		await process_frame
+	_check(hud.research_window.visible, "P1-18 研究窗口未打开")
+	main._unhandled_input(_esc_event())
+	await create_timer(0.3).timeout
+	_check(not hud.research_window.visible, "P1-18 ESC 应先关闭 HUD 子窗口")
+	_check(main.esc_menu == null, "P1-18 关闭 HUD 子窗口时不应同时弹出暂停菜单")
+	# ---------- P1-19 Intro ----------
+	var intro = main.intro
+	intro.visible = false
+	intro.restart()
+	intro._process(2.0)
+	_check(intro._t == 0.0, "P1-19 不可见时剧情不应后台播放")
+	intro.visible = true
+	intro._process(3.0)
+	_check(intro._t > 0.0, "P1-19 可见后剧情应开始播放")
+	intro._finish()
+	var all_visible := true
+	for l in intro._paragraphs:
+		if is_instance_valid(l) and float((l as CanvasItem).modulate.a) < 1.0:
+			all_visible = false
+	_check(all_visible, "P1-19 跳过后所有段落应立即全亮")
+	intro._process(5.0)
+	var still_visible := true
+	for l in intro._paragraphs:
+		if is_instance_valid(l) and float((l as CanvasItem).modulate.a) < 1.0:
+			still_visible = false
+	_check(still_visible, "P1-19 跳过后不能被 _process 重置回透明")
+	intro.visible = false
+	_report()
+
+func _report() -> void:
+	if fails.is_empty():
+		print("UI_REGRESS_OK 通过 %d 项检查" % checks)
+		quit(0)
+	else:
+		for msg in fails:
+			print("UI_REGRESS_FAIL ", msg)
+		print("UI_REGRESS_FAIL 共 %d/%d 项失败" % [fails.size(), checks])
+		quit(1)
+
+func _watchdog() -> void:
+	await create_timer(90.0).timeout
+	print("UI_REGRESS_FAIL 超时（90s）")
+	quit(1)
+
+func _esc_event() -> InputEventKey:
+	var e := InputEventKey.new()
+	e.keycode = KEY_ESCAPE
+	e.pressed = true
+	return e
+
+func _file_sig(p: String) -> String:
+	if not FileAccess.file_exists(p):
+		return "<missing>"
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		return "<unreadable>"
+	var txt := f.get_as_text()
+	f.close()
+	return "%d:%d" % [txt.length(), hash(txt)]
+
+## 递归收集 HUD 下所有 HSlider
+func _collect(node: Node, cls: String, out: Array) -> void:
+	for c in node.get_children():
+		if c is HSlider:
+			out.append(c)
+		_collect(c, cls, out)
+
+func hud_root() -> Node:
+	return hud.get_child(0)
+
+## 滑杆右边的数值标签：父 HBox 的最后子节点
+func _value_label_for(s: HSlider) -> Label:
+	var par := s.get_parent()
+	if par == null:
+		return null
+	for c in par.get_children():
+		if c is Label and c != s:
+			return c
+	return null

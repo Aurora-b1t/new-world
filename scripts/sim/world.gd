@@ -542,6 +542,7 @@ func _fail_key(a: Vector2i, b: Vector2i) -> String:
 ## 绝不会错杀真实可达的路线）。
 var region_p := PackedInt32Array()   # 人物通行分区（0=不可通行/未分配）
 var region_a := PackedInt32Array()   # 动物通行分区（任何建筑都挡）
+var region_h := PackedInt32Array()   # 敌对者通行分区（门视作实体墙，P0-11）
 var region_dirty := true
 
 func _regions_mark_dirty() -> void:
@@ -566,24 +567,55 @@ func _region_pass_a(c: Vector2i) -> bool:
 		return false
 	return not block_cell.has(c) and not bld_cell.has(c)
 
+## P0-11：袭击者不会开殖民者的门。旧实现里所有人物共用「门可通行」的寻路图，
+## find_path 永远能给出穿门路线，破墙分支永不触发，于是每 tick 反复重算 40 次 A* 并撞门冻结。
+func _region_pass_h(c: Vector2i) -> bool:
+	if not in_bounds(c) or not terrain_passable(c):
+		return false
+	if block_cell.has(c):
+		return false
+	var b = bld_at(c)
+	if b != null:
+		if b.state == "bp":
+			return true
+		var def: Dictionary = Defs.BUILDINGS[b.def_id]
+		if bool(def.get("door", false)):
+			return false
+		return bool(def.get("passable", false))
+	return true
+
+func _region_pass_kind(c: Vector2i, kind: int) -> bool:
+	match kind:
+		1:
+			return _region_pass_a(c)
+		2:
+			return _region_pass_h(c)
+		_:
+			return _region_pass_p(c)
+
 func _ensure_regions() -> void:
 	if not region_dirty:
 		return
 	region_dirty = false
-	region_p.resize(size.x * size.y)
-	region_a.resize(size.x * size.y)
-	region_p.fill(0)
-	region_a.fill(0)
+	region_p = _flood_regions(0)
+	region_a = _flood_regions(1)
+	region_h = _flood_regions(2)
+
+## 全图洪水填充分区（kind：0=人物 1=动物 2=敌对者）
+func _flood_regions(kind: int) -> PackedInt32Array:
+	var reg := PackedInt32Array()
+	reg.resize(size.x * size.y)
+	reg.fill(0)
 	var comp := 0
 	for y in size.y:
 		for x in size.x:
 			var c := Vector2i(x, y)
 			var i := y * size.x + x
-			if region_p[i] != 0 or not _region_pass_p(c):
+			if reg[i] != 0 or not _region_pass_kind(c, kind):
 				continue
 			comp += 1
 			var stack: Array = [c]
-			region_p[i] = comp
+			reg[i] = comp
 			while not stack.is_empty():
 				var cur: Vector2i = stack.pop_back()
 				for d in PF.DIRS:
@@ -592,42 +624,25 @@ func _ensure_regions() -> void:
 						continue
 					# 与 A* 一致：斜向不许穿角（两个正交邻格都要可通行）
 					if d.x != 0 and d.y != 0:
-						if not _region_pass_p(cur + Vector2i(d.x, 0)) \
-								or not _region_pass_p(cur + Vector2i(0, d.y)):
+						if not _region_pass_kind(cur + Vector2i(d.x, 0), kind) \
+								or not _region_pass_kind(cur + Vector2i(0, d.y), kind):
 							continue
 					var ni := n.y * size.x + n.x
-					if region_p[ni] == 0 and _region_pass_p(n):
-						region_p[ni] = comp
+					if reg[ni] == 0 and _region_pass_kind(n, kind):
+						reg[ni] = comp
 						stack.append(n)
-	comp = 0
-	for y in size.y:
-		for x in size.x:
-			var c2 := Vector2i(x, y)
-			var i2 := y * size.x + x
-			if region_a[i2] != 0 or not _region_pass_a(c2):
-				continue
-			comp += 1
-			var stack2: Array = [c2]
-			region_a[i2] = comp
-			while not stack2.is_empty():
-				var cur2: Vector2i = stack2.pop_back()
-				for d in PF.DIRS:
-					var n2: Vector2i = cur2 + d
-					if not in_bounds(n2):
-						continue
-					if d.x != 0 and d.y != 0:
-						if not _region_pass_a(cur2 + Vector2i(d.x, 0)) \
-								or not _region_pass_a(cur2 + Vector2i(0, d.y)):
-							continue
-					var ni2 := n2.y * size.x + n2.x
-					if region_a[ni2] == 0 and _region_pass_a(n2):
-						region_a[ni2] = comp
-						stack2.append(n2)
+	return reg
 
 ## 同一分区才能互相走通（两端都有效时才剪枝）
-func _region_reachable(from: Vector2i, to: Vector2i, animal: bool) -> bool:
+func _region_reachable(from: Vector2i, to: Vector2i, kind := 0) -> bool:
 	_ensure_regions()
-	var reg := region_a if animal else region_p
+	var reg: PackedInt32Array = region_p
+	if kind == 1:
+		reg = region_a
+	elif kind == 2:
+		reg = region_h
+	if reg.is_empty():
+		return true
 	var rf := reg[from.y * size.x + from.x]
 	var rt := reg[to.y * size.x + to.x]
 	return rf == 0 or rt == 0 or rf == rt
@@ -637,6 +652,7 @@ func _region_reachable(from: Vector2i, to: Vector2i, animal: bool) -> bool:
 ## 并为每格赋移动代价：石板路 0.72 / 木地板 0.85 / 丛林 1.25 / 门 1.15。
 var _astar_p: AStarGrid2D = null
 var _astar_a: AStarGrid2D = null
+var _astar_h: AStarGrid2D = null   # 敌对者专用（门=实体墙）
 var _astar_ver := -1
 var _astar_want := 0
 
@@ -644,19 +660,19 @@ func _mark_astar_dirty() -> void:
 	_astar_want += 1
 
 ## 某格的移动代价权重（寻路偏好：铺装道路更划算）
+## 注意：地板不占 bld_cell，必须查 floor_at，否则铺路权重永远是死代码（P2）
 func _path_weight(c: Vector2i) -> float:
+	var f = floor_at(c)
+	if f != null and f.state == "ok":
+		return 0.72 if str(f.def_id).contains("stone") else 0.85
 	var b = bld_at(c)
-	if b != null and b.state == "ok":
-		var def: Dictionary = Defs.BUILDINGS[b.def_id]
-		if bool(def.get("floor", false)):
-			return 0.72 if str(b.def_id).contains("stone") else 0.85
-		if bool(def.get("door", false)):
-			return 1.15
+	if b != null and b.state == "ok" and bool(Defs.BUILDINGS[b.def_id].get("door", false)):
+		return 1.15
 	if in_bounds(c) and terrain[idx(c)] == Defs.T_JUNGLE:
 		return 1.25
 	return 1.0
 
-func _make_astar(animal: bool) -> AStarGrid2D:
+func _make_astar(kind: int) -> AStarGrid2D:
 	var g := AStarGrid2D.new()
 	g.region = Rect2i(0, 0, size.x, size.y)
 	g.cell_size = Vector2(1, 1)
@@ -665,10 +681,10 @@ func _make_astar(animal: bool) -> AStarGrid2D:
 	for y in size.y:
 		for x in size.x:
 			var c := Vector2i(x, y)
-			var passable: bool = _region_pass_a(c) if animal else _region_pass_p(c)
+			var passable: bool = _region_pass_kind(c, kind)
 			if not passable:
 				g.set_point_solid(c, true)
-			elif not animal:
+			elif kind != 1:
 				var wgt := _path_weight(c)
 				if not is_equal_approx(wgt, 1.0):
 					g.set_point_weight_scale(c, wgt)
@@ -678,8 +694,9 @@ func _ensure_astar() -> void:
 	if _astar_p != null and _astar_ver == _astar_want:
 		return
 	_astar_ver = _astar_want
-	_astar_p = _make_astar(false)
-	_astar_a = _make_astar(true)
+	_astar_p = _make_astar(0)
+	_astar_a = _make_astar(1)
+	_astar_h = _make_astar(2)
 
 func find_path(from: Vector2i, to: Vector2i, p) -> Array:
 	var key := _fail_key(from, to)
@@ -696,12 +713,15 @@ func find_path(from: Vector2i, to: Vector2i, p) -> Array:
 		to = alt
 	if from == to:
 		return []
+	# P0-11：非殖民者（袭击者/商人）走独立的「门不可通行」寻路图
+	var hostile: bool = p != null and p.etype == "pawn" and int(p.faction) != 0
 	# 区域预检：不同连通区直接判不可达（省掉全图搜索）
-	if not _region_reachable(from, to, false):
+	if not _region_reachable(from, to, 2 if hostile else 0):
 		path_fail[key] = t + 40
 		return []
 	_ensure_astar()
-	var ids: Array = _astar_p.get_id_path(from, to)
+	var graph: AStarGrid2D = _astar_h if hostile else _astar_p
+	var ids: Array = graph.get_id_path(from, to)
 	if ids.size() > 0:
 		ids.remove_at(0)
 	if ids.is_empty():
@@ -722,7 +742,7 @@ func find_path_animal(from: Vector2i, to: Vector2i) -> Array:
 		to = alt
 	if from == to:
 		return []
-	if not _region_reachable(from, to, true):
+	if not _region_reachable(from, to, 1):
 		path_fail[key] = t + 40
 		return []
 	_ensure_astar()
@@ -1020,7 +1040,9 @@ func spawn_building(def_id: String, c: Vector2i, instant: bool):
 		_mark_astar_dirty()
 	else:
 		bld_cell[c] = e.id
-		_regions_mark_dirty()
+		# 蓝图仍然可通行，无需重建连通区；直接落成的建筑才会改变通行性
+		if instant:
+			_regions_mark_dirty()
 	# 地板可通行，允许压在物资上建造（不挪动储物/货物）；普通建筑才清走脚下物资
 	if item_index.has(c) and not is_floor:
 		var buried: Array = []
@@ -1301,8 +1323,9 @@ func find_raw_food(pos: Vector2) -> int:
 	var best_id := 0
 	var bd := 1e18
 	for e in ground_items():
-		var def: Dictionary = Defs.ITEMS.get(e.item_id, {})
-		if def.get("cat", "") != "food" or int(e.count) <= int(e.reserved):
+		if not Defs.RAW_FOODS.has(str(e.item_id)):
+			continue
+		if int(e.count) <= int(e.reserved):
 			continue
 		var d: float = e.pos.distance_to(pos)
 		if d < bd:
@@ -1655,6 +1678,9 @@ func _auto_research_target() -> void:
 func finish_work(p, sk: String) -> void:
 	if p == null or p.etype != "pawn" or p.faction != 0:
 		return
+	# P0-14：技能键必须存在于 SKILL_NAMES，否则第 96 次完成时 push_event 会取到 null 直接崩
+	if not Defs.SKILL_NAMES.has(sk):
+		return
 	var key := "wk_" + sk
 	var n: int = int(p.get_meta(key, 0)) + 1
 	p.set_meta(key, n)
@@ -1814,6 +1840,14 @@ func mark_dirty(id: int) -> void:
 	if id != 0:
 		dirty_ids[id] = true
 
+## 让某个实体在本周期发送完整字段（P1-14）：
+## 优先级/作息/技能/头衔等只在 full 包里的字段，改动后必须立刻要一次全量，
+## 否则客户端要等 60 秒的全量纠偏（暂停时永远等不到）。
+func mark_full_sync(id: int) -> void:
+	if id != 0:
+		dirty_ids[id] = true
+		new_net_ids[id] = true
+
 func push_event(txt: String, kind: String = "info", important := true) -> void:
 	var ev := {"seq": ev_seq, "t": t, "txt": txt, "kind": kind}
 	ev_seq += 1
@@ -1943,6 +1977,13 @@ func finish_construct(b) -> void:
 	if bool(Defs.BUILDINGS[b.def_id].get("floor", false)):
 		floor_changed.append([b.cell, b.def_id])
 		_mark_astar_dirty()
+	else:
+		# P0-10：蓝图可通行、建成后（墙/门/工作台）不再可通行。
+		# 原先完工不刷 A* 与连通区，寻路图里这格还是「可通行」，
+		# 导致全员穿墙寻路、撞墙死循环，每 tick 空转数十次 A*。
+		_regions_mark_dirty()
+		if bld_cell.get(b.cell, 0) != int(b.id):
+			bld_cell[b.cell] = b.id
 	# 建成的床铺发布认领（每床对应一人）
 	if bool(Defs.BUILDINGS[b.def_id].get("bed", false)) and int(b.bed_owner) == 0:
 		var taker = null
@@ -2033,14 +2074,20 @@ func extinguish_fire(c: Vector2i, p = null) -> void:
 
 func finish_cook(stove) -> void:
 	# 5份任意生食 -> 2份炖菜（鱼、蛋、肉、菜皆可下锅）
+	# P0-14：只吃白名单里的生食，并且必须真的消耗满 5 份才产出，
+	# 避免熏肉等成品被算作原料导致「零消耗无限产出炖菜」。
 	var need := 5
-	for k in ["berries", "corn", "cassava", "raw_meat", "fish", "egg"]:
+	var taken := 0
+	for k in Defs.RAW_FOODS:
 		while need > 0 and int(stove.inv.get(k, 0)) > 0:
 			var use: int = mini(need, int(stove.inv[k]))
 			stove.inv[k] = int(stove.inv[k]) - use
 			need -= use
+			taken += use
 		if int(stove.inv.get(k, 0)) <= 0 and stove.inv.has(k):
 			stove.inv.erase(k)
+	if taken < 5:
+		return
 	stove.inv["meal"] = int(stove.inv.get("meal", 0)) + 2
 	_bill_progress(stove, "cook")
 
@@ -2170,7 +2217,31 @@ func finish_job(p, job) -> void:
 func jobs_target_removed(_job) -> bool:
 	return false
 
+## 放下正在搬运的倒地队友（P0-13 的唯一收口点）
+## 被搬运者必须落在救人者所在的可行走格；找不到就退到最近可通行格。
+func drop_carried(p, reason := "") -> void:
+	if p == null or not ("carrying_pawn" in p) or int(p.carrying_pawn) == 0:
+		return
+	var tp = entities.get(int(p.carrying_pawn))
+	p.carrying_pawn = 0
+	if tp == null or bool(tp.dead) or not entities.has(int(tp.id)):
+		return
+	var cell: Vector2i = p.cell
+	if not in_bounds(cell) or not pawn_can_enter(cell, p):
+		cell = find_nearby_passable(p.cell, 2)
+	if cell.x < 0:
+		cell = p.cell
+	tp.cell = cell
+	tp.pos = Vector2(cell) + Vector2(0.5, 0.5)
+	tp.rpos = tp.pos
+	tp.path.clear()
+	if reason != "":
+		push_event("%s 把 %s 放下了（%s）。" % [p.display_name(), tp.display_name(), reason], "info", false)
+
 func release_job(p) -> void:
+	# P0-13：任何中止任务/征召/停止/倒地的路径都会经过这里，
+	# 统一把「正在搬运的倒地队友」安全放下，避免 carrying_pawn 残留导致永久绑架。
+	drop_carried(p)
 	release_table_seat(p)
 	var job: Dictionary = p.job
 	if job.is_empty():
@@ -2626,41 +2697,28 @@ func _wake_pawn(p) -> void:
 		if p.bed_id != 0 and entities.has(p.bed_id):
 			entities[p.bed_id].bed_user = 0
 
+## 挑选更优武器（P1-12）：先比武器档次，同档次再比距离。
+## 原实现只比距离，导致近处的木棒压过远处的火绳枪。
 func find_best_weapon(pos: Vector2, current_weapon: String) -> int:
 	var best_id := 0
 	var best_i: int = weapon_pref_index(str(current_weapon))
 	var bd := 1e18
 	for cell_map in item_index.values():
 		for e in cell_map.values():
-			if not Defs.WEAPONS.has(e.item_id):
+			if not Defs.WEAPONS.has(str(e.item_id)):
 				continue
 			var pi: int = weapon_pref_index(str(e.item_id))
 			if pi >= best_i:
 				continue
 			var d: float = e.pos.distance_to(pos)
-			if d < bd:
+			if pi < best_i or (pi == best_i and d < bd):
+				best_i = pi
 				bd = d
-				best_id = e.id
+				best_id = int(e.id)
 	return best_id
 
 func find_best_weapon_item(p) -> int:
-	var best_id := 0
-	var best_i: int = weapon_pref_index(str(p.weapon))
-	var bd := 1e18
-	for cell_map in item_index.values():
-		for e in cell_map.values():
-			if not Defs.WEAPONS.has(e.item_id):
-				continue
-			var pi: int = weapon_pref_index(str(e.item_id))
-			if pi >= best_i:
-				continue
-			var d: float = e.pos.distance_to(p.pos)
-			if d < bd or (pi < weapon_pref_index(str(entities[best_id].item_id)) if best_id != 0 else false):
-				if d < bd:
-					bd = d
-					best_id = e.id
-				best_i = pi
-	return best_id
+	return find_best_weapon(p.pos, str(p.weapon))
 
 # ---------------------------------------------------------------- 交易（实现见 world_ops.gd）
 func _do_trade(cmd: Dictionary) -> void:

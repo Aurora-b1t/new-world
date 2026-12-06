@@ -216,7 +216,7 @@ func _cook_bill_active(stove) -> bool:
 func _stove_raw_count(stove) -> int:
 	var n := 0
 	for k in stove.inv:
-		if Defs.ITEMS.get(k, {}).get("cat", "") == "food":
+		if Defs.RAW_FOODS.has(str(k)):
 			n += int(stove.inv[k])
 	return n
 
@@ -447,7 +447,7 @@ func _scan_stove_inv() -> void:
 			if int(e.inv[k]) <= 0:
 				continue
 			# 烹饪原料留在灶台：正在烧（或等着烧）时搬走会造成原料/库存来回倒腾
-			if is_cook and Defs.ITEMS.get(k, {}).get("cat", "") == "food":
+			if is_cook and Defs.RAW_FOODS.has(str(k)):
 				continue
 			if keep.has(k):
 				continue

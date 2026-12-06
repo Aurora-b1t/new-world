@@ -179,7 +179,7 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 					if target.downed:
 						box.add_child(TU.label("倒地中——等待队友救援", 12, TU.COL_DANGER))
 					if not target.dead:
-						_item("征召/解除 (D)", func() -> void:
+						_item("征召/解除 (R)", func() -> void:
 							Session.request_command({"op": "draft", "ids": [target.id], "on": not target.drafted}))
 						_item("人物管理（属性/优先级/床位）", func() -> void:
 							hud.open_priority_for(int(target.id)))
@@ -303,5 +303,15 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 	TU.appear(panel, 0.13, Vector2(0, 6))
 
 func _unhandled_input(event: InputEvent) -> void:
-	if panel.visible and event is InputEventMouseButton and event.pressed:
+	if not panel.visible:
+		return
+	# 只有点在面板之外才关闭；点面板本身（含拖动条）不应让菜单消失（P0-03）
+	if event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		var inside: bool = panel.get_global_rect().has_point(mb.position)
+		if not inside:
+			panel.visible = false
+			get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 		panel.visible = false
+		get_viewport().set_input_as_handled()

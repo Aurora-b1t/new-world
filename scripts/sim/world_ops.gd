@@ -210,6 +210,8 @@ static func exec_op(w, cmd: Dictionary) -> void:
 						rr.rels[int(cid2)] = 50.0
 					rr.mood = 60.0
 					w.colonists.append(int(rr.id))
+					# 招降后必须整包同步：客户端只认 fc=0 + 全量字段才能把人加进名单
+					w.mark_full_sync(int(rr.id))
 					Factions.on_prisoner_recruited(w, str(rr.faction_id))
 					w.apply_mood_all("收编新血", 6.0, 0.6)
 					w.apply_mood_buff(rr, "重获新生", 10.0, 1.0)
@@ -348,6 +350,7 @@ static func exec_op(w, cmd: Dictionary) -> void:
 			if p != null and p.etype == "pawn" and Defs.WORKS.has(cmd.work):
 				# 0 = 禁用该类工作（其余 1 最优先 → 4 最低）
 				p.priorities[cmd.work] = clampi(int(cmd.v), 0, 4)
+				w.mark_full_sync(int(p.id))
 		"sched":
 			var ps = w.entities.get(int(cmd.get("pawn", 0)))
 			if ps != null and ps.etype == "pawn" and int(ps.faction) == 0:
@@ -356,10 +359,12 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					if ps.schedule.size() != 24:
 						ps.schedule = PawnGen.standard_schedule()
 					ps.schedule[hh] = clampi(int(cmd.get("v", 0)), 0, 3)
+					w.mark_full_sync(int(ps.id))
 		"sched_preset":
 			var ps2 = w.entities.get(int(cmd.get("pawn", 0)))
 			if ps2 != null and ps2.etype == "pawn" and int(ps2.faction) == 0:
 				ps2.schedule = PawnGen.preset_schedule(str(cmd.get("preset", "standard")))
+				w.mark_full_sync(int(ps2.id))
 		"bill_add":
 			var bld_add = w.entities.get(int(cmd.get("bld", 0)))
 			if bld_add != null and bld_add.etype == "bld":
@@ -428,6 +433,12 @@ static func exec_op(w, cmd: Dictionary) -> void:
 				if p2 != null and p2.etype == "pawn" and p2.faction == 0 and not p2.downed:
 					p2.drafted = bool(cmd.on)
 					if p2.drafted:
+						# P0-13：被征召时若还扛着伤员，先放下（并释放任务），否则士兵会背着人上阵
+						w.drop_carried(p2, "被征召")
+						if not p2.job.is_empty():
+							w.release_job(p2)
+							p2.job = {}
+						p2.set_meta("goto_bed", false)
 						w._wake_pawn(p2)
 		"move":
 			for id in cmd.ids:

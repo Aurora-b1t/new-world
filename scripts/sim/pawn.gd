@@ -239,6 +239,8 @@ func to_dict() -> Dictionary:
 		"wp": weapon, "ca": carried, "dr": drafted, "sg": sleeping,
 		"dn": downed, "bd": bed_id, "tb": table_id, "pos": [pos.x, pos.y],
 		"la": leave_at, "lv": leaving, "wk": wk,
+		# 离场商人的行走目标：不存会让读档后的商人原地冻死并永久占住商队名额（P1-11）
+		"oc": [order_cell.x, order_cell.y],
 		"sch": schedule.duplicate(),
 		"hp2": Health.to_dict(self),
 		"body": body_item, "head": head_item, "gdur": gear_dur.duplicate(),

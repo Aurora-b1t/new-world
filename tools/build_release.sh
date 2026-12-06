@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一键构建（Linux/macOS）：测试 → 导出 Windows/Linux
+# 一键构建（Linux/macOS）：导入资源 → 跑全部门禁 → 导出 Windows/Linux
 # 用法：GODOT=/path/to/godot ./tools/build_release.sh [--skip-tests]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,17 +13,18 @@ run() {
   "$GODOT" "$@"
 }
 
+# 先导入资源（CI/全新克隆必须先建立导入缓存）
+run --headless --path . --import
+
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
-  run --headless --path . -s tests/check_assets.gd
-  run --headless --path . -s tests/save_compat_test.gd
-  run --headless --path . -s tests/run_unit_tests.gd
-  run --headless --path . -s tests/run_tests.gd
+  # 统一走 run_tests.sh：包含 stderr 泄漏/脚本错误硬检查
+  GODOT="$GODOT" bash tools/run_tests.sh --with-net
 fi
 
-run --headless --path . --import
 mkdir -p build/windows build/linux
 run --headless --path . --export-release "Windows Desktop" build/windows/NewWorld.exe
 run --headless --path . --export-release "Linux/X11" build/linux/NewWorld.x86_64
 
 echo "构建完成："
-find build -type f -maxdepth 2 -printf '%p  %s bytes\n'
+# 兼容 BSD/macOS find（不使用 -printf）
+find build -maxdepth 2 -type f -exec ls -l {} \;

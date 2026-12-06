@@ -50,6 +50,9 @@ func net_dict(_full := true) -> Dictionary:
 		d["dl"] = dl
 	if bool(used):
 		d["us"] = 1
+	# P1-14：漏发 bed_user 会让客户端每 0.25 秒把这张床的占用清零（有人睡看起来没人睡）
+	if int(bed_user) != 0:
+		d["bu"] = bed_user
 	if bool(bed_owner):
 		d["ow"] = bed_owner
 	if not users.is_empty():

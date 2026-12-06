@@ -26,6 +26,7 @@ var last_ip := ""
 var last_port := DEFAULT_PORT
 var reconnect_attempts := 0
 var reconnect_timer := -1.0
+var was_in_game := false   # 本次连接期间是否已进入对局（决定重连失败后退菜单还是只提示）
 const RECONNECT_MAX := 3
 
 ## 统一取玩家名列表（服务器/客户端结构不同，UI 只依赖这个接口）
@@ -40,20 +41,53 @@ func color_of_name(n: String) -> Color:
 	return COLORS[0]
 
 ## 当前网络往返延迟（毫秒，-1=单机/无连接）
+## P0-01：multiplayer 是 SceneMultiplayer，没有 get_peer()；必须先取 ENetMultiplayerPeer。
+## 同时 multiplayer.get_peers() 返回 PackedInt32Array（不是 Array），不能赋给 Array 变量。
 func latency_ms() -> int:
 	if not active or not multiplayer.has_multiplayer_peer():
 		return -1
-	var peer = null
+	var mp := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if mp == null:
+		return -1
+	var ids: PackedInt32Array = multiplayer.get_peers()
 	if is_server:
-		var ids: Array = multiplayer.get_peers()
 		if ids.is_empty():
 			return -1
-		peer = multiplayer.get_peer(ids[0])
-	else:
-		peer = multiplayer.get_peer(1)
-	if peer is ENetPacketPeer:
-		return int((peer as ENetPacketPeer).get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
+		return _peer_stat(mp, ids[0], true)
+	if not ids.is_empty() or mp.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		return _peer_stat(mp, 1, true)
 	return -1
+
+## 丢包率（%，-1=不可用）——Sprint C 网络健康图标
+func packet_loss_pct() -> int:
+	if not active or not multiplayer.has_multiplayer_peer():
+		return -1
+	var mp := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if mp == null:
+		return -1
+	var ids: PackedInt32Array = multiplayer.get_peers()
+	var target: int = 1
+	if is_server:
+		if ids.is_empty():
+			return -1
+		target = ids[0]
+	else:
+		if ids.is_empty() and mp.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+			return -1
+	var v := _peer_stat(mp, target, false)
+	return v
+
+## 读取 ENet 对端统计；rtt=true 取往返时间(ms)，否则取丢包率(%)
+func _peer_stat(mp: ENetMultiplayerPeer, peer_id: int, rtt: bool) -> int:
+	var p: ENetPacketPeer = mp.get_peer(peer_id)
+	if p == null:
+		return -1
+	var kind: int = ENetPacketPeer.PEER_ROUND_TRIP_TIME if rtt else ENetPacketPeer.PEER_PACKET_LOSS
+	# PEER_PACKET_LOSS 是 0..1 的浮点比例，延迟是浮点毫秒
+	var v: float = p.get_statistic(kind)
+	if rtt:
+		return int(v)
+	return int(round(v * 100.0))
 
 func player_names() -> Array:
 	var out: Array = []
@@ -62,7 +96,7 @@ func player_names() -> Array:
 	return out
 
 func host_game(port: int) -> Error:
-	leave()
+	leave(false)
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_CLIENTS)
 	if err != OK:
@@ -70,6 +104,7 @@ func host_game(port: int) -> Error:
 	multiplayer.multiplayer_peer = peer
 	is_server = true
 	active = true
+	was_in_game = false
 	players.clear()
 	player_colors.clear()
 	players[1] = "总督"
@@ -78,7 +113,7 @@ func host_game(port: int) -> Error:
 	return OK
 
 func join_game(ip: String, port: int, p_name: String) -> void:
-	leave()
+	leave(false)
 	last_ip = ip
 	last_port = port
 	my_name = p_name if p_name.strip_edges() != "" else "副总督"
@@ -90,9 +125,12 @@ func join_game(ip: String, port: int, p_name: String) -> void:
 	multiplayer.multiplayer_peer = peer
 	is_server = false
 	active = true
+	# 记录「这次连接期间是否已经在局内」，重连失败时据此决定退回主菜单还是只提示
+	was_in_game = Session.world != null
 	_multiplayer_signals(true)
 
-func leave() -> void:
+## hard=true 为玩家主动离开（清空重连意图）；内部重连/换房走 hard=false
+func leave(hard := true) -> void:
 	if multiplayer.multiplayer_peer != null:
 		_multiplayer_signals(false)
 		multiplayer.multiplayer_peer.close()
@@ -103,9 +141,24 @@ func leave() -> void:
 	player_colors.clear()
 	peer_cursors.clear()
 	pings.clear()
+	# P1-15：退回主菜单/开单人局后，后台的重连计时器不得再劫持并摧毁新房间
+	reconnect_timer = -1.0
+	reconnect_attempts = 0
+	if hard:
+		was_in_game = false
+		last_ip = ""
 
 func in_session() -> bool:
 	return active
+
+## 是否真的可以向对端发包（peer 已断开时再 rpc 会刷 ERROR 日志）
+func _can_send() -> bool:
+	if not active or not multiplayer.has_multiplayer_peer():
+		return false
+	var mp := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if mp == null:
+		return false
+	return mp.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED
 
 # ---------------------------------------------------------------- 信号
 func _multiplayer_signals(on: bool) -> void:
@@ -150,20 +203,28 @@ func _on_peer_disconnected(id: int) -> void:
 func _on_connect_failed() -> void:
 	var ip := last_ip
 	var port := last_port
-	leave()
+	leave(false)
 	if ip != "" and reconnect_attempts < RECONNECT_MAX:
 		reconnect_attempts += 1
 		reconnect_timer = 2.0
 		last_ip = ip
 		last_port = port
+		if was_in_game:
+			Session.alert.emit("与主机断开连接，正在尝试重连（%d/%d）……" %
+				[reconnect_attempts, RECONNECT_MAX], "warn")
 		return
-	reconnect_attempts = 0
-	join_fail.emit("连接失败：请检查IP与端口。")
+	# P0-08：重连走的是 connection_failed 而不是 server_disconnected。
+	# 原先这里只发隐藏主菜单监听的 join_fail，导致 server_gone 永不可达、客户端永久卡死在冻结世界。
+	if was_in_game:
+		_abort_connection("与主机断开连接，重连失败。")
+	else:
+		reconnect_attempts = 0
+		join_fail.emit("连接失败：请检查IP与端口。")
 
 func _on_server_disconnected() -> void:
 	var ip := last_ip
 	var port := last_port
-	leave()
+	leave(false)
 	if ip != "" and reconnect_attempts < RECONNECT_MAX:
 		reconnect_attempts += 1
 		reconnect_timer = 2.0
@@ -172,8 +233,20 @@ func _on_server_disconnected() -> void:
 		Session.alert.emit("与主机断开连接，正在尝试重连（%d/%d）……" %
 			[reconnect_attempts, RECONNECT_MAX], "warn")
 		return
+	_abort_connection("与主机断开连接。")
+
+## 彻底断开：退主菜单 + 释放世界 + 通知 UI（失败重连的全部出口汇聚到这里）
+func _abort_connection(reason: String) -> void:
+	var in_game: bool = was_in_game or Session.world != null
+	was_in_game = false
 	reconnect_attempts = 0
-	server_gone.emit("与主机断开连接。")
+	reconnect_timer = -1.0
+	if in_game:
+		# 统一走 Session.client_drop：释放冻结世界、回主菜单并提示
+		Session.client_drop(reason)
+	else:
+		Session.alert.emit(reason, "danger")
+	server_gone.emit(reason)
 
 ## 重连计时（由 _process 驱动）
 func try_reconnect_now() -> void:
@@ -277,16 +350,16 @@ func send_command(cmd: Dictionary) -> void:
 		Session.apply_command(cmd)
 
 func broadcast_delta(d: Dictionary) -> void:
-	if is_server:
+	if is_server and _can_send():
 		rpc("rpc_delta", d)
 
 func broadcast_snapshot(snap: Dictionary) -> void:
-	if is_server:
+	if is_server and _can_send():
 		rpc("rpc_snapshot", snap)
 
 ## 发送镜头位置（每 0.4s 调用，Unreliable）
 func send_cursor(cell: Vector2i) -> void:
-	if not active:
+	if not _can_send():
 		return
 	if is_server:
 		for id in multiplayer.get_peers():
@@ -300,7 +373,7 @@ func send_ping(cell: Vector2i) -> void:
 	var ci := int(player_colors.get(1, 0)) if is_server else int(player_colors.get(my_name, 1))
 	# 本地立即显示（队友由服务器转发）
 	_apply_ping(who, ci, cell)
-	if not active:
+	if not _can_send():
 		return
 	if is_server:
 		for id in multiplayer.get_peers():
@@ -338,6 +411,8 @@ func _process(delta: float) -> void:
 func send_chat(text: String) -> void:
 	var sender := "总督" if is_server else my_name
 	Session.chat_msg.emit(sender, text)
+	if not _can_send():
+		return
 	if is_server:
 		for id in multiplayer.get_peers():
 			rpc_id(id, "rpc_chat", text, sender)

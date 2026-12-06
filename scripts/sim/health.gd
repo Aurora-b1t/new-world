@@ -60,8 +60,11 @@ static func ensure(p) -> void:
 		init(p)
 
 # ---------------------------------------------------------------- 受伤
-## 由武器 id 推导伤口类型
+## 由武器 id 推导伤口类型（优先读 Defs.WEAPONS.kind，保持单一数据源）
 static func weapon_kind(weapon_id: String) -> String:
+	var wdef: Dictionary = Defs.WEAPONS.get(str(weapon_id), {})
+	if wdef.has("kind"):
+		return str(wdef.kind)
 	match str(weapon_id):
 		"arquebus":
 			return "gunshot"
@@ -403,15 +406,30 @@ static func armor_score(item_id: String) -> float:
 		total += float(d.armor[k])
 	return total
 
+## 护甲表只有 slash/pierce/blunt/bite/burn 五类；
+## 枪伤与箭伤在物理上都属于穿刺，必须先归一化再查表（P1-02）。
+static func armor_kind(kind: String) -> String:
+	match str(kind):
+		"gunshot", "arrow", "pierce":
+			return "pierce"
+		"slash":
+			return "slash"
+		"bite":
+			return "bite"
+		"burn":
+			return "burn"
+	return "blunt"
+
 ## 某类伤害的护甲减免比例（身体+头部叠加，封顶 75%）
 static func armor_value(p, kind: String) -> float:
 	var total := 0.0
+	var key: String = armor_kind(kind)
 	for slot in ["body", "head"]:
 		var iid: String = slot_item(p, slot)
 		if iid == "" or not Defs.ITEMS.has(iid):
 			continue
 		var armor: Dictionary = Defs.ITEMS[iid].get("armor", {})
-		total += float(armor.get(kind, armor.get("blunt", 0.0) * 0.5))
+		total += float(armor.get(key, armor.get("blunt", 0.0) * 0.5))
 	return clampf(total, 0.0, 0.75)
 
 ## 应用护甲减伤后的实际伤害

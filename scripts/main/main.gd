@@ -28,7 +28,8 @@ var saves_win = null
 func _ready() -> void:
 	get_window().theme = TU.build()
 	ui_layer = CanvasLayer.new()
-	ui_layer.layer = 10
+	# P0-05：模态层（暂停菜单/设置/存档/结算/主菜单）必须盖住 HUD（HUD.layer = 10）
+	ui_layer.layer = 20
 	add_child(ui_layer)
 	menu = MainMenu.new()
 	intro = Intro.new()
@@ -52,9 +53,9 @@ func _ready() -> void:
 	Session.colony_win.connect(_on_colony_win)
 	Session.win_reached.connect(_on_win_reached)
 	Session.back_to_menu.connect(_show_menu)
-	Net.server_gone.connect(func(reason: String) -> void:
-		_show_menu()
-		Session.alert.emit(reason, "danger"))
+	# P1-15：Net 已经在 _abort_connection 里调用 Session.client_drop() 完成退菜单+释放世界+提示，
+	# 这里只兜底保证主菜单可见，避免重复报警把真正原因吞掉。
+	Net.server_gone.connect(func(_reason: String) -> void: _show_menu())
 	Net.join_ok.connect(func() -> void: pass)
 	_show_menu()
 	if OS.get_environment("NW_SHOT") != "":
@@ -234,6 +235,9 @@ func _show_menu() -> void:
 
 func _goto_intro() -> void:
 	_show_screen(intro)
+	# 每次进入开场都从头播放（P1-19）
+	if intro != null and intro.has_method("restart"):
+		intro.restart()
 
 func _show_select() -> void:
 	select.populate()
@@ -408,15 +412,34 @@ func _close_overlays() -> void:
 		esc_menu = null
 
 # ---------------------------------------------------------------- ESC 菜单
+## ESC 层级退出（P1-18）：结算画面 → 不响应；设置/存档窗 → 关闭；HUD 子窗口 → 关闭；否则开关暂停菜单
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		if Session.world == null:
-			return
-		if esc_menu != null:
-			_toggle_esc()
-		else:
-			_toggle_esc()
+	if not (event is InputEventKey and event.pressed and not event.echo \
+			and (event as InputEventKey).keycode == KEY_ESCAPE):
+		return
+	if Session.world == null:
+		return
+	# 结算/失败画面是模态的：ESC 不应在其上再叠一个暂停菜单
+	if over_overlay != null:
 		get_viewport().set_input_as_handled()
+		return
+	if esc_menu != null:
+		_toggle_esc()
+		get_viewport().set_input_as_handled()
+		return
+	if settings_win != null and settings_win.visible:
+		settings_win.close_win()
+		get_viewport().set_input_as_handled()
+		return
+	if saves_win != null and saves_win.visible:
+		saves_win.close_win()
+		get_viewport().set_input_as_handled()
+		return
+	if hud != null and hud.close_menus():
+		get_viewport().set_input_as_handled()
+		return
+	_toggle_esc()
+	get_viewport().set_input_as_handled()
 
 func _toggle_esc() -> void:
 	if esc_menu != null:
@@ -464,6 +487,9 @@ func _build_esc_menu() -> Control:
 		if Session.world.won and not Session.world.over:
 			box.add_child(TU.btn("启程回国（结算通关）", func() -> void:
 				Session.request_command({"op": "depart"}), Vector2(260, 40)))
+			# P1-18：关闭帝国抵达横幅后，「自由城邦」结局不能就此永久失去入口
+			box.add_child(TU.btn("留下建立自由城邦（结局）", func() -> void:
+				Session.request_command({"op": "declare_free"}), Vector2(260, 40)))
 	var info_txt := "游戏模式 · 单人（存档保存在本机）"
 	if Net.active:
 		info_txt = "游戏模式 · 联机（在线：%s）" % ", ".join(Net.player_names())
