@@ -99,6 +99,7 @@ static func to_dict(w) -> Dictionary:
 		"fac": Factions.to_dict(w),
 		"cvs": Caravan.to_dict(w),
 		"bio": w.biome, "dif": w.difficulty, "end": w.ending_id,
+		"hist": w.history.duplicate(true),
 	}
 
 static func from_dict(d: Dictionary):
@@ -231,6 +232,8 @@ static func from_dict(d: Dictionary):
 	w.biome = str(d.get("bio", "rainforest"))
 	w.difficulty = clampi(int(d.get("dif", 1)), 0, 2)
 	w.ending_id = str(d.get("end", ""))
+	if d.has("hist") and typeof(d.hist) == TYPE_ARRAY:
+		w.history = (d.hist as Array).duplicate(true)
 	# 旧档升级：已满足的目标静默快进（不广播），避免读档瞬间刷屏
 	if not d.has("msi"):
 		while w.milestone_idx < w.MILESTONES.size() \

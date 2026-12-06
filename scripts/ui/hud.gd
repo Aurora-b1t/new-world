@@ -12,6 +12,8 @@ const Tooltip := preload("res://scripts/ui/tooltip.gd")
 const TradeWindow := preload("res://scripts/ui/trade_window.gd")
 const FactionWindow := preload("res://scripts/ui/faction_window.gd")
 const ExpeditionWindow := preload("res://scripts/ui/expedition_window.gd")
+const StatsWindow := preload("res://scripts/ui/stats_window.gd")
+const Minimap := preload("res://scripts/ui/minimap.gd")
 const HelpOverlay := preload("res://scripts/ui/help_overlay.gd")
 const ColonistWindow := preload("res://scripts/ui/colonist_window.gd")
 const ResearchWindow := preload("res://scripts/ui/research_window.gd")
@@ -67,6 +69,8 @@ var tooltip = null
 var trade_win = null
 var faction_window = null
 var expedition_window = null
+var stats_window = null
+var minimap = null
 var help_overlay = null
 var _info_timer := 0.0
 var _alerts := []
@@ -117,12 +121,31 @@ func _ready() -> void:
 	expedition_window = ExpeditionWindow.new()
 	expedition_window.hud = self
 	root.add_child(expedition_window)
+	stats_window = StatsWindow.new()
+	stats_window.hud = self
+	root.add_child(stats_window)
+	minimap = Minimap.new()
+	minimap.hud = self
+	minimap.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	minimap.offset_left = -200
+	minimap.offset_right = -12
+	minimap.offset_top = -282
+	minimap.offset_bottom = -94
+	root.add_child(minimap)
 	help_overlay = HelpOverlay.new()
 	help_overlay.hud = self
 	root.add_child(help_overlay)
 	Session.alert.connect(_on_alert)
 	Session.chat_msg.connect(_on_chat)
 	AppSettings.changed.connect(func(_k: String) -> void: _apply_fps())
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+		if minimap != null:
+			minimap.visible = not minimap.visible
+			if minimap.visible:
+				minimap._redraw_map()
+			get_viewport().set_input_as_handled()
 
 func _gv():
 	if main != null and is_instance_valid(main.game_view):
@@ -344,6 +367,7 @@ func _build_bar(root: Control) -> void:
 	menus.add_child(TU.btn("研究", func() -> void: research_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("外交", func() -> void: faction_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("远征", func() -> void: expedition_window.toggle(), Vector2(60, 34)))
+	menus.add_child(TU.btn("统计", func() -> void: stats_window.toggle(), Vector2(60, 34)))
 	_build_anchor = TU.btn("建造 ▾", func() -> void: _toggle_popup(build_popup, _build_anchor), Vector2(72, 34))
 	menus.add_child(_build_anchor)
 	_zone_anchor = TU.btn("区域 ▾", func() -> void: _toggle_popup(zone_popup, _zone_anchor), Vector2(72, 34))
@@ -737,6 +761,8 @@ func _process(delta: float) -> void:
 			items_window.refresh()
 		if research_window != null and research_window.visible:
 			research_window.refresh()
+		if stats_window != null and stats_window.visible:
+			stats_window.refresh()
 	if pawn_menu != null:
 		pawn_menu.refresh()
 	if tooltip != null:

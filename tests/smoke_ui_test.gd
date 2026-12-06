@@ -164,6 +164,27 @@ func _initialize() -> void:
 			print("SMOKE_FAIL expedition window")
 			quit(1)
 			return
+		# ── Phase 4 小地图与统计窗口 ──
+		main.hud.minimap._redraw_map()
+		var mm_ok: bool = main.hud.minimap != null and main.hud.minimap.tex != null
+		main.hud.minimap.visible = true
+		var mm_ev := InputEventMouseButton.new()
+		mm_ev.pressed = true
+		mm_ev.button_index = MOUSE_BUTTON_LEFT
+		mm_ev.position = Vector2(94, 94)
+		main.hud.minimap._gui_input(mm_ev)
+		w.record_history()
+		main.hud.stats_window.toggle()
+		await process_frame
+		main.hud.stats_window.refresh()
+		var stats_ok: bool = main.hud.stats_window.visible \
+			and main.hud.stats_window.charts.size() == 4
+		main.hud.stats_window.close_win()
+		print("SMOKE_MINIMAP_STATS_OK mm=", mm_ok, " stats=", stats_ok)
+		if not (mm_ok and stats_ok):
+			print("SMOKE_FAIL minimap/stats")
+			quit(1)
+			return
 		# ── P0-07 渲染管线：静态植被合批 + 动态实体节点数受控 ──
 		var gv3 = main.game_view
 		var flora_n: int = gv3.flora_layer.get_used_cells().size() if gv3.flora_layer != null else 0
@@ -246,6 +267,13 @@ func _initialize() -> void:
 	gv = null
 	w = null
 	s.reset_to_menu()
-	for i in 6:
+	# 停掉音频池，避免正在播放的合成音在退出时被 AudioServer 持有（ObjectDB 泄漏）
+	var sfx = root.get_node_or_null("Sfx")
+	if sfx != null:
+		for pl in sfx._pool:
+			pl.stop()
+			pl.stream = null
+		sfx._streams.clear()
+	for i in 8:
 		await process_frame
 	quit(0)

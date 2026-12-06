@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_test_caravan()
 	_test_biomes_start()
 	_test_endings()
+	_test_history()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -1148,3 +1149,21 @@ func _test_endings() -> void:
 	_check("结局：黄金之臣", bool(w4.over) and str(w4.ending_id) == "empire")
 	var w5 = load("res://scripts/sim/world.gd").from_dict(w4.to_dict())
 	_check("结局：存档保留结局标识", str(w5.ending_id) == "empire")
+
+# ---------------------------------------------------------------- Phase 4：统计与历史
+func _test_history() -> void:
+	var w = _mk_world(7160)
+	_check("统计：开局记录首日快照", w.history.size() >= 1 and int(w.history[-1].d) == 1)
+	w.t = w.DAY_TICKS - 1
+	w.tick()
+	_check("统计：跨日自动记录新快照", w.history.size() >= 2 and int(w.history[-1].d) == 2)
+	var e: Dictionary = w.history[-1]
+	_check("统计：快照含人口/食物/心情/财富",
+		e.has("pop") and e.has("food") and e.has("mood") and e.has("wealth"))
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("统计：存档保留历史快照", w2.history.size() == w.history.size())
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	_check("统计：增量同步历史快照", client.history.size() == w.history.size())

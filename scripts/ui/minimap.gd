@@ -1,0 +1,109 @@
+extends Control
+## 小地图（Phase 4）：把地形/建筑/单位/火情缩略成像素图，
+## 点击可把镜头移到对应位置；M 键或底栏按钮开合。
+
+var hud
+var img: Image = null
+var tex: ImageTexture = null
+var refresh_cd := 0.0
+var show_units := true
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(188, 188)
+	size = Vector2(188, 188)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	tooltip_text = "小地图：左键点击移动镜头（M 开合）"
+	_redraw_map()
+
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	refresh_cd -= delta
+	if refresh_cd <= 0.0:
+		refresh_cd = 0.25
+		_redraw_map()
+
+func _terrain_color(t: int) -> Color:
+	match t:
+		Defs.T_WATER:
+			return Color(0.12, 0.30, 0.52)
+		Defs.T_ROCK:
+			return Color(0.46, 0.46, 0.48)
+		Defs.T_DIRT:
+			return Color(0.44, 0.36, 0.24)
+		Defs.T_JUNGLE:
+			return Color(0.16, 0.34, 0.18)
+	return Color(0.34, 0.54, 0.30)
+
+func _redraw_map() -> void:
+	var w = Session.world
+	if w == null:
+		return
+	var mw: int = int(w.size.x)
+	var mh: int = int(w.size.y)
+	if mw <= 0 or mh <= 0:
+		return
+	if img == null or img.get_width() != mw or img.get_height() != mh:
+		img = Image.create(mw, mh, false, Image.FORMAT_RGBA8)
+		tex = ImageTexture.create_from_image(img)
+	for y in mh:
+		for x in mw:
+			img.set_pixel(x, y, _terrain_color(int(w.terrain[y * mw + x])))
+	# 储物区（浅褐）
+	for c in w.stock_zones:
+		var cc: Vector2i = c
+		if cc.x >= 0 and cc.y >= 0 and cc.x < mw and cc.y < mh:
+			img.set_pixel(cc.x, cc.y, Color(0.78, 0.64, 0.36))
+	# 火灾（亮橙）
+	for c in w.fires:
+		var fc: Vector2i = c
+		if fc.x >= 0 and fc.y >= 0 and fc.x < mw and fc.y < mh:
+			img.set_pixel(fc.x, fc.y, Color(1.0, 0.40, 0.08))
+	# 建筑（橙色）
+	for b in w.bld_list:
+		if b.state != "ok":
+			continue
+		if b.cell.x >= 0 and b.cell.y >= 0 and b.cell.x < mw and b.cell.y < mh:
+			img.set_pixel(b.cell.x, b.cell.y, Color(0.86, 0.56, 0.20))
+	if show_units:
+		# 动物（暗黄）
+		for a in w.animal_list:
+			if a.hp <= 0.0:
+				continue
+			if a.cell.x >= 0 and a.cell.y >= 0 and a.cell.x < mw and a.cell.y < mh:
+				img.set_pixel(a.cell.x, a.cell.y, Color(0.72, 0.66, 0.30))
+		# 人物：殖民者白/征召浅蓝，袭击者红，商人金
+		for p in w.pawn_list:
+			if p.dead:
+				continue
+			var col := Color(0.95, 0.95, 0.95)
+			if int(p.faction) == 1:
+				col = Color(0.95, 0.25, 0.20)
+			elif int(p.faction) == 2:
+				col = Color(0.95, 0.85, 0.30)
+			elif p.drafted:
+				col = Color(0.55, 0.85, 1.0)
+			if p.cell.x >= 0 and p.cell.y >= 0 and p.cell.x < mw and p.cell.y < mh:
+				img.set_pixel(p.cell.x, p.cell.y, col)
+	tex.update(img)
+	queue_redraw()
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.03, 0.92))
+	if tex != null:
+		draw_texture_rect(tex, Rect2(Vector2(3, 3), size - Vector2(6, 6)), false)
+	draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2(1, 1)), Color(0.55, 0.48, 0.30, 0.9), false, 1.5)
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var w = Session.world
+		if w == null:
+			return
+		var local: Vector2 = (event.position - Vector2(3, 3)) / (size - Vector2(6, 6))
+		local = local.clamp(Vector2.ZERO, Vector2.ONE)
+		var cell := Vector2i(int(local.x * float(w.size.x)), int(local.y * float(w.size.y)))
+		cell = w.clamp_cell(cell)
+		var gv = hud._gv() if hud != null else null
+		if gv != null:
+			gv.center_on(cell)
+		accept_event()

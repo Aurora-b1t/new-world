@@ -66,6 +66,7 @@ static func delta_dict(w, since_ev: int) -> Dictionary:
 		"msi": w.milestone_idx, "st": w.stats.duplicate(),
 		"fac": Factions.to_dict(w),
 		"cvs": _caravans_net(w),
+		"hist": w.history,
 		"wn": w.won, "wat": w.win_at,
 	}
 	# 野火只在集合变化时同步（只发格子坐标，客户端仅渲染火层）
@@ -177,6 +178,8 @@ static func apply_delta(w, d: Dictionary) -> void:
 	w.shelter = int(d.get("shel", 0)) == 1
 	if d.has("fac"):
 		Factions.from_dict(w, d.fac)
+	if d.has("hist") and typeof(d.hist) == TYPE_ARRAY:
+		w.history = (d.hist as Array).duplicate(true)
 	# 远征队：客户端只用摘要显示（成员实体由主机保管）
 	w.caravans = []
 	for cvin in d.get("cvs", []):

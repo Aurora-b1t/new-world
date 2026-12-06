@@ -103,6 +103,8 @@ var biome := "rainforest"
 var difficulty := 1
 ## 结局标识：return/empire/serpent/free_city
 var ending_id := ""
+## 每日统计快照（Phase 4 统计图表）：[{d,pop,food,mood,wealth,wood,stone,iron,gold}]
+var history: Array = []
 ## 多派系外交（Phase 3）：派系 id -> 好感度 -100..100；是否已接触
 var faction_rel := {}
 var factions_met := {}
@@ -308,6 +310,7 @@ func generate(p_seed: int) -> void:
 		add_item(str(item), int(bio.start_extra[item]), home + Vector2i(2, 1))
 	push_event("远征队走出密林，在%s扎营（%s）。" % [
 		str(bio.get("name", "雨林")), str(diff.get("name", "荒野求生"))], "info")
+	record_history()
 
 func _noise_field(p_seed: int, grid_n: int) -> Array:
 	var gr: Array = []
@@ -2339,10 +2342,36 @@ func tick() -> void:
 		AnimalAI.tick(self, a)
 	if t % 10 == 0:
 		_slow_tick()
+	# 每日存档统计快照（供殖民者统计图表使用）
+	if t % DAY_TICKS == 0:
+		record_history()
 	if not fx.is_empty():
 		# 防止特效无限累积（渲染层实时消费）
 		if fx.size() > 60:
 			fx = fx.slice(fx.size() - 60)
+
+## 记录一天的统计快照（人口/食物/平均心情/财富/关键资源）
+func record_history() -> void:
+	var pop: int = colonists.size()
+	var food: int = 0
+	for iid in ["meal", "smoked_meat", "berries", "corn", "cassava", "raw_meat", "fish", "egg"]:
+		food += count_item(str(iid))
+	var mood_sum := 0.0
+	for pid in colonists:
+		var p = entities.get(int(pid))
+		if p != null:
+			mood_sum += float(p.mood)
+	history.append({
+		"d": day(),
+		"pop": pop,
+		"food": food,
+		"mood": int(roundf(mood_sum / float(maxi(1, pop)))),
+		"wealth": int(wealth()),
+		"wood": count_item("wood"), "stone": count_item("stone"),
+		"iron": count_item("iron"), "gold": count_item("gold"),
+	})
+	if history.size() > 90:
+		history.pop_front()
 
 ## 权威端的人物状态文案（客户端由 net_dict 同步，单机/主机由此维护）
 func _pawn_label(p) -> String:
