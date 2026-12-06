@@ -51,6 +51,7 @@ var build_scroll: ScrollContainer
 var _build_anchor: Button = null
 var _zone_anchor: Button = null
 var _design_anchor: Button = null
+var _shelter_btn: Button = null
 
 var col_btns := {}
 var speed_btns: Array = []
@@ -337,6 +338,13 @@ func _build_bar(root: Control) -> void:
 	_design_anchor = TU.btn("指令 ▾", func() -> void: _toggle_popup(design_popup, _design_anchor), Vector2(72, 34))
 	menus.add_child(_design_anchor)
 	menus.add_child(TU.icon_btn("？", func() -> void: help_overlay.toggle(), Vector2(36, 34), "帮助 (H)"))
+	# 避难开关：袭击/野火时把非战斗平民限制在安全区
+	_shelter_btn = TU.btn("🛡 避难", func() -> void:
+		var w0 = Session.world
+		if w0 != null:
+			Session.request_command({"op": "shelter", "on": not w0.shelter}), Vector2(78, 34))
+	_shelter_btn.toggle_mode = true
+	menus.add_child(_shelter_btn)
 	var right := TU.hbox(8)
 	h.add_child(right)
 	players_label = TU.label("", 13, TU.COL_TEXT_DIM)
@@ -393,6 +401,7 @@ const MODE_NAMES := {
 	9: "🌿 采集：左键拖画 · 右键/ESC 退出",
 	10: "🐄 围栏区：左键拖画 · 右键/ESC 退出",
 	11: "🎣 捕鱼：左键拖画水面 · 右键/ESC 退出",
+	12: "🛡 安全区：左键拖画 · 右键/ESC 退出（避难时平民撤入）",
 }
 
 # ---------------------------------------------------------------- 浮出弹层
@@ -457,6 +466,7 @@ func _rebuild_zone_grid() -> void:
 		c.queue_free()
 	zg.add_child(TU.btn("📦 储物区（拖画）", func() -> void: _enter_mode(2), Vector2(180, 36)))
 	zg.add_child(TU.btn("🐄 围栏区（拖画）", func() -> void: _enter_mode(10), Vector2(180, 0)))
+	zg.add_child(TU.btn("🛡 安全区（拖画）", func() -> void: _enter_mode(12), Vector2(180, 0)))
 	var fcrop := TU.hbox(5)
 	zg.add_child(fcrop)
 	for crop_btn in [["农田·玉米", "corn"], ["农田·木薯", "cassava"], ["农田·烟草", "tobacco"], ["农田·棉花", "cotton"]]:
@@ -695,6 +705,11 @@ func _process(delta: float) -> void:
 		var on: bool = int(b.get_meta("speed")) == w.speed
 		if b.button_pressed != on:
 			b.set_pressed_no_signal(on)
+	# 避难按钮状态
+	if _shelter_btn != null:
+		if _shelter_btn.button_pressed != w.shelter:
+			_shelter_btn.set_pressed_no_signal(w.shelter)
+		_shelter_btn.text = "🛡 避难中" if w.shelter else "🛡 避难"
 	if _info_timer <= 0.0:
 		_info_timer = 0.2
 		_refresh_info()
@@ -897,6 +912,13 @@ func _info_pawn(p) -> void:
 	elif p.sleeping:
 		status = "睡觉中"
 	info_box.add_child(TU.label("状态：" + status + ("（征召中）" if p.drafted else ""), 13))
+	# 作息档位（睡眠/工作/娱乐/自由）
+	var hour_now: int = clampi(int(Session.world.day_frac() * 24.0), 0, 23)
+	var sch: Array = p.schedule
+	var sched_v: int = int(sch[hour_now]) if sch.size() == 24 else 0
+	var sched_names: Array = ["自由", "工作", "娱乐", "睡眠"]
+	info_box.add_child(TU.label("作息：%s（%02d:00）" % [str(sched_names[clampi(sched_v, 0, 3)]), hour_now],
+		12, TU.COL_TEXT_DIM))
 	if p.weapon != "":
 		var wd: Dictionary = Defs.WEAPONS[p.weapon]
 		info_box.add_child(TU.label("武器：%s（伤害%d · %s）" % [

@@ -50,6 +50,16 @@ static func tick(w, p) -> void:
 	_move(w, p)
 
 # ---------------------------------------------------------------- 需求
+## 当前小时的作息档位：0=自由 / 1=工作 / 2=娱乐 / 3=睡眠（旧数据回退标准作息）
+static func sched_now(w, p) -> int:
+	if p == null or str(p.etype) != "pawn" or int(p.faction) != 0:
+		return 1
+	var sch: Array = p.schedule
+	if sch.size() != 24:
+		return 0
+	var h: int = clampi(int(w.day_frac() * 24.0), 0, 23)
+	return clampi(int(sch[h]), 0, 3)
+
 static func _needs(w, p) -> void:
 	p.hunger = maxf(0.0, p.hunger - 0.028)
 	if p.hunger <= 0.0:
@@ -73,15 +83,15 @@ static func _needs(w, p) -> void:
 	if p.faction == 0:
 		p.social = maxf(0.0, p.social - (0.006 if p.has_trait("loner") else 0.012))
 		p.fun = maxf(0.0, p.fun - 0.016)
-	# 睡眠作息：夜里（21点~次日5点）困了就回床，白天强撑、极困才打盹；
-	# 无论多困都优先走向自己的床（没有床才就地睡下）
-	if not p.sleeping and not p.downed and p.sleep < 1.0:
-		_start_sleep(w, p)
-	elif not p.sleeping and not p.downed and not p.drafted and p.faction == 0:
-		var hour: float = w.day_frac() * 24.0
-		if (hour >= 21.0 or hour < 5.0) and p.sleep < 55.0:
+	# 作息排班：睡眠档强制回床；自由/工作/娱乐档只在极度困倦时才就地睡
+	if not p.sleeping and not p.downed:
+		var sched: int = sched_now(w, p)
+		if sched == 3 and not p.drafted and p.sleep < 99.0:
 			_start_sleep(w, p)
-		elif hour >= 5.0 and hour < 21.0 and p.sleep < 10.0:
+		elif p.sleep < 1.0:
+			_start_sleep(w, p)
+		elif sched != 3 and not p.drafted and p.faction == 0 and p.sleep < 8.0:
+			# 白天强撑不住：无论如何打一盹
 			_start_sleep(w, p)
 	# 睡眠质量结算的时效窗：只在刚睡醒后短时间内判定一次
 	if p.has_meta("sleep_quality_done") and bool(p.get_meta("sleep_quality_done", false)) \
@@ -218,14 +228,14 @@ static func _sleeping(w, p) -> void:
 	_check_wake(w, p)
 
 static func _check_wake(w, p) -> void:
-	if p.sleep < 99.0:
+	var sched: int = sched_now(w, p)
+	# 作息睡眠档：睡够也赖床到档位结束
+	if sched == 3:
 		return
-	# 夜里睡饱了也躺到天亮（5点后起身）：归属于自己的床要睡就睡整晚
-	var bid: int = int(p.bed_id)
-	var in_own_bed: bool = bid != 0 and w.entities.has(bid) \
-			and int(w.entities[bid].bed_user) == int(p.id)
-	var hour: float = w.day_frac() * 24.0
-	if in_own_bed and (hour >= 21.0 or hour < 5.0):
+	if p.faction == 0:
+		if p.sleep < 88.0:
+			return
+	elif p.sleep < 99.0:
 		return
 	_wake(w, p)
 
@@ -577,20 +587,22 @@ static func _job_tick(w, p) -> void:
 				_claim_table(w, p)
 	# 找不到食物就继续干活（饿着）
 	if p.job.is_empty():
+		var sched_t: int = sched_now(w, p)
 		if int(p.get_meta("think_cd", 0)) > int(w.t):
-			if _try_rec_soc(w, p):
+			if _try_rec_soc(w, p, sched_t == 1, sched_t == 2):
 				return
 			_idle(w, p)
 			return
 		_think(w, p)
 		if p.job.is_empty():
-			if _try_rec_soc(w, p):
+			if _try_rec_soc(w, p, sched_t == 1, sched_t == 2):
 				return
 			_idle(w, p)
 		return
 	# 无聊透顶：放下手头活短暂消遣（比吃饭优先级低，交谈/消遣/救死扶伤不受打扰）
 	var cur_jt: String = str(p.job.type)
-	if p.fun < 12.0 and cur_jt != "eat" and cur_jt != "recreate" and cur_jt != "chat" \
+	var fun_drop_at: float = 0.0 if sched_now(w, p) == 1 else 12.0
+	if p.fun < fun_drop_at and cur_jt != "eat" and cur_jt != "recreate" and cur_jt != "chat" \
 			and cur_jt != "rescue" and cur_jt != "tend" \
 			and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
 		var rb2 = _find_entertain(w, p)
@@ -943,9 +955,12 @@ static func _apply_buff_refresh(w, p, txt: String, val: float, days: float) -> v
 
 # ---------------------------------------------------------------- 社交与消遣
 ## 闲时决策：先顾娱乐（快空了才去），再找人攀谈。返回 true 表示已接下微任务。
-static func _try_rec_soc(w, p) -> bool:
+## work_mode=true（作息「工作」档）：只有需求濒临崩溃才分心；
+## rec_mode=true（作息「娱乐」档）：主动寻欢，阈值大幅放宽。
+static func _try_rec_soc(w, p, work_mode := false, rec_mode := false) -> bool:
 	# 快闷坏了：哪怕只有片刻空闲也要去消遣
-	if p.fun < 40.0 and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
+	var fun_urgent: float = 20.0 if work_mode else (90.0 if rec_mode else 40.0)
+	if p.fun < fun_urgent and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
 		var rb = _find_entertain(w, p)
 		if rb != null:
 			p.path.clear()
@@ -955,6 +970,10 @@ static func _try_rec_soc(w, p) -> bool:
 			return true
 	# 寂寞了：找人唠唠（健谈的人阈值更高、更主动）
 	var soc_th := 70.0 if p.has_trait("chatty") else 55.0
+	if work_mode:
+		soc_th = 25.0
+	elif rec_mode:
+		soc_th = 95.0
 	if p.social < soc_th and int(p.get_meta("chat_cd", 0)) <= int(w.t):
 		var ct = _find_chat_target(w, p)
 		if ct != null:
@@ -962,10 +981,12 @@ static func _try_rec_soc(w, p) -> bool:
 			p.job = {"type": "chat", "target": ct.id, "stage": "goto",
 				"until": int(w.t) + 160}
 			return true
-	# 有点闲：消遣解闷
-	if p.fun < 75.0 and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
+	if work_mode:
+		return false
+	# 有点闲：消遣解闷（娱乐档几乎必然去，自由档五成概率）
+	if p.fun < (92.0 if rec_mode else 75.0) and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
 		var rb3 = _find_entertain(w, p)
-		if rb3 != null and w.rng.randf() < 0.5:
+		if rb3 != null and (rec_mode or w.rng.randf() < 0.5):
 			p.path.clear()
 			p.job = {"type": "recreate", "target": rb3.id,
 				"kind": str(Defs.BUILDINGS[rb3.def_id].get("entertain", "lute")),
@@ -2178,6 +2199,25 @@ static func _merchant_ai(w, p) -> void:
 
 # ---------------------------------------------------------------- 闲逛
 static func _idle(w, p) -> void:
+	# 避难模式：受限平民待在安全区内（不在区内先走进去，不外出闲逛）
+	if w.shelter_restricted(p):
+		if not w.in_activity_area(p.cell):
+			if p.path.is_empty():
+				var safe: Vector2i = w.nearest_area_cell(p.cell)
+				if safe != Vector2i(-1, -1):
+					path_towards(w, p, safe)
+			return
+		if p.path.is_empty() and p.idle_cd <= 0.0:
+			p.idle_cd = w.rng.randf_range(2.0, 5.0)
+			var spots: Array = []
+			for c in w.activity_area:
+				if w.pawn_can_enter(c, p):
+					spots.append(c)
+			if not spots.is_empty():
+				path_towards(w, p, spots[w.rng.randi_range(0, spots.size() - 1)])
+		else:
+			p.idle_cd -= DT
+		return
 	p.idle_cd -= DT
 	if p.idle_cd > 0.0 or not p.path.is_empty():
 		return

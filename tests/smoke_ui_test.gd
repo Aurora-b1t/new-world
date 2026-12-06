@@ -60,6 +60,17 @@ func _initialize() -> void:
 			quit(1)
 			return
 		print("SMOKE_COLONIST_OK rows=", cw.rows.size())
+		# 工作总览矩阵：每个殖民者一行、每个工种一格
+		var matrix_ok: bool = cw.matrix_rows.size() == cw.rows.size()
+		if matrix_ok:
+			for mpid in cw.matrix_rows:
+				if (cw.matrix_rows[mpid].btns as Dictionary).size() != Defs.WORKS.size():
+					matrix_ok = false
+		print("SMOKE_MATRIX_OK rows=", cw.matrix_rows.size())
+		if not matrix_ok:
+			print("SMOKE_FAIL work matrix")
+			quit(1)
+			return
 		cw.toggle()
 		# 季节系统：开局旱季 + HUD 季节标签非空
 		if w.season != "dry":

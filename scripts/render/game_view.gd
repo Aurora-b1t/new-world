@@ -5,7 +5,7 @@ const TILE := 32
 const TU := preload("res://scripts/ui/theme_util.gd")
 const ENode := preload("res://scripts/render/entity_node.gd")
 
-enum Mode { NONE, BUILD, ZONE_STOCK, ZONE_FARM, CHOP, MINE, HUNT, DECON, CANCEL, FORAGE, PASTURE, FISH }
+enum Mode { NONE, BUILD, ZONE_STOCK, ZONE_FARM, CHOP, MINE, HUNT, DECON, CANCEL, FORAGE, PASTURE, FISH, ZONE_AREA }
 
 var atlas_tex: Texture2D
 var atlas_map: Dictionary = {}          # name -> Rect2
@@ -409,6 +409,8 @@ func _commit_paint(w) -> void:
 			Session.request_command({"op": "forage", "cells": cells, "on": true})
 		Mode.PASTURE:
 			Session.request_command({"op": "zone_pasture", "cells": cells, "on": true})
+		Mode.ZONE_AREA:
+			Session.request_command({"op": "zone_area", "cells": cells, "on": true})
 		Mode.FISH:
 			# 捕鱼点画在水面格上（水不可通行，pawn 会站到岸边）
 			Session.request_command({"op": "fish", "cells": cells, "on": true})
@@ -423,7 +425,7 @@ func _commit_paint(w) -> void:
 				Session.request_command({"op": "decon", "ids": ids, "on": true})
 		Mode.CANCEL:
 			for op_name in ["chop", "mine", "forage", "clear_bush", "zone_stock",
-					"zone_farm", "zone_pasture", "fish"]:
+					"zone_farm", "zone_pasture", "zone_area", "fish"]:
 				Session.request_command({"op": op_name, "cells": cells, "on": false, "crop": "corn"})
 			var ids2: Array = []
 			for c2 in paint_cells:
@@ -707,6 +709,15 @@ class ZoneLayer extends Node2D:
 		# 捕鱼点：蓝色角标
 		for c in w.fish_des:
 			_mark(c, Color(0.35, 0.75, 0.95))
+		# 安全区：绿色半透明底纹（避难时平民会躲进来）
+		for c in w.activity_area:
+			var ap := Vector2(c) * TILE
+			draw_rect(Rect2(ap, Vector2(TILE, TILE)), Color(0.35, 0.85, 0.5, 0.14), true)
+			draw_rect(Rect2(ap, Vector2(TILE, TILE)), Color(0.40, 0.90, 0.55, 0.40), false, 1.0)
+		if w.shelter:
+			for c in w.activity_area:
+				var sp := Vector2(c) * TILE
+				draw_rect(Rect2(sp + Vector2(3, 3), Vector2(5, 2)), Color(0.9, 0.95, 0.6, 0.8))
 		# 野火：燃烧树覆盖层+橙色警报框
 		for c in w.fires:
 			var fp := Vector2(c) * TILE
@@ -790,7 +801,7 @@ class CursorLayer extends Node2D:
 					okc = Color(0.45, 0.95, 0.45, 0.35) if w.can_build_at(c, view.mode_def) else Color(0.95, 0.3, 0.3, 0.35)
 					draw_texture_rect_region(view.atlas_tex, Rect2(Vector2(c) * TILE, Vector2(TILE, TILE)), rc, okc)
 			elif view.mode == view.Mode.ZONE_STOCK or view.mode == view.Mode.PASTURE \
-					or view.mode == view.Mode.ZONE_FARM:
+					or view.mode == view.Mode.ZONE_FARM or view.mode == view.Mode.ZONE_AREA:
 				for c2 in view.paint_cells:
 					draw_rect(Rect2(Vector2(c2) * TILE, Vector2(TILE, TILE)), Color(0.45, 0.85, 0.95, 0.18), true)
 			if n > 1:

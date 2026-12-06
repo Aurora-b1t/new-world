@@ -3,6 +3,42 @@ extends RefCounted
 
 const PawnC := preload("res://scripts/sim/pawn.gd")
 
+## 标准作息：22:00-05:59 睡眠，06-07 自由，08-17 工作，18-21 娱乐
+static func standard_schedule() -> Array:
+	var out: Array = []
+	for h in 24:
+		if h >= 22 or h < 6:
+			out.append(3)
+		elif h < 8:
+			out.append(0)
+		elif h < 18:
+			out.append(1)
+		else:
+			out.append(2)
+	return out
+
+## 作息模板：标准 / 全工作 / 夜班 / 自由
+static func preset_schedule(name: String) -> Array:
+	var out: Array = []
+	for h in 24:
+		match name:
+			"all_work":
+				out.append(1)
+			"night":
+				out.append(3 if (h >= 8 and h < 16) else 1)
+			"free":
+				out.append(0)
+			_:
+				if h >= 22 or h < 6:
+					out.append(3)
+				elif h < 8:
+					out.append(0)
+				elif h < 18:
+					out.append(1)
+				else:
+					out.append(2)
+	return out
+
 static func gen_data(rng: RandomNumberGenerator, governor := false) -> Dictionary:
 	var gender := "m" if rng.randf() < 0.6 else "f"
 	var given: String
@@ -64,6 +100,7 @@ static func from_data(data: Dictionary, faction: int, w, cell: Vector2i):
 	for work in Defs.WORKS:
 		p.priorities[work] = 2
 	p.mood = w.rng.randf_range(55.0, 70.0)
+	p.schedule = standard_schedule()
 	return p
 
 static func gen_trader(rng: RandomNumberGenerator, w, cell: Vector2i):
@@ -80,6 +117,7 @@ static func gen_trader(rng: RandomNumberGenerator, w, cell: Vector2i):
 	p.sleep = 100.0
 	for work in Defs.WORKS:
 		p.priorities[work] = 4
+	p.schedule = preset_schedule("free")
 	return p
 
 static func TRADER_NAME(idx: int) -> String:
@@ -101,6 +139,7 @@ static func gen_raider(rng: RandomNumberGenerator, w, cell: Vector2i, idx: int):
 	p.weapon = "blowpipe" if rng.randf() < 0.3 else "club"
 	for work in Defs.WORKS:
 		p.priorities[work] = 4
+	p.schedule = preset_schedule("all_work")
 	return p
 
 static func RAIDER_NAME(rng: RandomNumberGenerator, idx: int) -> String:
@@ -143,6 +182,14 @@ static func from_dict(d: Dictionary):
 	p.tended_until = int(d.get("td", 0))
 	p.leave_at = int(d.get("la", 0))
 	p.leaving = bool(d.get("lv", false))
+	if d.has("sch"):
+		var raw = d.sch
+		if typeof(raw) == TYPE_STRING:
+			p.schedule = PawnC.SCHED_PARSE(str(raw), standard_schedule())
+		elif typeof(raw) == TYPE_ARRAY and (raw as Array).size() == 24:
+			p.schedule = (raw as Array).duplicate()
+	if p.schedule.size() != 24:
+		p.schedule = standard_schedule()
 	if d.has("wk"):
 		for k in d.wk:
 			p.set_meta(str(k), int(d.wk[k]))

@@ -42,6 +42,8 @@ var break_until := 0
 var carrying_pawn := 0 # 正在搬运的倒地 pawn id
 var tended_until := 0  # 治疗冷却（避免重复治疗）
 var leave_at := 0      # 商人离开时间
+## 作息排班表：24 个小时格，0=自由 / 1=工作 / 2=娱乐 / 3=睡眠
+var schedule: Array = []
 
 func setup_pawn(p_id: int, p_faction: int, p_cell: Vector2i) -> void:
 	setup(p_id, "pawn")
@@ -55,6 +57,22 @@ func display_name() -> String:
 	if governor:
 		t = "总督"
 	return pname + ("" if t == "" else "·" + t)
+
+## 作息数组 → 24 位数字字符串（联机/UI 均用这个紧凑格式）
+static func SCHED_STR(sch: Array) -> String:
+	var s := ""
+	for i in 24:
+		s += str(int(sch[i]) if i < sch.size() else 0)
+	return s
+
+## 24 位数字字符串 → 作息数组（非法输入回退标准作息）
+static func SCHED_PARSE(s: String, fallback: Array) -> Array:
+	if s.length() != 24:
+		return fallback.duplicate()
+	var out: Array = []
+	for i in 24:
+		out.append(clampi(int(s[i]), 0, 3))
+	return out
 
 func has_trait(tr: String) -> bool:
 	return traits.has(tr)
@@ -138,6 +156,7 @@ func net_dict(full := true) -> Dictionary:
 		d["tr"] = traits
 		d["sk"] = skills
 		d["pr4"] = priorities
+		d["sch"] = SCHED_STR(schedule)
 	if bed_id != 0:
 		d["bd"] = bed_id
 	if breaking:
@@ -187,4 +206,5 @@ func to_dict() -> Dictionary:
 		"wp": weapon, "ca": carried, "dr": drafted, "sg": sleeping,
 		"dn": downed, "bd": bed_id, "tb": table_id, "pos": [pos.x, pos.y],
 		"la": leave_at, "lv": leaving, "wk": wk,
+		"sch": schedule.duplicate(),
 	}

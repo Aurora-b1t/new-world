@@ -182,6 +182,8 @@ func refresh() -> void:
 			if pri != 2:
 				line += "·优先级：" + str(PRI_NAMES.get(pri, "普通"))
 			lines.append(line)
+		if w.activity_area.has(cell):
+			lines.append("安全区（避难时平民会撤入这里）" if w.shelter else "安全区（避难按钮可让平民撤入）")
 		if w.farm_zones.has(cell):
 			var z: Dictionary = w.farm_zones[cell]
 			if z.sown:

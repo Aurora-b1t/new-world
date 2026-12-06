@@ -38,9 +38,9 @@ static func tick(w) -> void:
 		w.push_event("下起了雨。作物生长加速，但人心有些沉闷。", "info")
 	# 旱季野火（晴天才有火情）与风暴季倒树
 	if w.hazards:
-		if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.02:
+		if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.008:
 			_wildfire(w)
-		if w.season == "storm" and w.rng.randf() < 0.015:
+		if w.season == "storm" and w.rng.randf() < 0.012:
 			_storm_fall(w)
 	if w.t >= int(d.get("event_at", int(w.DAY_TICKS * 1.0))):
 		minor_event(w)

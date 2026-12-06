@@ -37,6 +37,8 @@ func _initialize() -> void:
 	_test_bills()
 	_test_work_priority_disable()
 	_test_stock_filters()
+	_test_schedule()
+	_test_shelter_area()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -586,3 +588,95 @@ func _test_stock_filters() -> void:
 	client.apply_delta(w.delta_dict(-1))
 	_check("储物：过滤配置增量同步", client.stock_cfg.has(b)
 		and int(client.stock_cfg[b].get("pri", 0)) == 4)
+
+# ---------------------------------------------------------------- Phase 1：作息排班
+func _test_schedule() -> void:
+	var w = _mk_world(7107)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var p = w.entities[w.colonists[0]]
+	_check("作息：默认排班 24 格", p.schedule.size() == 24)
+	# 默认标准作息：午间工作、深夜睡眠
+	w.t = 10 * 100 + 50  # 10:30（DAY_TICKS=2400 → 每小时 100 tick）
+	_check("作息：10 点应为工作档", AI.sched_now(w, p) == 1)
+	w.t = 23 * 100
+	_check("作息：23 点应为睡眠档", AI.sched_now(w, p) == 3)
+	# 一键模板：全工作 → 深夜也不睡
+	w.exec_op({"op": "sched_preset", "pawn": int(p.id), "preset": "all_work"})
+	_check("作息：模板套用生效", AI.sched_now(w, p) == 1)
+	p.sleep = 80.0
+	p.sleeping = false
+	for i in 80:
+		w.tick()
+	_check("作息：全工作档深夜不入睡", not p.sleeping and p.sleep < 80.0)
+	# 手动改成睡眠档 → 会主动回床
+	w.exec_op({"op": "sched", "pawn": int(p.id), "hour": 23, "v": 3})
+	_check("作息：单格修改生效", AI.sched_now(w, p) == 3)
+	p.sleep = 70.0
+	for i in 200:
+		if p.sleeping:
+			break
+		w.tick()
+	_check("作息：睡眠档会主动入睡", p.sleeping)
+	# 睡到档位结束（次日 06:00）应醒来
+	var woke := false
+	for i in 1200:
+		w.tick()
+		if not p.sleeping and int(w.day_frac() * 24.0) >= 6 and int(w.day_frac() * 24.0) < 12:
+			woke = true
+			break
+	_check("作息：档位结束会起床", woke)
+	# 存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var p2 = w2.entities.get(p.id)
+	_check("作息：存档往返保留排班", p2 != null and p2.schedule.size() == 24
+		and int(p2.schedule[23]) == 3)
+
+# ---------------------------------------------------------------- Phase 1：安全区与避难
+func _test_shelter_area() -> void:
+	var w = _mk_world(7108)
+	# 营地周围 5×5 划为安全区
+	var cells: Array = []
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var c: Vector2i = w.home + Vector2i(dx, dy)
+			if w.terrain_passable(c):
+				cells.append([c.x, c.y])
+	w.exec_op({"op": "zone_area", "cells": cells, "on": true})
+	_check("安全区：区域写入", w.activity_area.size() >= 15)
+	_check("安全区：判定生效", w.in_activity_area(w.home))
+	# 找一棵安全区外的树，标记伐木
+	var tree_cell := Vector2i(-1, -1)
+	for c in w.block_cell:
+		if w.entities.has(w.block_cell[c]) and w.entities[w.block_cell[c]].item_id == "_tree" \
+				and not w.in_activity_area(c) \
+				and Vector2(c).distance_to(Vector2(w.home)) < 12.0:
+			tree_cell = c
+			break
+	_check("安全区：找到区外树木", tree_cell.x >= 0)
+	if tree_cell.x < 0:
+		return
+	w.exec_op({"op": "chop", "cells": [[tree_cell.x, tree_cell.y]], "on": true})
+	for pid in w.colonists:
+		w.entities[pid].priorities["plants"] = 1
+		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+	w.exec_op({"op": "shelter", "on": true})
+	_check("安全区：避难模式开启", w.shelter)
+	var tree_id: int = int(w.block_cell[tree_cell])
+	_run_ticks(w, 400)
+	_check("安全区：避难时不去区外伐木", w.entities.has(tree_id)
+		and not w.chop_des.is_empty())
+	var all_inside := true
+	for pid in w.colonists:
+		var pp = w.entities.get(pid)
+		if pp != null and not w.in_activity_area(pp.cell):
+			all_inside = false
+	_check("安全区：平民撤入安全区", all_inside)
+	# 解除避难：伐木恢复
+	w.exec_op({"op": "shelter", "on": false})
+	_run_ticks(w, 1500)
+	_check("安全区：解除避难后恢复区外伐木", not w.entities.has(tree_id))
+	# 存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("安全区：存档往返保留区域", w2.activity_area.size() == w.activity_area.size())
+	_check("安全区：存档往返保留避难状态", w2.shelter == w.shelter)

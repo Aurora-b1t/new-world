@@ -40,6 +40,8 @@ func _run_server() -> void:
 	var picked: Array = [gen.gen_data(rng, true), gen.gen_data(rng), gen.gen_data(rng)]
 	Session.start_new(2026, picked)
 	print("[server] world started, colonists=", Session.world.colonists.size())
+	# 记录起始 tick：新开局现在从清晨 07:00（t=700）起步，进度判断要用相对增量
+	var t_start: int = int(Session.world.t)
 	# 等客户端加入（真实时间最多12秒）
 	var deadline := Time.get_ticks_msec() + 12000
 	while Time.get_ticks_msec() < deadline:
@@ -52,11 +54,12 @@ func _run_server() -> void:
 	deadline = Time.get_ticks_msec() + 12000
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
-		if Session.world != null and Session.world.t > 300:
+		if Session.world != null and Session.world.t - t_start > 300:
 			break
 	print("[server] final t=", Session.world.t if Session.world != null else -1,
+		" delta=", (Session.world.t - t_start) if Session.world != null else -1,
 		" speed=", Session.world.speed if Session.world != null else -1)
-	var ok: bool = Session.world != null and Session.world.t > 100 and had_client
+	var ok: bool = Session.world != null and Session.world.t - t_start > 100 and had_client
 	print("[server] RESULT=", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
 
@@ -77,6 +80,7 @@ func _run_client() -> void:
 		return
 	print("[client] 快照已应用: colonists=", Session.world.colonists.size(),
 		" day=", Session.world.day(), " authority=", Session.world.is_authority)
+	var t_snap: int = int(Session.world.t)
 	# 客户端下发指令：3倍速 + 放置一个蓝图
 	Session.request_command({"op": "speed", "v": 3})
 	var w = Session.world
@@ -94,7 +98,7 @@ func _run_client() -> void:
 	while Time.get_ticks_msec() < deadline3:
 		await process_frame
 	var t_now: int = Session.world.t
-	print("[client] t=", t_now, " blueprint=", saw_bp[0])
-	var ok: bool = t_now > 100 and saw_bp[0] and not Session.world.is_authority
+	print("[client] t=", t_now, " delta=", t_now - t_snap, " blueprint=", saw_bp[0])
+	var ok: bool = t_now - t_snap > 100 and saw_bp[0] and not Session.world.is_authority
 	print("[client] RESULT=", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

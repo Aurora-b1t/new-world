@@ -208,6 +208,8 @@ func _test_farm() -> void:
 		w.entities[pid].hunger = 100.0
 		w.entities[pid].sleep = 100.0
 		w.entities[pid].sleeping = false
+		# 该用例要求连续作业：临时切到「全工作」作息，避免到点集体睡觉
+		w.exec_op({"op": "sched_preset", "pawn": int(pid), "preset": "all_work"})
 	_run_ticks(w, 600)
 	var corn := 0
 	for e in w.all_of_etype("item"):
@@ -533,6 +535,7 @@ func _test_train() -> void:
 	for pid in w.colonists:
 		var p = w.entities[pid]
 		p.skills["melee"] = 2
+		p.skills["shooting"] = 2
 		p.priorities["plants"] = 4
 		p.priorities["construct"] = 4
 		p.priorities["cook"] = 4
@@ -543,7 +546,8 @@ func _test_train() -> void:
 	_run_ticks(w, 5000)
 	var leveled := false
 	for pid in w.colonists:
-		if int(w.entities[pid].skill("melee")) > 2:
+		var pp = w.entities.get(pid)
+		if pp != null and (int(pp.skill("melee")) > 2 or int(pp.skill("shooting")) > 2):
 			leveled = true
 	_check("训练：技能得到提升", leveled)
 

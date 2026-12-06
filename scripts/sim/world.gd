@@ -12,6 +12,7 @@ const AnimalAI := preload("res://scripts/sim/animal_ai.gd")
 const Board := preload("res://scripts/sim/job_board.gd")
 const Director := preload("res://scripts/sim/director.gd")
 const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
+const NetDelta := preload("res://scripts/sim/world_net.gd")
 
 const DAY_TICKS := 2400  # 240秒 @ 10tps = 1游戏日
 
@@ -37,6 +38,8 @@ var stock_zones := {}       # Vector2i -> true
 var stock_cfg := {}         # Vector2i -> {"cats": Array[String], "pri": 1..4}（储物区过滤与优先级）
 var farm_zones := {}        # Vector2i -> {"crop","g","sown"}
 var pasture_zones := {}     # Vector2i -> true（围栏区：家畜活动/产出范围）
+var activity_area := {}     # Vector2i -> true（安全区：避难时平民活动范围）
+var shelter := false        # 避难模式：未征召平民只在安全区内活动
 var tame_des := {}          # animal_id -> true（驯化标记）
 var slaughter_des := {}     # animal_id -> true（屠宰标记，仅家畜）
 var fish_des := {}          # Vector2i -> true（捕鱼点：水面格）
@@ -148,6 +151,8 @@ func dispose() -> void:
 	floor_cell.clear()
 	block_cell.clear()
 	stock_cfg.clear()
+	activity_area.clear()
+	shelter = false
 	dynamic_ids.clear()
 	pawn_list.clear()
 	animal_list.clear()
@@ -2392,14 +2397,16 @@ func _tick_fires() -> void:
 			var p = entities.get(pid)
 			if p != null and not p.dead and p.cell == c:
 				apply_damage(p, 6.0, null)
-		# 向相邻树木蔓延
+		# 向相邻树木蔓延（全场火点上限 30，避免整图失控连烧）
 		for d in PF.DIRS:
+			if fires.size() >= 30:
+				break
 			var n: Vector2i = c + d
 			if fires.has(n):
 				continue
 			if item_index.has(n) and item_index[n].has("_tree") \
 					and block_cell.get(n, 0) == item_index[n]["_tree"].id \
-					and rng.randf() < 0.35:
+					and rng.randf() < 0.12:
 				fires[n] = int(DAY_TICKS * 0.8)
 				fires_dirty = true
 		if int(fires[c]) <= 0:
@@ -2464,6 +2471,41 @@ func _is_irrigated(c: Vector2i) -> bool:
 		if in_bounds(n) and terrain[idx(n)] == Defs.T_WATER:
 			return true
 	return false
+
+## 安全区判定与避难限制
+func in_activity_area(c: Vector2i) -> bool:
+	return activity_area.has(c)
+
+## 安全区内离 from 最近的可通行格（无则返回 -1,-1）
+func nearest_area_cell(from: Vector2i) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var bd := 1 << 30
+	for c in activity_area:
+		if not terrain_passable(c) or block_cell.has(c):
+			continue
+		var b = bld_at(c)
+		if b != null and b.state == "ok" \
+				and not bool(Defs.BUILDINGS[b.def_id].get("passable", false)):
+			continue
+		var dd: int = absi(c.x - from.x) + absi(c.y - from.y)
+		if dd < bd:
+			bd = dd
+			best = c
+	return best
+
+## 该人物此刻是否受避难限制（未征召平民 + 避难模式 + 安全区非空）
+func shelter_restricted(p) -> bool:
+	if p == null or str(p.etype) != "pawn" or int(p.faction) != 0:
+		return false
+	if p.drafted or activity_area.is_empty() or not shelter:
+		return false
+	return true
+
+## 某格是否允许受限平民前往（避难时目标必须在安全区内）
+func area_allows(p, c: Vector2i) -> bool:
+	if not shelter_restricted(p):
+		return true
+	return activity_area.has(c)
 
 # ---------------------------------------------------------------- 指令（权威端）
 func exec_op(cmd: Dictionary) -> void:
@@ -2557,9 +2599,28 @@ func exec_op(cmd: Dictionary) -> void:
 				else:
 					pasture_zones.erase(cell8)
 					# 围栏被清：家畜把营地当活动中心
-					for e in entities.values():
-						if e.etype == "animal" and e.domestic and e.pen == cell8:
+					for e in animal_list:
+						if bool(e.domestic) and e.pen == cell8:
 							e.pen = home
+		"zone_area":
+			# 安全区（活动区）：避难时未征召平民只在区内活动
+			for c in cmd.cells:
+				var ca := Vector2i(int(c[0]), int(c[1]))
+				if not in_bounds(ca):
+					continue
+				if bool(cmd.on):
+					if terrain_passable(ca):
+						activity_area[ca] = true
+				else:
+					activity_area.erase(ca)
+		"shelter":
+			var on_s := bool(cmd.get("on", true))
+			if on_s != shelter:
+				shelter = on_s
+				if shelter:
+					push_event("避难警报！非战斗平民将撤入安全区。", "warn")
+				else:
+					push_event("解除避难，平民恢复日常活动。", "info", false)
 		"tame":
 			var tid := int(cmd.id)
 			if bool(cmd.on) and entities.has(tid) and entities[tid].etype == "animal":
@@ -2648,6 +2709,18 @@ func exec_op(cmd: Dictionary) -> void:
 			if p != null and p.etype == "pawn" and Defs.WORKS.has(cmd.work):
 				# 0 = 禁用该类工作（其余 1 最优先 → 4 最低）
 				p.priorities[cmd.work] = clampi(int(cmd.v), 0, 4)
+		"sched":
+			var ps = entities.get(int(cmd.get("pawn", 0)))
+			if ps != null and ps.etype == "pawn" and int(ps.faction) == 0:
+				var hh: int = clampi(int(cmd.get("hour", -1)), 0, 23)
+				if hh >= 0:
+					if ps.schedule.size() != 24:
+						ps.schedule = PawnGen.standard_schedule()
+					ps.schedule[hh] = clampi(int(cmd.get("v", 0)), 0, 3)
+		"sched_preset":
+			var ps2 = entities.get(int(cmd.get("pawn", 0)))
+			if ps2 != null and ps2.etype == "pawn" and int(ps2.faction) == 0:
+				ps2.schedule = PawnGen.preset_schedule(str(cmd.get("preset", "standard")))
 		"bill_add":
 			var bld_add = entities.get(int(cmd.get("bld", 0)))
 			if bld_add != null and bld_add.etype == "bld":
@@ -2895,6 +2968,9 @@ func to_dict() -> Dictionary:
 	var past: Array = []
 	for c in pasture_zones:
 		past.append([c.x, c.y])
+	var area: Array = []
+	for c in activity_area:
+		area.append([c.x, c.y])
 	var fishes: Array = []
 	for c in fish_des:
 		fishes.append([c.x, c.y])
@@ -2941,7 +3017,7 @@ func to_dict() -> Dictionary:
 		"stock": stock, "scfg": scfg, "farm": farm, "chop": chop, "mine": mine,
 		"forage": forage, "cbush": cbush,
 		"hunt": hunt, "decon": decon, "tu": table_users,
-		"pz": past, "fs": fishes, "fcd": fcd, "fr": fired,
+		"pz": past, "aa": area, "shel": 1 if shelter else 0, "fs": fishes, "fcd": fcd, "fr": fired,
 		"td": tames, "sd": slaughters, "ba": breed_at,
 		"dir": director, "log": events_log.slice(maxi(0, events_log.size() - 40)),
 		"evseq": ev_seq, "over": over, "we": weather, "wu": weather_until,
@@ -3014,6 +3090,9 @@ static func from_dict(d: Dictionary):
 			"cats": (c[2] as Array).duplicate(), "pri": int(c[3])}
 	for c in d.get("pz", []):
 		w.pasture_zones[Vector2i(int(c[0]), int(c[1]))] = true
+	for c in d.get("aa", []):
+		w.activity_area[Vector2i(int(c[0]), int(c[1]))] = true
+	w.shelter = int(d.get("shel", 0)) == 1
 	for c in d.get("fs", []):
 		w.fish_des[Vector2i(int(c[0]), int(c[1]))] = true
 	for c in d.get("fcd", []):
@@ -3086,360 +3165,26 @@ static func from_dict(d: Dictionary):
 			w.block_cell.erase(c)
 	return w
 
-# ---------------------------------------------------------------- 网络增量
+# ---------------------------------------------------------------- 网络增量（实现见 world_net.gd）
 func net_farm() -> Dictionary:
-	var out := {}
-	for c in farm_zones:
-		var z: Dictionary = farm_zones[c]
-		out["%d,%d" % [c.x, c.y]] = [z.crop, int(z.g * 100), 1 if z.sown else 0]
-	return out
-
+	return NetDelta.net_farm(self)
 func net_cells(dict: Dictionary) -> Array:
-	var out: Array = []
-	for c in dict:
-		out.append([c.x, c.y])
-	return out
-
-## 储物区过滤配置的紧凑序列化
+	return NetDelta.net_cells(self, dict)
 func net_scfg() -> Array:
-	var out: Array = []
-	for c in stock_cfg:
-		var cf: Dictionary = stock_cfg[c]
-		out.append([c.x, c.y, cf.get("cats", []), int(cf.get("pri", 2))])
-	return out
-
-## 生成增量包：始终发送动态实体（人物/动物/建筑，通常 <200 个）+ 本周期脏物品/植被
-## + 删除列表 + 区域/科技/事件 + 独立特效队列；每 600 tick（约 60 秒）做一次全量纠偏，
-## 低频兜底漏标造成的客户端幽灵状态，同时避免 10 秒一次几十万字节的全量包。
+	return NetDelta.net_scfg(self)
 func delta_dict(since_ev: int) -> Dictionary:
-	var full: bool = t - net_full_t >= 600
-	if full:
-		net_full_t = t
-	var ents: Array = []
-	for e in entities.values():
-		var et: String = str(e.etype)
-		# 静态植被/物资仅在变更或全量纠偏时打包（3,700+ 常量实体不再每 0.25 秒全量重发）
-		if et != "pawn" and et != "animal" and et != "bld" and not full and not dirty_ids.has(e.id):
-			continue
-		# 新实体首包带全字段，之后只发变化字段（包体压缩一半）
-		ents.append(e.net_dict(full or new_net_ids.has(e.id)))
-	var d := {
-		"t": t, "sp": speed, "ov": over, "we": weather, "se": season,
-		"ents": ents, "del": removed_ids.duplicate(),
-		"stock": net_cells(stock_zones), "scfg": net_scfg(), "farm": net_farm(),
-		"pz": net_cells(pasture_zones), "fs": net_cells(fish_des),
-		"td": tame_des.keys(), "sd": slaughter_des.keys(),
-		"chop": net_cells(chop_des), "mine": net_cells(mine_des),
-		"forage": net_cells(forage_des), "cbush": net_cells(clear_bush_des),
-		"hunt": hunt_des.keys(), "decon": decon_des.keys(),
-		"ev": events_since(since_ev), "fx": net_fx.duplicate(true),
-		"home": [home.x, home.y],
-		"rprog": research_prog.duplicate(), "rdone": research_done.duplicate(),
-		"rtgt": research_target,
-		"msi": milestone_idx, "st": stats.duplicate(),
-		"wn": won, "wat": win_at,
-	}
-	# 野火只在集合变化时同步（只发格子坐标，客户端仅渲染火层）
-	if fires_dirty:
-		var fired: Array = []
-		for c in fires:
-			fired.append([c.x, c.y])
-		d["fr"] = fired
-	return d
-
-## 权威端广播成功后清空本周期待同步队列（必须在 delta_dict 之后调用）
+	return NetDelta.delta_dict(self, since_ev)
 func net_ack() -> void:
-	dirty_ids.clear()
-	new_net_ids.clear()
-	removed_ids.clear()
-	net_fx.clear()
-	fires_dirty = false
-
+	NetDelta.net_ack(self)
 func events_since(since: int) -> Array:
-	var out: Array = []
-	for ev in events_log:
-		if int(ev.seq) > since:
-			out.append(ev)
-	return out
-
-## 供UI日志面板读取的最近事件
+	return NetDelta.events_since(self, since)
 func events_recent(n: int) -> Array:
-	if events_log.size() <= n:
-		return events_log.duplicate()
-	return events_log.slice(events_log.size() - n)
-
+	return NetDelta.events_recent(self, n)
 func apply_delta(d: Dictionary) -> void:
-	## 客户端：应用权威增量
-	t = int(d.t)
-	speed = int(d.sp)
-	over = bool(d.ov)
-	weather = str(d.get("we", "clear"))
-	season = str(d.get("se", "dry"))
-	for rid in d.del:
-		var old = entities.get(int(rid))
-		if old != null:
-			entities.erase(int(rid))
-			if bld_cell.get(old.cell, 0) == int(rid):
-				bld_cell.erase(old.cell)
-			if floor_cell.get(old.cell, 0) == int(rid):
-				floor_cell.erase(old.cell)
-				_mark_astar_dirty()
-			if block_cell.get(old.cell, 0) == int(rid):
-				block_cell.erase(old.cell)
-			if old.etype == "item" and item_index.has(old.cell) \
-					and item_index[old.cell].get(old.item_id) == old:
-				item_index[old.cell].erase(old.item_id)
-				if item_index[old.cell].is_empty():
-					item_index.erase(old.cell)
-			# 人物死亡/离场：同步 colonists 与 governor，客户端列表不能留幽灵
-			if old.etype == "pawn":
-				colonists.erase(int(rid))
-				if governor == old:
-					governor = null
-			# 被删实体若是餐桌/床：清掉引用它的人的占用
-			if old.etype == "bld":
-				for e2 in entities.values():
-					if e2.etype == "pawn" and int(e2.table_id) == int(rid):
-						e2.table_id = 0
-					if e2.etype == "pawn" and int(e2.bed_id) == int(rid):
-						e2.bed_id = 0
-	for ed in d.ents:
-		var id := int(ed.i)
-		var e = entities.get(id)
-		if e == null:
-			e = _spawn_from_net(ed)
-			if e == null:
-				continue
-			entities[id] = e
-			_sync_indexes_add(e)
-			# 新出现的殖民者加入名单（击杀/离场时由 del 分支移除）
-			if e.etype == "pawn" and int(ed.get("fc", 0)) == 0 and not colonists.has(id):
-				colonists.append(id)
-		_apply_net_fields(e, ed)
-	# 野火状态（仅集合变化时携带；客户端只用于渲染火层）
-	if d.has("fr"):
-		fires.clear()
-		for fc in d.fr:
-			fires[Vector2i(int(fc[0]), int(fc[1]))] = 1
-		fires_dirty = false
-	stock_zones.clear()
-	for c in d.stock:
-		stock_zones[Vector2i(int(c[0]), int(c[1]))] = true
-	stock_cfg.clear()
-	for c in d.get("scfg", []):
-		stock_cfg[Vector2i(int(c[0]), int(c[1]))] = {
-			"cats": (c[2] as Array).duplicate(), "pri": int(c[3])}
-	pasture_zones.clear()
-	for c in d.get("pz", []):
-		pasture_zones[Vector2i(int(c[0]), int(c[1]))] = true
-	fish_des.clear()
-	for c in d.get("fs", []):
-		fish_des[Vector2i(int(c[0]), int(c[1]))] = true
-	tame_des.clear()
-	for id in d.get("td", []):
-		tame_des[int(id)] = true
-	slaughter_des.clear()
-	for id in d.get("sd", []):
-		slaughter_des[int(id)] = true
-	farm_zones.clear()
-	for key in d.farm:
-		var parts: PackedStringArray = key.split(",")
-		var arr: Array = d.farm[key]
-		farm_zones[Vector2i(int(parts[0]), int(parts[1]))] = {
-			"crop": arr[0], "g": float(arr[1]) / 100.0, "sown": bool(arr[2]),
-		}
-	chop_des.clear()
-	for c in d.chop:
-		chop_des[Vector2i(int(c[0]), int(c[1]))] = true
-	mine_des.clear()
-	for c in d.mine:
-		mine_des[Vector2i(int(c[0]), int(c[1]))] = true
-	forage_des.clear()
-	for c in d.get("forage", []):
-		forage_des[Vector2i(int(c[0]), int(c[1]))] = true
-	clear_bush_des.clear()
-	for c in d.get("cbush", []):
-		clear_bush_des[Vector2i(int(c[0]), int(c[1]))] = true
-	hunt_des.clear()
-	for id in d.hunt:
-		hunt_des[int(id)] = true
-	decon_des.clear()
-	for id in d.decon:
-		decon_des[int(id)] = true
-	for ev in d.ev:
-		events_log.append(ev)
-		if on_event.is_valid():
-			on_event.call(ev.txt, ev.kind)
-	render_fx.append_array(d.fx)
-	if render_fx.size() > 80:
-		render_fx = render_fx.slice(render_fx.size() - 80)
-	# 科技研究状态（全量覆盖，体积很小）
-	research_prog = d.get("rprog", {}).duplicate(true)
-	research_done = d.get("rdone", []).duplicate(true)
-	research_target = str(d.get("rtgt", ""))
-	# 目标链与统计（客户端副本同样展示「当前目标」卡）
-	milestone_idx = clampi(int(d.get("msi", 0)), 0, MILESTONES.size())
-	stats = d.get("st", {"raiders_slain": 0}).duplicate(true)
-	won = bool(d.get("wn", false))
-	win_at = int(d.get("wat", 0))
-
+	NetDelta.apply_delta(self, d)
 func _spawn_from_net(ed: Dictionary):
-	match ed.et:
-		"pawn":
-			var p = PawnC.new()
-			p.setup_pawn(int(ed.i), int(ed.get("fc", 0)), Vector2i(int(ed.c[0]), int(ed.c[1])))
-			return p
-		"animal":
-			var a = AnimalC.new()
-			a.setup_animal(int(ed.i), ed.sp, Vector2i(int(ed.c[0]), int(ed.c[1])))
-			return a
-		"item":
-			var it = ItemC.new()
-			it.setup_item(int(ed.i), ed.it, int(ed.n), Vector2i(int(ed.c[0]), int(ed.c[1])))
-			return it
-		"bld":
-			var b = BldC.new()
-			b.setup_bld(int(ed.i), ed.df, Vector2i(int(ed.c[0]), int(ed.c[1])))
-			b.state = "ok" if int(ed.get("bp", 0)) == 0 else "bp"
-			return b
-	return null
-
+	return NetDelta._spawn_from_net(self, ed)
 func _apply_net_fields(e, ed: Dictionary) -> void:
-	match e.etype:
-		"pawn":
-			e.cell = Vector2i(int(ed.c[0]), int(ed.c[1]))
-			e.pos = Vector2(float(ed.p[0]), float(ed.p[1]))
-			e.faction = int(ed.get("fc", 0))
-			if ed.has("nm"):
-				e.pname = ed.get("nm", "")
-			if ed.has("ti"):
-				e.title = ed.get("ti", "")
-				e.governor = str(ed.ti) == "总督"
-			if ed.has("gd"):
-				e.gender = ed.get("gd", "m")
-			if ed.has("ag"):
-				e.age = int(ed.get("ag", 30))
-			e.hp = float(ed.hp)
-			if ed.has("mx"):
-				e.max_hp = float(ed.get("mx", 100))
-			e.hunger = float(ed.hu)
-			e.sleep = float(ed.sl)
-			e.weapon = ed.get("wp", "")
-			e.drafted = bool(ed.get("dr", 0))
-			e.downed = bool(ed.get("ds", 0))
-			e.sleeping = bool(ed.get("sg", 0))
-			if ed.has("tr"):
-				e.traits = ed.get("tr", [])
-			if ed.has("sk"):
-				e.skills = ed.get("sk", {})
-			if ed.has("pr4"):
-				e.priorities = ed.get("pr4", {})
-			if ed.has("ca"):
-				e.carried = ed.ca
-			else:
-				e.carried = []
-			e.job_label = ed.get("jb", "")
-			e.governor = bool(e.governor) or str(e.title) == "总督"
-			e.mood = float(ed.get("md", 50))
-			e.breaking = bool(ed.get("bk", 0))
-			e.bed_id = int(ed.get("bd", 0))
-			e.carrying_pawn = int(ed.get("cp", 0))
-			e.mood_buffs = []
-			# 主机序列化时压缩为 [txt, val, until]，客户端必须还原为字典数组，
-			# 否则信息卡按 Dictionary 读取 b.txt / b.val 会直接崩溃。
-			for b in ed.get("mb", []):
-				if typeof(b) == TYPE_DICTIONARY:
-					e.mood_buffs.append(b.duplicate())
-				elif typeof(b) == TYPE_ARRAY and b.size() >= 3:
-					e.mood_buffs.append({"txt": str(b[0]), "val": float(b[1]), "until": int(b[2])})
-			e.social = float(ed.get("so", 70))
-			e.fun = float(ed.get("fn", 70))
-			e.rels = {}
-			if ed.has("rl"):
-				for rpid in ed.rl:
-					e.rels[int(rpid)] = float(ed.rl[rpid])
-		"animal":
-			e.cell = Vector2i(int(ed.c[0]), int(ed.c[1]))
-			if ed.has("p"):
-				e.pos = Vector2(float(ed.p[0]), float(ed.p[1]))
-			else:
-				e.pos = Vector2(e.cell) + Vector2(0.5, 0.5)
-			e.hp = float(ed.hp)
-			e.max_hp = float(ed.get("mx", e.max_hp))
-			e.state = ed.get("st", "wander")
-			e.species = str(ed.get("sp", e.species))
-			e.domestic = bool(ed.get("dm", e.domestic))
-			# 幼崽/成年与驯化进度：客户端悬停/信息卡与缩放都要显示正确
-			e.age = float(ed.get("ag", e.age))
-			e.tame_prog = float(ed.get("tp", e.tame_prog))
-			if str(ed.get("tm", "")) != "":
-				e.temper = str(ed.tm)
-			elif e.domestic:
-				e.temper = "docile"
-		"item":
-			e.cell = Vector2i(int(ed.c[0]), int(ed.c[1]))
-			e.pos = Vector2(e.cell) + Vector2(0.5, 0.5)
-			e.item_id = ed.it
-			e.count = int(ed.n)
-			e.variant = int(ed.get("vr", e.variant))
-			# 灌木结果/再生状态（采集剧情与图像切换）
-			e.has_berries = int(ed.get("hb", 1)) == 1
-			if ed.has("fr"):
-				e.fresh = float(ed.fr) / 10.0
-		"bld":
-			e.cell = Vector2i(int(ed.c[0]), int(ed.c[1]))
-			e.pos = Vector2(e.cell) + Vector2(0.5, 0.5)
-			e.def_id = ed.df
-			e.state = "ok" if int(ed.get("bp", 0)) == 0 else "bp"
-			e.hp = float(ed.hp)
-			e.build_progress = float(ed.get("pr", 0)) / 100.0
-			e.deconstruct = bool(ed.get("dc", 0))
-			# 库存整体重建：增量里缺省的键代表已经归零，不能保留旧值
-			var new_inv := {}
-			if ed.has("iv"):
-				for pair in ed.iv:
-					if int(pair[1]) > 0:
-						new_inv[str(pair[0])] = int(pair[1])
-			e.inv = new_inv
-			if ed.has("dl"):
-				for pair2 in ed.dl:
-					e.delivered[pair2[0]] = int(pair2[1])
-			if ed.has("us"):
-				e.used = int(ed.us) == 1
-			e.bed_user = int(ed.get("bu", 0))
-			e.bed_owner = int(ed.get("ow", 0))
-			e.users = []
-			if ed.has("tu"):
-				for uid in ed.tu:
-					e.users.append(int(uid))
-			e.bills = []
-			if ed.has("bl"):
-				for bl in ed.bl:
-					if bl.size() < 3:
-						continue
-					e.bills.append({"recipe": str(bl[0]), "mode": str(bl[1]),
-						"qty": int(bl[2]), "done": int(bl[3]) if bl.size() > 3 else 0,
-						"paused": (int(bl[4]) == 1) if bl.size() > 4 else false})
-
+	NetDelta._apply_net_fields(self, e, ed)
 func _sync_indexes_add(e) -> void:
-	if e.etype == "bld":
-		if bool(Defs.BUILDINGS.get(e.def_id, {}).get("floor", false)):
-			floor_cell[e.cell] = e.id
-			floor_changed.append([e.cell, e.def_id])
-			_mark_astar_dirty()
-		else:
-			bld_cell[e.cell] = e.id
-		dynamic_ids[e.id] = true
-	elif e.etype == "item":
-		if not item_index.has(e.cell):
-			item_index[e.cell] = {}
-		item_index[e.cell][e.item_id] = e
-		if e.item_id in ["_tree", "_boulder", "_boulder_gold", "_boulder_iron"]:
-			block_cell[e.cell] = e.id
-		if _is_static_flora(str(e.item_id)):
-			flora_changed.append([e.cell, str(e.item_id)])
-		else:
-			dynamic_ids[e.id] = true
-	elif e.etype == "pawn" or e.etype == "animal":
-		dynamic_ids[e.id] = true
-	_track_entity(e)
+	NetDelta._sync_indexes_add(self, e)

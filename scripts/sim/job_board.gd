@@ -87,7 +87,8 @@ func _scan_designations() -> void:
 			continue
 		_add("mine", w.block_cell[c], c)
 
-## 灭火：营地周边（40 格内）的野火格发布高优先级灭火任务，每个火格只发布一次
+## 灭火：营地周边（30 格内）的野火按距离由近到远发布，最多同时派出与殖民者数量相当的队伍，
+## 避免大范围火场一次生成上百个任务把所有人手全部钉死在救火上。
 func _scan_fires() -> void:
 	if w.fires.is_empty():
 		return
@@ -95,13 +96,21 @@ func _scan_fires() -> void:
 	for j in jobs.values():
 		if str(j.type) == "firefight":
 			busy["%d,%d" % [int(j.cell[0]), int(j.cell[1])]] = true
+	var cand: Array = []
 	for c in w.fires:
-		if Vector2(c).distance_to(Vector2(w.home)) > 40.0:
+		var d: float = Vector2(c).distance_to(Vector2(w.home))
+		if d > 30.0:
 			continue
 		var key := "%d,%d" % [c.x, c.y]
 		if busy.has(key):
 			continue
-		_add("firefight", 0, c)
+		cand.append([d, c])
+	if cand.is_empty():
+		return
+	cand.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	var slots: int = maxi(1, w.colonists.size()) - busy.size()
+	for i in mini(slots, cand.size()):
+		_add("firefight", 0, cand[i][1])
 
 func _scan_farm() -> void:
 	for c in w.farm_zones:
@@ -458,6 +467,11 @@ func acquire(p, work: String) -> Dictionary:
 			continue
 		if not w.job_valid(p, j):
 			continue
+		# 避难模式：未征召平民只接安全区内的工作（救援/治疗/安葬除外）
+		if w.shelter_restricted(p) and not (str(j.type) in ["rescue", "tend", "bury"]):
+			var jc: Vector2i = Vector2i(_job_pos(j))
+			if not w.area_allows(p, jc):
+				continue
 		if j.type == "hunt" and (p.weapon == "" or not bool(p.weapon_stats().ranged)):
 			continue
 		if j.type == "haul_bp" and int(j.get("reserved_n", 0)) > 0:
