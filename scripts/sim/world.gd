@@ -26,13 +26,15 @@ var over := false
 
 var entities := {}          # id -> entity
 var next_id := 1
-var bld_cell := {}          # Vector2i -> building id
+var bld_cell := {}          # Vector2i -> building id（普通建筑；地板独立成层）
+var floor_cell := {}        # Vector2i -> 地板建筑 id（可与建筑/储物区/农田共存）
 var block_cell := {}        # Vector2i -> 阻挡实体id（树/巨石）
 var item_index := {}        # Vector2i -> {item_id: entity}（地面物品索引）
 var path_fail := {}         # 寻路失败缓存: "x1,y1|x2,y2" -> 失效tick
 var removed_ids: Array = [] # 供增量同步
 
 var stock_zones := {}       # Vector2i -> true
+var stock_cfg := {}         # Vector2i -> {"cats": Array[String], "pri": 1..4}（储物区过滤与优先级）
 var farm_zones := {}        # Vector2i -> {"crop","g","sown"}
 var pasture_zones := {}     # Vector2i -> true（围栏区：家畜活动/产出范围）
 var tame_des := {}          # animal_id -> true（驯化标记）
@@ -59,6 +61,7 @@ var season := "dry"        # dry 旱季 / wet 雨季 / storm 风暴季
 var season_until := int(DAY_TICKS * float(Defs.SEASONS["dry"].days))
 var fires := {}            # Vector2i -> 剩余燃烧tick（旱季野火）
 var fires_dirty := false   # 野火格集合变更标记：只在变化时同步，避免每包重发上百个火格
+var hazards := true        # 灾害开关（野火/风暴倒树；测试夹具可关闭以保证确定性）
 var on_event := Callable()  # Session 注入：func(text, kind)
 var director := {}
 var board = null
@@ -80,6 +83,7 @@ var bld_list: Array = []
 var ground_item_ids := {}       # 非植被地面物资 id -> true
 var bush_ids := {}              # 浆果/草药灌木 id -> true
 var corpse_ids := {}            # 尸体 id -> true
+var indexed_count := 0          # 已登记索引的实体数（用于检测外部直接插入）
 
 # 科技研究：prog 为各科技的进度（工作量），done 为已完成科技 id 列表
 var research_prog := {}     # tech id -> float
@@ -141,8 +145,18 @@ func dispose() -> void:
 	entities.clear()
 	item_index.clear()
 	bld_cell.clear()
+	floor_cell.clear()
 	block_cell.clear()
+	stock_cfg.clear()
 	dynamic_ids.clear()
+	pawn_list.clear()
+	animal_list.clear()
+	bld_list.clear()
+	ground_item_ids.clear()
+	bush_ids.clear()
+	corpse_ids.clear()
+	indexed_count = 0
+	fires_dirty = false
 	flora_changed.clear()
 	floor_changed.clear()
 	path_fail.clear()
@@ -314,6 +328,16 @@ func bld_at(c: Vector2i):
 		return entities.get(bld_cell[c])
 	return null
 
+## 地板层查询：地板不占建筑格，可与床/墙/工作台共存
+func floor_at(c: Vector2i):
+	if floor_cell.has(c):
+		return entities.get(floor_cell[c])
+	return null
+
+func has_floor_at(c: Vector2i) -> bool:
+	var f = floor_at(c)
+	return f != null and f.state == "ok"
+
 func pawn_can_enter(c: Vector2i, p) -> bool:
 	if not terrain_passable(c):
 		return false
@@ -481,6 +505,8 @@ func _region_pass_p(c: Vector2i) -> bool:
 		return false
 	var b = bld_at(c)
 	if b != null:
+		if b.state == "bp":
+			return true  # 蓝图只是地面框线，可通行
 		var def: Dictionary = Defs.BUILDINGS[b.def_id]
 		return bool(def.get("passable", false)) or bool(def.get("door", false))
 	return true
@@ -685,9 +711,11 @@ func adopt_entity(e) -> void:
 		return
 	entities[e.id] = e
 	if e.etype == "bld":
-		bld_cell[e.cell] = e.id
 		if bool(Defs.BUILDINGS.get(e.def_id, {}).get("floor", false)):
+			floor_cell[e.cell] = e.id
 			floor_changed.append([e.cell, str(e.def_id)])
+		else:
+			bld_cell[e.cell] = e.id
 	elif e.etype == "item":
 		if not item_index.has(e.cell):
 			item_index[e.cell] = {}
@@ -699,9 +727,22 @@ func adopt_entity(e) -> void:
 	dynamic_ids[e.id] = true
 	_track_entity(e)
 
+## 全量重建分类索引（正常流程不需要；仅在检测到外部直插实体时兜底）
+func _reindex_all() -> void:
+	pawn_list.clear()
+	animal_list.clear()
+	bld_list.clear()
+	ground_item_ids.clear()
+	bush_ids.clear()
+	corpse_ids.clear()
+	indexed_count = 0
+	for e in entities.values():
+		_track_entity(e)
+
 ## 登记分类索引（实体创建后调用一次）
 func _track_entity(e) -> void:
 	new_net_ids[e.id] = true
+	indexed_count += 1
 	match str(e.etype):
 		"pawn":
 			pawn_list.append(e)
@@ -719,6 +760,8 @@ func _track_entity(e) -> void:
 					corpse_ids[e.id] = true
 
 func _untrack_entity(e) -> void:
+	if indexed_count > 0:
+		indexed_count -= 1
 	bush_ids.erase(e.id)
 	ground_item_ids.erase(e.id)
 	corpse_ids.erase(e.id)
@@ -773,7 +816,12 @@ func add_item(item_id: String, count: int, c: Vector2i, merge_adj := true) -> vo
 	if item_index.has(c) and item_index[c].has(item_id):
 		var e = item_index[c][item_id]
 		if is_instance_valid(e) and entities.has(e.id):
-			e.count = int(e.count) + count
+			var n0: int = int(e.count)
+			# 新鲜度按数量加权：新货按满保鲜期并入，避免整堆瞬间被旧货拖坏
+			var shelf: float = float(Defs.ITEMS[item_id].get("shelf", -1.0))
+			if shelf > 0.0 and e.fresh > 0.0:
+				e.fresh = (e.fresh * float(n0) + shelf * float(count)) / float(n0 + count)
+			e.count = n0 + count
 			mark_dirty(e.id)
 			return
 		item_index[c].erase(item_id)
@@ -813,6 +861,9 @@ func remove_entity(e) -> void:
 		floor_changed.append([e.cell, ""])
 	if bld_cell.get(e.cell, 0) == e.id:
 		bld_cell.erase(e.cell)
+	if floor_cell.get(e.cell, 0) == e.id:
+		floor_cell.erase(e.cell)
+		_mark_astar_dirty()
 	if block_cell.get(e.cell, 0) == e.id:
 		block_cell.erase(e.cell)
 	# 建筑与阻挡植被的增删会改变通行连通性：区域图失效
@@ -911,11 +962,15 @@ func spawn_building(def_id: String, c: Vector2i, instant: bool):
 	entities[e.id] = e
 	dynamic_ids[e.id] = true
 	_track_entity(e)
-	bld_cell[c] = e.id
-	_regions_mark_dirty()
 	var is_floor: bool = bool(Defs.BUILDINGS[def_id].get("floor", false))
 	if is_floor:
+		# 地板独立成层：不占 bld_cell，可与床/墙/工作台/储物区/农田共存
+		floor_cell[c] = e.id
 		floor_changed.append([c, def_id])
+		_mark_astar_dirty()
+	else:
+		bld_cell[c] = e.id
+		_regions_mark_dirty()
 	# 地板可通行，允许压在物资上建造（不挪动储物/货物）；普通建筑才清走脚下物资
 	if item_index.has(c) and not is_floor:
 		var buried: Array = []
@@ -939,6 +994,7 @@ func spawn_building(def_id: String, c: Vector2i, instant: bool):
 	if not is_floor:
 		farm_zones.erase(c)
 		stock_zones.erase(c)
+		stock_cfg.erase(c)
 		pasture_zones.erase(c)
 		fish_des.erase(c)
 	return e
@@ -1084,13 +1140,42 @@ func nearest_light_source(pos: Vector2, radius: float):
 				best = e
 	return best
 
-## 某格附近是否有地板（卧室铺装判定）
+## 某格附近是否有已铺装的地板（卧室铺装判定；地板独立成层后直接查地板表）
 func has_floor_near(c: Vector2i, r: int) -> bool:
-	for e in bld_list:
-		if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("floor", false)):
-			if absi(e.cell.x - c.x) <= r and absi(e.cell.y - c.y) <= r:
+	for y in range(c.y - r, c.y + r + 1):
+		for x in range(c.x - r, c.x + r + 1):
+			var f = floor_at(Vector2i(x, y))
+			if f != null and f.state == "ok":
 				return true
 	return false
+
+## 房间内地板覆盖率（0..1），用于铺装卧室评定
+func floor_ratio(c: Vector2i, max_cells := 24) -> float:
+	var seen := {}
+	var queue: Array = [c]
+	seen[c] = true
+	var total := 0
+	var floored := 0
+	while not queue.is_empty() and seen.size() <= max_cells:
+		var cur: Vector2i = queue.pop_front()
+		total += 1
+		if has_floor_at(cur):
+			floored += 1
+		for d in ORTHO:
+			var n: Vector2i = cur + d
+			if not in_bounds(n) or seen.has(n):
+				continue
+			if not terrain_passable(n) or block_cell.has(n):
+				continue
+			var b = bld_at(n)
+			if b != null and b.state == "ok" \
+					and not bool(Defs.BUILDINGS[b.def_id].get("passable", false)):
+				continue
+			seen[n] = true
+			queue.append(n)
+	if total <= 0:
+		return 0.0
+	return float(floored) / float(total)
 
 ## 某格附近是否有光源（卧室照明判定）
 func has_light_near(c: Vector2i, r: int) -> bool:
@@ -1225,29 +1310,58 @@ func find_item_source(item_id: String, pos: Vector2, _max_n: int) -> int:
 ## 储物格最多并存的堆数（不同物品可同格叠放，像 RimWorld 一样密实存放）
 const STOCK_CELL_STACKS := 4
 
+## 储物区是否接受某物品（未配置 = 一律接受；配置了分类白名单则按分类过滤）
+func stock_accepts(c: Vector2i, item_id: String) -> bool:
+	var cfg: Dictionary = stock_cfg.get(c, {})
+	var cats: Array = cfg.get("cats", [])
+	if cats.is_empty():
+		return true
+	var cat: String = str(Defs.ITEMS.get(item_id, {}).get("cat", ""))
+	return cats.has(cat)
+
+## 与 c 连通（8 向）的整片储物区
+func stock_region(c: Vector2i, max_cells := 600) -> Array:
+	var out: Array = []
+	if not stock_zones.has(c):
+		return out
+	var seen := {c: true}
+	var queue: Array = [c]
+	while not queue.is_empty() and out.size() < max_cells:
+		var cur: Vector2i = queue.pop_front()
+		out.append(cur)
+		for d in PF.DIRS:
+			var n: Vector2i = cur + d
+			if seen.has(n) or not stock_zones.has(n):
+				continue
+			seen[n] = true
+			queue.append(n)
+	return out
+
 func find_stock_dest(item_id: String, n: int, from: Vector2i) -> Vector2i:
 	var best := Vector2i(-1, -1)
-	var bd := 1 << 30
-	# 先找已有同类堆的储物格（归堆），再找未满的储物格（可与其他物品混放），最后空格
-	for pass_i in 3:
-		for c in stock_zones:
-			var ok := false
-			var cell_items: Dictionary = item_index.get(c, {})
-			if cell_items.has(item_id):
-				var e = cell_items[item_id]
-				if is_instance_valid(e) and entities.has(e.id):
-					ok = pass_i == 0
-			elif pass_i == 1 and cell_items.is_empty():
-				ok = true
-			elif pass_i == 2 and cell_items.size() < STOCK_CELL_STACKS:
-				ok = true
-			if ok:
-				var dd: int = absi(c.x - from.x) + absi(c.y - from.y)
-				if dd < bd:
-					bd = dd
-					best = c
-		if best != Vector2i(-1, -1):
-			return best
+	var best_key := -1e18
+	# 优先级（紧急>重要>普通>低）优先，其次「归堆/空格/混放」，最后取最近
+	for c in stock_zones:
+		if not stock_accepts(c, item_id):
+			continue
+		var cell_items: Dictionary = item_index.get(c, {})
+		var kind := -1
+		if cell_items.has(item_id):
+			var e = cell_items[item_id]
+			if is_instance_valid(e) and entities.has(e.id):
+				kind = 0
+		elif cell_items.is_empty():
+			kind = 1
+		elif cell_items.size() < STOCK_CELL_STACKS:
+			kind = 2
+		if kind < 0:
+			continue
+		var pr: int = int(stock_cfg.get(c, {}).get("pri", 2))
+		var dist: int = absi(c.x - from.x) + absi(c.y - from.y)
+		var score: float = float(pr) * 1000.0 - float(kind) * 100.0 - float(dist)
+		if score > best_key:
+			best_key = score
+			best = c
 	return best
 
 func meals_count() -> int:
@@ -1757,6 +1871,10 @@ func despawn_raider(p) -> void:
 func finish_construct(b) -> void:
 	b.state = "ok"
 	b.hp = float(Defs.BUILDINGS[b.def_id].hp)
+	# 地板蓝图完工：通知渲染层刷新（半透明蓝图 → 实心地板）
+	if bool(Defs.BUILDINGS[b.def_id].get("floor", false)):
+		floor_changed.append([b.cell, b.def_id])
+		_mark_astar_dirty()
 	# 建成的床铺发布认领（每床对应一人）
 	if bool(Defs.BUILDINGS[b.def_id].get("bed", false)) and int(b.bed_owner) == 0:
 		var taker = null
@@ -1808,6 +1926,51 @@ func finish_mine(b_ent) -> void:
 	mine_des.erase(b_ent.cell)
 	remove_entity(b_ent)
 
+## 阴凉储藏室：封闭房间且至少一面石墙 → 食物腐败速度减半（地窖/储藏室的雏形）
+func is_cellar(c: Vector2i) -> bool:
+	var room: Dictionary = room_at(c, 48)
+	if not bool(room.get("enclosed", false)):
+		return false
+	for d in ORTHO:
+		var b = bld_at(c + d)
+		if b != null and b.state == "ok" and str(b.def_id).contains("stone"):
+			return true
+	return false
+
+## 食物变质：整堆转为腐坏食物（不可食用，只能扔掉）
+func spoil_item(e) -> void:
+	if e == null or not entities.has(e.id):
+		return
+	var old_id: String = str(e.item_id)
+	e.item_id = "rotten"
+	e.fresh = -1.0
+	if item_index.has(e.cell) and item_index[e.cell].get(old_id) == e:
+		item_index[e.cell].erase(old_id)
+	var other = item_index.get(e.cell, {}).get("rotten")
+	if other != null and is_instance_valid(other) and int(other.id) != int(e.id):
+		other.count = int(other.count) + int(e.count)
+		mark_dirty(other.id)
+		remove_entity(e)
+		return
+	if not item_index.has(e.cell):
+		item_index[e.cell] = {}
+	item_index[e.cell]["rotten"] = e
+	mark_dirty(e.id)
+
+## 扑灭一处野火（消防任务结算）：移除火格并给出反馈
+func extinguish_fire(c: Vector2i, p = null) -> void:
+	if not fires.has(c):
+		return
+	fires.erase(c)
+	fires_dirty = true
+	push_fx({"k": "flash", "a": Vector2(c) + Vector2(0.5, 0.5)})
+	if p != null:
+		push_event("%s 扑灭了一处野火。" % p.display_name(), "info", false)
+		apply_mood_buff(p, "扑灭野火", 2.0, 0.3)
+		finish_work(p, "plants")
+	else:
+		push_event("一处野火被扑灭了。", "info", false)
+
 func finish_cook(stove) -> void:
 	# 5份任意生食 -> 2份炖菜（鱼、蛋、肉、菜皆可下锅）
 	var need := 5
@@ -1819,6 +1982,7 @@ func finish_cook(stove) -> void:
 		if int(stove.inv.get(k, 0)) <= 0 and stove.inv.has(k):
 			stove.inv.erase(k)
 	stove.inv["meal"] = int(stove.inv.get("meal", 0)) + 2
+	_bill_progress(stove, "cook")
 
 func finish_butcher(stove) -> void:
 	for k in stove.inv.keys():
@@ -1828,6 +1992,41 @@ func finish_butcher(stove) -> void:
 			stove.inv["hide"] = int(stove.inv.get("hide", 0)) + int(def.get("hides", 1))
 			stove.inv.erase(k)
 			break
+
+## 某建筑可配置的工单配方（已研究科技；灶台额外支持「炖菜」= cook）
+func recipes_for_bld(def_id: String) -> Array:
+	var out: Array = []
+	for rid in Defs.RECIPES:
+		if str(Defs.RECIPES[rid].get("bld", "")) == def_id \
+				and tech_done(str(Defs.RECIPE_TECH.get(rid, ""))):
+			out.append(rid)
+	if float(Defs.BUILDINGS.get(def_id, {}).get("cook", 0)) > 0:
+		out.append("cook")
+	return out
+
+func bill_name(rid: String) -> String:
+	if rid == "cook":
+		return "炖菜"
+	return str(Defs.RECIPES.get(rid, {}).get("name", rid))
+
+func bill_mode_text(rid: String, mode, qty: int) -> String:
+	match str(mode):
+		"times":
+			return "制作 %d 次" % qty
+		"maintain":
+			return "维持 %d 份" % qty
+		_:
+			return "持续制作"
+
+## 完成一次配方后推进对应工单计数（times 模式）
+func _bill_progress(b, rid: String) -> void:
+	for bill in b.bills:
+		if str(bill.get("recipe", "")) != rid:
+			continue
+		if str(bill.get("mode", "forever")) == "times":
+			bill["done"] = int(bill.get("done", 0)) + 1
+		mark_dirty(b.id)
+		return
 
 func finish_craft(b, recipe_id: String) -> void:
 	# 原料已在建筑库存（备料阶段送达），结算产出
@@ -1841,6 +2040,7 @@ func finish_craft(b, recipe_id: String) -> void:
 			b.inv.erase(k)
 	for k in r["out"]:
 		b.inv[k] = int(b.inv.get(k, 0)) + int(r["out"][k])
+	_bill_progress(b, recipe_id)
 	if r.has("mood"):
 		apply_mood_all(str(r.mood[0]), float(r.mood[1]), float(r.mood[2]))
 	if recipe_id == "clothes":
@@ -1972,6 +2172,9 @@ func job_valid(p, job: Dictionary) -> bool:
 			return cb != null and cb.etype == "item" \
 					and (str(cb.item_id) == "_berry_bush" or str(cb.item_id) == "_herb_bush") \
 					and clear_bush_des.has(cb.cell)
+		"firefight":
+			var fc: Vector2i = Vector2i(int(job.cell[0]), int(job.cell[1]))
+			return fires.has(fc)
 		"cook":
 			var s = entities.get(job.target)
 			return s != null and s.etype == "bld" and s.state == "ok" \
@@ -2063,6 +2266,9 @@ func _animals_fresh() -> bool:
 func tick() -> void:
 	t += 1
 	tick_list_t = t
+	# 兜底：外部（测试/事件脚本）若绕过 spawn_* 直接写入 entities，这里自动重建一次索引
+	if indexed_count != entities.size():
+		_reindex_all()
 	# 分类索引快照：不再每 tick 遍历 5,000 个实体（其中 4,000+ 是静态植被）
 	tick_pawns = pawn_list.duplicate()
 	tick_animals = animal_list.duplicate()
@@ -2134,6 +2340,31 @@ func _slow_tick() -> void:
 		e2.rot += 10.0
 		if e2.rot > DAY_TICKS * 2.0:
 			rotten.append(e2)
+	# 食物腐败与保鲜：生肉/炖菜很快变质，熏肉与玉米耐放；阴凉封闭储藏室减半
+	var spoiled: Array = []
+	var dry: bool = season == "dry"
+	var per_tick: float = 10.0 / float(DAY_TICKS)
+	var cellar_cache := {}
+	for gid in ground_item_ids:
+		var fe = entities.get(int(gid))
+		if fe == null or fe.fresh <= 0.0:
+			continue
+		if not Defs.ITEMS.get(str(fe.item_id), {}).has("shelf"):
+			continue
+		var mult: float = 1.3 if dry else 1.0
+		if not cellar_cache.has(fe.cell):
+			cellar_cache[fe.cell] = is_cellar(fe.cell)
+		if bool(cellar_cache[fe.cell]):
+			mult *= 0.5
+		fe.fresh -= per_tick * mult
+		mark_dirty(fe.id)
+		if fe.fresh <= 0.0:
+			spoiled.append(fe)
+	for fe2 in spoiled:
+		spoil_item(fe2)
+	if not spoiled.is_empty():
+		push_event("有 %d 堆食物腐坏了……（熏制或阴凉封闭储藏室可减缓腐败）" % spoiled.size(),
+			"warn", false)
 	for e in rotten:
 		remove_entity(e)
 	Director.tick(self)
@@ -2245,12 +2476,20 @@ func exec_op(cmd: Dictionary) -> void:
 				return
 			for c in cmd.cells:
 				var cell := Vector2i(int(c[0]), int(c[1]))
-				if can_build_at(cell, str(cmd.get("def", ""))):
-					# 覆盖旧地板（新建墙或重铺地板时先移除）
+				if not can_build_at(cell, str(cmd.get("def", ""))):
+					continue
+				var is_floor_new: bool = bool(bdef.get("floor", false))
+				if is_floor_new:
+					# 重铺地板：替换该格旧地板；普通建筑保留（地板铺在建筑下方）
+					var old_f = floor_at(cell)
+					if old_f != null:
+						remove_entity(old_f)
+				else:
+					# 覆盖旧建筑（地板独立成层，不在这里删除）
 					var old_b = bld_at(cell)
 					if old_b != null:
 						remove_entity(old_b)
-					spawn_building(cmd.def, cell, false)
+				spawn_building(cmd.def, cell, false)
 		"cancel_bp":
 			for id in cmd.ids:
 				var b = entities.get(int(id))
@@ -2278,6 +2517,17 @@ func exec_op(cmd: Dictionary) -> void:
 						stock_zones[cell2] = true
 				else:
 					stock_zones.erase(cell2)
+					stock_cfg.erase(cell2)
+		"stock_cfg":
+			# 储物区过滤与优先级：设置作用于与点击格连通的整片储物区
+			var scell := Vector2i(int(cmd.cell[0]), int(cmd.cell[1]))
+			if stock_zones.has(scell):
+				var region: Array = stock_region(scell)
+				var cats: Array = cmd.get("cats", [])
+				var pri: int = clampi(int(cmd.get("pri", 2)), 1, 4)
+				for rc in region:
+					stock_cfg[rc] = {"cats": cats.duplicate(), "pri": pri}
+				push_event("储物区设置已更新（%d 格）" % region.size(), "info", false)
 		"zone_farm":
 			var crop_id: String = str(cmd.get("crop", "corn"))
 			if not Defs.CROPS.has(crop_id) or not tech_done(str(Defs.CROPS[crop_id].get("tech", ""))):
@@ -2396,7 +2646,51 @@ func exec_op(cmd: Dictionary) -> void:
 		"pri":
 			var p = entities.get(int(cmd.pawn))
 			if p != null and p.etype == "pawn" and Defs.WORKS.has(cmd.work):
-				p.priorities[cmd.work] = clampi(int(cmd.v), 1, 4)
+				# 0 = 禁用该类工作（其余 1 最优先 → 4 最低）
+				p.priorities[cmd.work] = clampi(int(cmd.v), 0, 4)
+		"bill_add":
+			var bld_add = entities.get(int(cmd.get("bld", 0)))
+			if bld_add != null and bld_add.etype == "bld":
+				var rid_add := str(cmd.get("recipe", ""))
+				if recipes_for_bld(bld_add.def_id).has(rid_add):
+					var qty_add: int = clampi(int(cmd.get("qty", 1)), 1, 99)
+					bld_add.bills.append({"recipe": rid_add,
+						"mode": str(cmd.get("mode", "forever")),
+						"qty": qty_add, "done": 0, "paused": false})
+					mark_dirty(bld_add.id)
+					push_event("工单已添加：%s（%s）" % [bill_name(rid_add), bill_mode_text(rid_add, cmd.get("mode", "forever"), qty_add)], "info", false)
+		"bill_del":
+			var bld_del = entities.get(int(cmd.get("bld", 0)))
+			if bld_del != null and bld_del.etype == "bld":
+				var i_del := int(cmd.get("idx", -1))
+				if i_del >= 0 and i_del < bld_del.bills.size():
+					bld_del.bills.remove_at(i_del)
+					mark_dirty(bld_del.id)
+		"bill_set":
+			var bld_set = entities.get(int(cmd.get("bld", 0)))
+			if bld_set != null and bld_set.etype == "bld":
+				var i_set := int(cmd.get("idx", -1))
+				if i_set >= 0 and i_set < bld_set.bills.size():
+					var b_set: Dictionary = bld_set.bills[i_set]
+					if cmd.has("mode"):
+						b_set["mode"] = str(cmd.mode)
+						b_set["done"] = 0
+					if cmd.has("qty"):
+						b_set["qty"] = clampi(int(cmd.qty), 1, 99)
+					if cmd.has("paused"):
+						b_set["paused"] = bool(cmd.paused)
+					mark_dirty(bld_set.id)
+		"bill_move":
+			var bld_mv = entities.get(int(cmd.get("bld", 0)))
+			if bld_mv != null and bld_mv.etype == "bld":
+				var i_mv := int(cmd.get("idx", -1))
+				var dir_mv: int = 1 if int(cmd.get("dir", 1)) > 0 else -1
+				var j_mv: int = i_mv + dir_mv
+				if i_mv >= 0 and i_mv < bld_mv.bills.size() and j_mv >= 0 and j_mv < bld_mv.bills.size():
+					var tmp = bld_mv.bills[i_mv]
+					bld_mv.bills[i_mv] = bld_mv.bills[j_mv]
+					bld_mv.bills[j_mv] = tmp
+					mark_dirty(bld_mv.id)
 		"assign_bed":
 			# 床位认领：每张床对应一人（bed=0 表示改回自动认领）
 			var pab = entities.get(int(cmd.pawn))
@@ -2561,10 +2855,10 @@ func _do_trade(cmd: Dictionary) -> void:
 func can_build_at(c: Vector2i, def_id := "") -> bool:
 	if not in_bounds(c) or not terrain_passable(c):
 		return false
+	var is_floor_new: bool = bool(Defs.BUILDINGS.get(def_id, {}).get("floor", false))
 	if bld_cell.has(c):
-		# 已有建筑占格：只有地板可以被覆盖替换（先拆地板再建墙/再铺新地板）
-		var ob = bld_at(c)
-		return ob != null and bool(Defs.BUILDINGS[ob.def_id].get("floor", false))
+		# 已有建筑占格：只有「铺地板」可以继续（地板铺在建筑下方）
+		return is_floor_new
 	if block_cell.has(c):
 		return false
 	return true
@@ -2594,6 +2888,10 @@ func to_dict() -> Dictionary:
 	var stock: Array = []
 	for c in stock_zones:
 		stock.append([c.x, c.y])
+	var scfg: Array = []
+	for c in stock_cfg:
+		var cf: Dictionary = stock_cfg[c]
+		scfg.append([c.x, c.y, cf.get("cats", []), int(cf.get("pri", 2))])
 	var past: Array = []
 	for c in pasture_zones:
 		past.append([c.x, c.y])
@@ -2640,7 +2938,7 @@ func to_dict() -> Dictionary:
 		"ter": rle, "home": [home.x, home.y], "nid": next_id,
 		"col": colonists, "gov": governor.id if governor != null else 0,
 		"ents": ents,
-		"stock": stock, "farm": farm, "chop": chop, "mine": mine,
+		"stock": stock, "scfg": scfg, "farm": farm, "chop": chop, "mine": mine,
 		"forage": forage, "cbush": cbush,
 		"hunt": hunt, "decon": decon, "tu": table_users,
 		"pz": past, "fs": fishes, "fcd": fcd, "fr": fired,
@@ -2650,7 +2948,7 @@ func to_dict() -> Dictionary:
 		"se": season, "su": season_until,
 		"rprog": research_prog, "rdone": research_done, "rtgt": research_target,
 		"msi": milestone_idx, "st": stats,
-		"wn": won, "wat": win_at,
+		"wn": won, "wat": win_at, "haz": hazards,
 	}
 
 static func from_dict(d: Dictionary):
@@ -2689,7 +2987,10 @@ static func from_dict(d: Dictionary):
 		if e != null:
 			w.entities[e.id] = e
 			if e.etype == "bld":
-				w.bld_cell[e.cell] = e.id
+				if bool(Defs.BUILDINGS.get(e.def_id, {}).get("floor", false)):
+					w.floor_cell[e.cell] = e.id
+				else:
+					w.bld_cell[e.cell] = e.id
 			elif e.etype == "item":
 				if not w.item_index.has(e.cell):
 					w.item_index[e.cell] = {}
@@ -2700,8 +3001,17 @@ static func from_dict(d: Dictionary):
 				w.colonists.append(e.id)
 				if bool(e.governor):
 					w.governor = e
+	# 重建分类/渲染索引（必须早于目标链与各类查询，否则 bld_list 为空会误判进度）
+	for e0 in w.entities.values():
+		w._track_entity(e0)
+		if e0.etype == "item" and w._is_static_flora(str(e0.item_id)):
+			continue
+		w.dynamic_ids[e0.id] = true
 	for c in d.stock:
 		w.stock_zones[Vector2i(int(c[0]), int(c[1]))] = true
+	for c in d.get("scfg", []):
+		w.stock_cfg[Vector2i(int(c[0]), int(c[1]))] = {
+			"cats": (c[2] as Array).duplicate(), "pri": int(c[3])}
 	for c in d.get("pz", []):
 		w.pasture_zones[Vector2i(int(c[0]), int(c[1]))] = true
 	for c in d.get("fs", []):
@@ -2762,6 +3072,7 @@ static func from_dict(d: Dictionary):
 	w.stats = d.get("st", {"raiders_slain": 0, "fun_n": 0, "clothes_n": 0}).duplicate(true)
 	w.won = bool(d.get("wn", false))
 	w.win_at = int(d.get("wat", 0))
+	w.hazards = bool(d.get("haz", true))
 	# 旧档升级：已满足的目标静默快进（不广播），避免读档瞬间刷屏
 	if not d.has("msi"):
 		while w.milestone_idx < MILESTONES.size() \
@@ -2773,12 +3084,6 @@ static func from_dict(d: Dictionary):
 		if be != null and be.etype == "item" \
 				and be.item_id in ["_berry_bush", "_herb_bush"]:
 			w.block_cell.erase(c)
-	# 重建渲染层索引：动态实体（人/动物/建筑/非植被物资）与静态植被
-	for e in w.entities.values():
-		w._track_entity(e)
-		if e.etype == "item" and w._is_static_flora(str(e.item_id)):
-			continue
-		w.dynamic_ids[e.id] = true
 	return w
 
 # ---------------------------------------------------------------- 网络增量
@@ -2793,6 +3098,14 @@ func net_cells(dict: Dictionary) -> Array:
 	var out: Array = []
 	for c in dict:
 		out.append([c.x, c.y])
+	return out
+
+## 储物区过滤配置的紧凑序列化
+func net_scfg() -> Array:
+	var out: Array = []
+	for c in stock_cfg:
+		var cf: Dictionary = stock_cfg[c]
+		out.append([c.x, c.y, cf.get("cats", []), int(cf.get("pri", 2))])
 	return out
 
 ## 生成增量包：始终发送动态实体（人物/动物/建筑，通常 <200 个）+ 本周期脏物品/植被
@@ -2813,7 +3126,7 @@ func delta_dict(since_ev: int) -> Dictionary:
 	var d := {
 		"t": t, "sp": speed, "ov": over, "we": weather, "se": season,
 		"ents": ents, "del": removed_ids.duplicate(),
-		"stock": net_cells(stock_zones), "farm": net_farm(),
+		"stock": net_cells(stock_zones), "scfg": net_scfg(), "farm": net_farm(),
 		"pz": net_cells(pasture_zones), "fs": net_cells(fish_des),
 		"td": tame_des.keys(), "sd": slaughter_des.keys(),
 		"chop": net_cells(chop_des), "mine": net_cells(mine_des),
@@ -2868,6 +3181,9 @@ func apply_delta(d: Dictionary) -> void:
 			entities.erase(int(rid))
 			if bld_cell.get(old.cell, 0) == int(rid):
 				bld_cell.erase(old.cell)
+			if floor_cell.get(old.cell, 0) == int(rid):
+				floor_cell.erase(old.cell)
+				_mark_astar_dirty()
 			if block_cell.get(old.cell, 0) == int(rid):
 				block_cell.erase(old.cell)
 			if old.etype == "item" and item_index.has(old.cell) \
@@ -2909,6 +3225,10 @@ func apply_delta(d: Dictionary) -> void:
 	stock_zones.clear()
 	for c in d.stock:
 		stock_zones[Vector2i(int(c[0]), int(c[1]))] = true
+	stock_cfg.clear()
+	for c in d.get("scfg", []):
+		stock_cfg[Vector2i(int(c[0]), int(c[1]))] = {
+			"cats": (c[2] as Array).duplicate(), "pri": int(c[3])}
 	pasture_zones.clear()
 	for c in d.get("pz", []):
 		pasture_zones[Vector2i(int(c[0]), int(c[1]))] = true
@@ -3064,6 +3384,8 @@ func _apply_net_fields(e, ed: Dictionary) -> void:
 			e.variant = int(ed.get("vr", e.variant))
 			# 灌木结果/再生状态（采集剧情与图像切换）
 			e.has_berries = int(ed.get("hb", 1)) == 1
+			if ed.has("fr"):
+				e.fresh = float(ed.fr) / 10.0
 		"bld":
 			e.cell = Vector2i(int(ed.c[0]), int(ed.c[1]))
 			e.pos = Vector2(e.cell) + Vector2(0.5, 0.5)
@@ -3090,13 +3412,24 @@ func _apply_net_fields(e, ed: Dictionary) -> void:
 			if ed.has("tu"):
 				for uid in ed.tu:
 					e.users.append(int(uid))
+			e.bills = []
+			if ed.has("bl"):
+				for bl in ed.bl:
+					if bl.size() < 3:
+						continue
+					e.bills.append({"recipe": str(bl[0]), "mode": str(bl[1]),
+						"qty": int(bl[2]), "done": int(bl[3]) if bl.size() > 3 else 0,
+						"paused": (int(bl[4]) == 1) if bl.size() > 4 else false})
 
 func _sync_indexes_add(e) -> void:
 	if e.etype == "bld":
-		bld_cell[e.cell] = e.id
-		dynamic_ids[e.id] = true
 		if bool(Defs.BUILDINGS.get(e.def_id, {}).get("floor", false)):
+			floor_cell[e.cell] = e.id
 			floor_changed.append([e.cell, e.def_id])
+			_mark_astar_dirty()
+		else:
+			bld_cell[e.cell] = e.id
+		dynamic_ids[e.id] = true
 	elif e.etype == "item":
 		if not item_index.has(e.cell):
 			item_index[e.cell] = {}

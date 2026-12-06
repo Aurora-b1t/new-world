@@ -13,6 +13,7 @@ var jobs := {}   # id -> job dict
 var next_id := 1
 
 const WORK_TYPES := {
+	"firefight": ["firefight"],
 	"construct": ["construct", "deconstruct", "mine"],
 	"plants": ["chop", "sow", "harvest", "harvest_bush", "harvest_herb", "clear_bush"],
 	"cook": ["cook", "butcher", "slaughter"],
@@ -30,6 +31,7 @@ func rescan() -> void:
 	_scan_blueprints()
 	_scan_decon()
 	_scan_designations()
+	_scan_fires()
 	_scan_farm()
 	_scan_bushes()
 	_scan_clear()
@@ -85,6 +87,22 @@ func _scan_designations() -> void:
 			continue
 		_add("mine", w.block_cell[c], c)
 
+## 灭火：营地周边（40 格内）的野火格发布高优先级灭火任务，每个火格只发布一次
+func _scan_fires() -> void:
+	if w.fires.is_empty():
+		return
+	var busy := {}
+	for j in jobs.values():
+		if str(j.type) == "firefight":
+			busy["%d,%d" % [int(j.cell[0]), int(j.cell[1])]] = true
+	for c in w.fires:
+		if Vector2(c).distance_to(Vector2(w.home)) > 40.0:
+			continue
+		var key := "%d,%d" % [c.x, c.y]
+		if busy.has(key):
+			continue
+		_add("firefight", 0, c)
+
 func _scan_farm() -> void:
 	for c in w.farm_zones:
 		var z: Dictionary = w.farm_zones[c]
@@ -138,25 +156,53 @@ func _scan_cooking() -> void:
 	for j in jobs.values():
 		if j.type == "cook" or j.type == "butcher":
 			busy[int(j.target)] = true
-	if w.meals_count() < target:
-		# 只有存在生食来源（灶台已备料 ≥5 或地上有生食）才发布烹饪任务，
-		# 否则派去的人只能原地中止 → 空闲，下个周期又来：全员「空闲↔烹饪」
-		var have_raw := false
+	# 有工单配置的灶台：严格按玩家工单生产；没有工单的灶台仍走旧的全自动补给逻辑
+	var any_bill := false
+	for s in stoves:
+		if not s.bills.is_empty():
+			any_bill = true
+			break
+	if any_bill:
 		for s in stoves:
-			if _stove_raw_count(s) >= 5:
-				have_raw = true
-				break
-		if not have_raw and w.find_raw_food(Vector2(w.home)) != 0:
-			have_raw = true
-		if have_raw:
+			if busy.has(int(s.id)):
+				continue
+			if _cook_bill_active(s) and _stove_raw_count(s) >= 5:
+				_add("cook", s.id, s.cell)
+	else:
+		if w.meals_count() < target:
+			# 只有存在生食来源（灶台已备料 ≥5 或地上有生食）才发布烹饪任务，
+			# 否则派去的人只能原地中止 → 空闲，下个周期又来：全员「空闲↔烹饪」
+			var have_raw := false
 			for s in stoves:
-				if not busy.has(int(s.id)):
-					_add("cook", s.id, s.cell)
+				if _stove_raw_count(s) >= 5:
+					have_raw = true
+					break
+			if not have_raw and w.find_raw_food(Vector2(w.home)) != 0:
+				have_raw = true
+			if have_raw:
+				for s in stoves:
+					if not busy.has(int(s.id)):
+						_add("cook", s.id, s.cell)
 	# 屠宰：有可屠宰尸体即可（每灶台一个）
 	if w.find_corpse(Vector2(w.home)) != 0:
 		for s in stoves:
 			if not busy.has(int(s.id)):
 				_add("butcher", s.id, s.cell)
+
+## 灶台工单是否还想继续做炖菜（times 未完成 / maintain 库存不足 / forever）
+func _cook_bill_active(stove) -> bool:
+	for bill in stove.bills:
+		if str(bill.get("recipe", "")) != "cook":
+			continue
+		if bool(bill.get("paused", false)):
+			continue
+		var mode := str(bill.get("mode", "forever"))
+		if mode == "times" and int(bill.get("done", 0)) >= int(bill.get("qty", 1)):
+			continue
+		if mode == "maintain" and w.meals_count() >= int(bill.get("qty", 1)):
+			continue
+		return true
+	return false
 
 func _stove_raw_count(stove) -> int:
 	var n := 0
@@ -169,7 +215,32 @@ func _stove_raw_count(stove) -> int:
 const CRAFT_CAPS := {"sword": 6, "crossbow": 6, "arquebus": 4, "medicine": 12, "leather": 14, "cloth": 14}
 
 ## 选定某工艺建筑下一个可执行的配方（原料够、科技已研究、产出未超上限）
+## 有玩家工单时严格按工单顺序执行；没有工单才回退到按建筑固定的自动配方顺序。
 func _pick_recipe(e) -> String:
+	if not e.bills.is_empty():
+		for bill in e.bills:
+			if bool(bill.get("paused", false)):
+				continue
+			var rid := str(bill.get("recipe", ""))
+			if rid == "" or not Defs.RECIPES.has(rid):
+				continue
+			if not w.tech_done(str(Defs.RECIPE_TECH.get(rid, ""))):
+				continue
+			var mode := str(bill.get("mode", "forever"))
+			if mode == "times" and int(bill.get("done", 0)) >= int(bill.get("qty", 1)):
+				continue
+			var r0: Dictionary = Defs.RECIPES[rid]
+			if mode == "maintain":
+				var out_ok := true
+				for k in r0["out"]:
+					if w.count_item(k) + int(e.inv.get(k, 0)) >= int(bill.get("qty", 1)):
+						out_ok = false
+						break
+				if not out_ok:
+					continue
+			if _can_craft(e, r0):
+				return rid
+		return ""
 	var order := {
 		"smoker": ["smoke"], "tannery": ["tan", "clothes"],
 		"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus"],
@@ -191,6 +262,13 @@ func _pick_recipe(e) -> String:
 		if ok:
 			return rid
 	return ""
+
+## 原料是否充足（不计产出上限：工单由玩家显式指定要产多少）
+func _can_craft(e, r: Dictionary) -> bool:
+	for k in r["in"]:
+		if w.count_item(k) + int(e.inv.get(k, 0)) < int(r["in"][k]):
+			return false
+	return true
 
 func _scan_crafts() -> void:
 	var busy := {}
@@ -337,7 +415,14 @@ func _scan_stove_inv() -> void:
 			continue
 		# 工艺建筑：已研究配方的原料留在台内备料，其余搬走
 		var keep := {}
-		if is_craft:
+		if not e.bills.is_empty():
+			# 有工单时：只保留工单需要的原料
+			for bill in e.bills:
+				var brid := str(bill.get("recipe", ""))
+				if Defs.RECIPES.has(brid):
+					for k in Defs.RECIPES[brid]["in"]:
+						keep[k] = true
+		elif is_craft:
 			var order := {
 				"smoker": ["smoke"], "tannery": ["tan", "clothes"],
 				"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus"],

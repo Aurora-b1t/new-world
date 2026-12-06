@@ -37,10 +37,11 @@ static func tick(w) -> void:
 		w.weather_until = w.t + int(w.DAY_TICKS * w.rng.randf_range(rmin, rmax))
 		w.push_event("下起了雨。作物生长加速，但人心有些沉闷。", "info")
 	# 旱季野火（晴天才有火情）与风暴季倒树
-	if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.02:
-		_wildfire(w)
-	if w.season == "storm" and w.rng.randf() < 0.015:
-		_storm_fall(w)
+	if w.hazards:
+		if w.season == "dry" and w.weather == "clear" and w.rng.randf() < 0.02:
+			_wildfire(w)
+		if w.season == "storm" and w.rng.randf() < 0.015:
+			_storm_fall(w)
 	if w.t >= int(d.get("event_at", int(w.DAY_TICKS * 1.0))):
 		minor_event(w)
 		d.event_at = w.t + int(w.DAY_TICKS * w.rng.randf_range(1.4, 2.6))

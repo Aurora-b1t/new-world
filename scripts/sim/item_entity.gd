@@ -8,6 +8,7 @@ var rot := 0.0        # 尸体腐烂计时（tick）
 var variant := 0      # 外观变体（树等）
 var has_berries := false
 var regrow := 0.0
+var fresh := -1.0     # 食物新鲜度（剩余天数；-1 = 不会腐烂）
 
 func setup_item(p_id: int, p_item: String, p_count: int, p_cell: Vector2i) -> void:
 	setup(p_id, "item")
@@ -16,6 +17,15 @@ func setup_item(p_id: int, p_item: String, p_count: int, p_cell: Vector2i) -> vo
 	cell = p_cell
 	pos = Vector2(p_cell) + Vector2(0.5, 0.5)
 	rpos = pos
+	fresh = shelf_days()
+
+## 该物品的保鲜天数（无 shelf 定义 = 永不变质）
+func shelf_days() -> float:
+	var d: Dictionary = Defs.ITEMS.get(item_id, {})
+	return float(d.get("shelf", -1.0))
+
+func is_perishable() -> bool:
+	return fresh > 0.0 and shelf_days() > 0.0
 
 func sprite_name() -> String:
 	if item_id == "_tree":
@@ -39,6 +49,8 @@ func net_dict(_full := true) -> Dictionary:
 	if item_id == "_berry_bush" or item_id == "_herb_bush":
 		d["hb"] = 1 if has_berries else 0
 		d["vr"] = variant
+	if fresh > 0.0:
+		d["fr"] = int(fresh * 10.0)
 	return d
 
 func to_dict() -> Dictionary:
@@ -52,6 +64,8 @@ func to_dict() -> Dictionary:
 		d["rot"] = rot
 		if has_meta("who"):
 			d["who"] = str(get_meta("who"))
+	if fresh > 0.0:
+		d["fr"] = fresh
 	return d
 
 static func from_dict(d: Dictionary) -> Object:
@@ -61,6 +75,8 @@ static func from_dict(d: Dictionary) -> Object:
 	e.has_berries = bool(d.get("hb", true))
 	e.regrow = float(d.get("rg", 0.0))
 	e.rot = float(d.get("rot", 0.0))
+	if d.has("fr"):
+		e.fresh = float(d.fr)
 	if d.has("who"):
 		e.set_meta("who", str(d.who))
 	return e

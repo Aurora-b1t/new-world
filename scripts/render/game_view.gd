@@ -204,7 +204,7 @@ func _consume_world_changes(w) -> void:
 				if floor_ids[fid] == cell2:
 					floor_ids.erase(fid)
 			if def != "":
-				var bid: int = int(w.bld_cell.get(cell2, 0))
+				var bid: int = int(w.floor_cell.get(cell2, 0))
 				if bid != 0 and w.entities.has(bid):
 					floor_ids[bid] = cell2
 		w.floor_changed.clear()
@@ -417,6 +417,8 @@ func _commit_paint(w) -> void:
 			for c in paint_cells:
 				if w.bld_cell.has(c):
 					ids.append(int(w.bld_cell[c]))
+				if w.floor_cell.has(c):
+					ids.append(int(w.floor_cell[c]))
 			if not ids.is_empty():
 				Session.request_command({"op": "decon", "ids": ids, "on": true})
 		Mode.CANCEL:
@@ -427,6 +429,8 @@ func _commit_paint(w) -> void:
 			for c2 in paint_cells:
 				if w.bld_cell.has(c2):
 					ids2.append(int(w.bld_cell[c2]))
+				if w.floor_cell.has(c2):
+					ids2.append(int(w.floor_cell[c2]))
 			if not ids2.is_empty():
 				Session.request_command({"op": "decon", "ids": ids2, "on": false})
 		Mode.HUNT:
@@ -537,6 +541,12 @@ func _pick_entity_at(w, cell: Vector2i):
 		if b != null and best_pri < 2:
 			best_pri = 2
 			best = b
+	# 地板层：与其他都未命中时可选（便于右键拆除/查看）
+	if best_pri < 2 and w.floor_cell.has(cell):
+		var fl = w.entities.get(int(w.floor_cell[cell]))
+		if fl != null and best_pri < 1:
+			best = fl
+			best_pri = 0
 	# 物品/植被：同格可混放多堆，优先非植被（物资）再植被
 	if best_pri < 2:
 		var cell_map: Dictionary = w.item_index.get(cell, {})

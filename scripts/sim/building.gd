@@ -12,6 +12,9 @@ var bed_user := 0              # 睡在这张床上的 pawn id
 var bed_owner := 0             # 认领这张床的 pawn id（每床一人）
 var used := false              # 坟墓是否已占用
 var users: Array = []          # 餐桌餐位：正在此用餐的 pawn id 列表
+## 工单（Bill）队列：玩家为工作台配置的生产任务
+## [{recipe, mode: "times"|"maintain"|"forever", qty, done, paused}]
+var bills: Array = []
 
 func setup_bld(p_id: int, p_def: String, p_cell: Vector2i) -> void:
 	setup(p_id, "bld")
@@ -51,6 +54,12 @@ func net_dict(_full := true) -> Dictionary:
 		d["ow"] = bed_owner
 	if not users.is_empty():
 		d["tu"] = users.duplicate()
+	if not bills.is_empty():
+		var bl := []
+		for b in bills:
+			bl.append([str(b.recipe), str(b.get("mode", "forever")), int(b.get("qty", 1)),
+				int(b.get("done", 0)), 1 if bool(b.get("paused", false)) else 0])
+		d["bl"] = bl
 	return d
 
 func to_dict() -> Dictionary:
@@ -59,7 +68,7 @@ func to_dict() -> Dictionary:
 		"state": state, "hp": hp, "pr": build_progress,
 		"dc": deconstruct, "inv": inv, "dl": delivered,
 		"bu": bed_user, "ow": bed_owner, "us": 1 if bool(used) else 0,
-		"users": users.duplicate(),
+		"users": users.duplicate(), "bills": bills.duplicate(true),
 	}
 
 static func from_dict(d: Dictionary) -> Object:
@@ -75,4 +84,5 @@ static func from_dict(d: Dictionary) -> Object:
 	e.bed_owner = int(d.get("ow", 0))
 	e.used = int(d.get("us", 0)) == 1
 	e.users = d.get("users", []).duplicate()
+	e.bills = d.get("bills", []).duplicate(true)
 	return e

@@ -145,6 +145,22 @@ func _initialize() -> void:
 			print("SMOKE_FAIL client mood_buffs format")
 			quit(1)
 			return
+		# ── Phase 1 储物区过滤：右键储物格能弹出设置菜单 ──
+		var stock_cell := Vector2i(-1, -1)
+		for sc in w.stock_zones:
+			stock_cell = sc
+			break
+		if stock_cell.x >= 0:
+			main.hud.context.close()
+			main.hud.open_context(null, Vector2(400, 300), stock_cell)
+			await process_frame
+			var open_ok: bool = main.hud.context.is_open()
+			main.hud.context.close()
+			print("SMOKE_STOCK_OK open=", open_ok)
+			if not open_ok:
+				print("SMOKE_FAIL stock context menu")
+				quit(1)
+				return
 		print("SMOKE_PHASE0_OK")
 	# 退出前释放世界/渲染/UI，保证 ObjectDB 零泄漏（KPI：leaked == 0）
 	var gv = main.game_view if main != null else null

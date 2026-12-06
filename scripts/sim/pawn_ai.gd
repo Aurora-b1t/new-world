@@ -251,7 +251,8 @@ static func _wake(w, p) -> void:
 			var room: Dictionary = w.room_at(bld.cell)
 			var enclosed: bool = bool(room.get("enclosed", false))
 			var lit: bool = w.has_light_near(bld.cell, 2)
-			var floored: bool = w.has_floor_near(bld.cell, 1)
+			# 铺装卧室：床下或房间内地板覆盖率 ≥50% 才算铺装（地板独立成层后可与床共存）
+			var floored: bool = w.has_floor_at(bld.cell) or w.floor_ratio(bld.cell, 24) >= 0.5
 			if enclosed and lit and floored:
 				_apply_buff_refresh(w, p, "华屋安眠", 8.0, 0.5)
 			elif enclosed and lit:
@@ -298,6 +299,8 @@ static func _move(w, p) -> void:
 	var step: float = p.move_speed() * DT
 	if w.weather == "rain":
 		step *= 0.85  # 雨天路滑，脚步放慢
+	# 地面材质：铺装道路/地板走得更快，丛林灌木拖慢脚步（让「铺路」成为核心后勤玩法）
+	step *= floor_speed_mult(w, p.cell)
 	var guard := 0
 	while step > 0.0001 and not p.path.is_empty():
 		guard += 1
@@ -380,6 +383,15 @@ static func _goto(w, p, dst: Vector2i) -> bool:
 		_abort(w, p)
 		return false
 	return true
+
+## 地面材质移速系数：石板路 ×1.30 / 木地板 ×1.15 / 丛林 ×0.85 / 其余 ×1.0
+static func floor_speed_mult(w, c: Vector2i) -> float:
+	var f = w.floor_at(c)
+	if f != null and f.state == "ok":
+		return 1.30 if str(f.def_id).contains("stone") else 1.15
+	if w.in_bounds(c) and w.terrain[w.idx(c)] == Defs.T_JUNGLE:
+		return 0.85
+	return 1.0
 
 static func _escape_entombed(w, p) -> void:
 	## 站在了不可通行的格子里（如墙在脚下建成）：向四周挤出脱困
@@ -616,6 +628,8 @@ static func _job_tick(w, p) -> void:
 			_do_chop(w, p)
 		"mine":
 			_do_mine(w, p)
+		"firefight":
+			_do_firefight(w, p)
 		"sow":
 			_do_sow(w, p)
 		"harvest":
@@ -1199,6 +1213,18 @@ static func _do_mine(w, p) -> void:
 	if _progress(w, p):
 		w.finish_mine(b)
 		w.finish_work(p, "construct")
+
+## 灭火：走到火格相邻处扑打（火格通常是树木，本身不可站立），耗时随火势固定 3 秒
+static func _do_firefight(w, p) -> void:
+	var c: Vector2i = Vector2i(int(p.job.cell[0]), int(p.job.cell[1]))
+	if not w.fires.has(c):
+		_abort(w, p)
+		return
+	if p.job.get("stage", "goto") == "goto":
+		_approach(w, p, c, "work", 3.0, true)
+		return
+	if _progress(w, p):
+		w.extinguish_fire(c, p)
 
 static func _do_sow(w, p) -> void:
 	var c: Vector2i = Vector2i(int(p.job.cell[0]), int(p.job.cell[1]))

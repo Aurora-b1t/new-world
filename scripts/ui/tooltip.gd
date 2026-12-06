@@ -11,6 +11,11 @@ var body_l: Label
 var _last_key := ""
 
 const TERRAIN_NAMES := ["草地", "丛林", "泥地", "水面", "岩壁"]
+const CAT_NAMES := {
+	"mat": "材料", "food": "生食", "meal": "熟食", "medicine": "药品",
+	"weapon": "武器", "luxury": "贵重", "corpse": "尸体", "waste": "废弃物",
+}
+const PRI_NAMES := {1: "低", 2: "普通", 3: "重要", 4: "紧急"}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -109,6 +114,11 @@ func refresh() -> void:
 					title = str(def.get("name", "")) + " ×%d" % int(e.count)
 					if def.has("nutrition"):
 						lines.append("食物：恢复%d点饥饿" % int(def.nutrition))
+					if def.has("shelf") and e.fresh > 0.0:
+						lines.append("新鲜度：还剩 %.1f 天%s" % [e.fresh,
+							"（旱季腐败更快／阴凉储藏室可保鲜）" if w.season == "dry" else ""])
+					elif str(e.item_id) == "rotten":
+						lines.append("已经腐坏，不能食用")
 					if def.get("cat", "") == "medicine":
 						lines.append("医疗物资：治疗伤员所需")
 					if def.get("cat", "") == "corpse":
@@ -160,7 +170,18 @@ func refresh() -> void:
 			return
 		title = TERRAIN_NAMES[w.terrain[w.idx(cell)]]
 		if w.stock_zones.has(cell):
-			lines.append("储物区（搬运工会把物资存到这里）")
+			var cfg: Dictionary = w.stock_cfg.get(cell, {})
+			var cats: Array = cfg.get("cats", [])
+			var line := "储物区（搬运工会把物资存到这里）"
+			if not cats.is_empty():
+				var names: Array = []
+				for cat in cats:
+					names.append(str(CAT_NAMES.get(str(cat), str(cat))))
+				line += "·只收：" + "、".join(names)
+			var pri: int = int(cfg.get("pri", 2))
+			if pri != 2:
+				line += "·优先级：" + str(PRI_NAMES.get(pri, "普通"))
+			lines.append(line)
 		if w.farm_zones.has(cell):
 			var z: Dictionary = w.farm_zones[cell]
 			if z.sown:

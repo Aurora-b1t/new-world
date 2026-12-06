@@ -19,9 +19,9 @@ const TERRAIN_TILES := {
 }
 
 # ---------------- 工作类型 ----------------
-const WORKS := ["construct", "plants", "cook", "craft", "haul", "hunt", "medical", "research"]
+const WORKS := ["firefight", "construct", "plants", "cook", "craft", "haul", "hunt", "medical", "research"]
 const WORK_NAMES := {
-	"construct": "建造", "plants": "种植", "cook": "烹饪", "craft": "工艺",
+	"firefight": "灭火", "construct": "建造", "plants": "种植", "cook": "烹饪", "craft": "工艺",
 	"haul": "搬运", "hunt": "狩猎", "medical": "医疗", "research": "研究",
 }
 
@@ -36,11 +36,11 @@ const SKILL_NAMES := {
 const ITEMS := {
 	"wood": {"name": "木材", "stack": 60, "cat": "mat", "desc": "最常用的建材，砍树获得"},
 	"stone": {"name": "石块", "stack": 60, "cat": "mat", "desc": "开采巨石获得，可砌更坚固的墙"},
-	"berries": {"name": "浆果", "stack": 40, "cat": "food", "nutrition": 30, "desc": "野外采集的野果"},
-	"corn": {"name": "玉米", "stack": 40, "cat": "food", "nutrition": 35, "desc": "农田主打作物，可烹饪"},
-	"cassava": {"name": "木薯", "stack": 40, "cat": "food", "nutrition": 35, "desc": "成熟较快的块茎作物"},
-	"raw_meat": {"name": "生肉", "stack": 40, "cat": "food", "nutrition": 30, "desc": "狩猎所得，建议炖煮后食用"},
-	"meal": {"name": "炖菜", "stack": 20, "cat": "meal", "nutrition": 75, "desc": "热腾腾的炖菜，吃完心情大好"},
+	"berries": {"name": "浆果", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 3.0, "desc": "野外采集的野果，放三天就会坏"},
+	"corn": {"name": "玉米", "stack": 40, "cat": "food", "nutrition": 35, "shelf": 12.0, "desc": "农田主打作物，可烹饪，干燥耐放"},
+	"cassava": {"name": "木薯", "stack": 40, "cat": "food", "nutrition": 35, "shelf": 12.0, "desc": "成熟较快的块茎作物，耐存放"},
+	"raw_meat": {"name": "生肉", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 1.5, "desc": "狩猎所得，一天半就会变质，建议尽快下锅"},
+	"meal": {"name": "炖菜", "stack": 20, "cat": "meal", "nutrition": 75, "shelf": 2.5, "desc": "热腾腾的炖菜，吃完心情大好，但两天半就会馊"},
 	"hide": {"name": "兽皮", "stack": 40, "cat": "mat", "desc": "屠宰野兽获得，部落商人很想要"},
 	"gold": {"name": "黄金", "stack": 40, "cat": "luxury", "desc": "稀有矿物，可换购火绳枪"},
 	"herbs": {"name": "草药", "stack": 30, "cat": "medicine", "desc": "治疗伤员的必需品"},
@@ -51,15 +51,16 @@ const ITEMS := {
 	"blowpipe": {"name": "吹箭筒", "stack": 5, "cat": "weapon", "weapon": "blowpipe", "desc": "袭击者常用的远程武器"},
 	"corpse_animal": {"name": "兽尸", "stack": 1, "cat": "corpse", "meat": 35, "hides": 1, "desc": "搬至灶台可屠宰"},
 	"corpse_human": {"name": "尸体", "stack": 1, "cat": "corpse", "human": true, "desc": "逝者应入土为安（右键安葬）"},
-	"smoked_meat": {"name": "熏肉", "stack": 40, "cat": "food", "nutrition": 60, "desc": "熏制过的肉，更耐存放，吃着也香"},
+	"smoked_meat": {"name": "熏肉", "stack": 40, "cat": "food", "nutrition": 60, "shelf": 30.0, "desc": "熏制过的肉，能存一个月，吃着也香"},
 	"leather": {"name": "皮革", "stack": 40, "cat": "mat", "desc": "鞣制过的兽皮，可缝制衣物"},
 	"cloth": {"name": "布匹", "stack": 40, "cat": "mat", "desc": "棉田收成织成的布匹，可做绷带与衣物"},
 	"medicine": {"name": "药剂", "stack": 20, "cat": "medicine", "desc": "熬制的伤药，疗效远胜生草药"},
 	"iron": {"name": "铁矿石", "stack": 40, "cat": "mat", "desc": "锻炉的原料，开采铁矿脉获得"},
 	"tobacco": {"name": "烟叶", "stack": 40, "cat": "luxury", "desc": "高价经济作物，部落商人抢着要"},
 	"crossbow": {"name": "弩", "stack": 5, "cat": "weapon", "weapon": "crossbow", "desc": "中距远程武器，精准可靠"},
-	"fish": {"name": "生鱼", "stack": 40, "cat": "food", "nutrition": 30, "desc": "池塘捕来的鱼，炖煮后更香"},
-	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
+	"fish": {"name": "生鱼", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 1.5, "desc": "池塘捕来的鱼，一天半就会坏，炖煮后更香"},
+	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "shelf": 6.0, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
+	"rotten": {"name": "腐坏食物", "stack": 40, "cat": "waste", "desc": "已经变质，不能再吃（可堆在倾倒区）"},
 }
 
 const SPRITE_OF_ITEM := {
@@ -71,7 +72,7 @@ const SPRITE_OF_ITEM := {
 	"corpse_animal": "corpse_animal", "corpse_human": "corpse_human",
 	"smoked_meat": "it_smoked_meat", "leather": "it_leather", "cloth": "it_cloth",
 	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
-	"fish": "it_fish", "egg": "it_egg",
+	"fish": "it_fish", "egg": "it_egg", "rotten": "it_hide",
 }
 
 # ---------------- 植被（世界物件，可点选查看） ----------------
@@ -276,6 +277,7 @@ const JOB_LABELS := {
 	"craft_forge_sword": "锻剑", "craft_forge_crossbow": "制弩",
 	"craft_forge_arquebus": "锻枪",
 	"chat": "与人交谈", "recreate": "消遣中",
+	"firefight": "扑灭野火",
 }
 
 # ---------------- 心情与社交 ----------------

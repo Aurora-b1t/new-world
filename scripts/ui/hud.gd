@@ -1001,6 +1001,57 @@ func _info_bld(b) -> void:
 					parts.append("%s×%d" % [Defs.ITEMS[k].name, int(b.inv[k])])
 			if not parts.is_empty():
 				info_box.add_child(TU.label("内存：" + "，".join(parts), 12, TU.COL_TEXT_DIM))
+		# 工单（工作台生产队列）：自由配置配方、模式（持续/维持/次数）、暂停与删除
+		_info_bills(b)
+
+## 工作台工单配置区（灶台/熏制台/制皮架/药剂台/锻炉）
+func _info_bills(b) -> void:
+	var w = Session.world
+	if w == null or b.state != "ok":
+		return
+	var rids: Array = w.recipes_for_bld(b.def_id)
+	if rids.is_empty():
+		return
+	info_box.add_child(TU.label("—— 工单 ——", 12, TU.COL_ACCENT))
+	if b.bills.is_empty():
+		info_box.add_child(TU.label("未配置工单：按默认规则自动生产", 11, TU.COL_TEXT_DIM))
+	for bi in b.bills.size():
+		var bill: Dictionary = b.bills[bi]
+		var paused: bool = bool(bill.get("paused", false))
+		var txt := "%s · %s" % [w.bill_name(str(bill.recipe)),
+			w.bill_mode_text(str(bill.recipe), bill.get("mode", "forever"), int(bill.get("qty", 1)))]
+		if str(bill.get("mode", "")) == "times":
+			txt += "（%d/%d）" % [int(bill.get("done", 0)), int(bill.get("qty", 1))]
+		if paused:
+			txt += " · 已暂停"
+		var row := TU.hbox(4)
+		var bl := TU.label(txt, 11, TU.COL_TEXT_DIM if paused else TU.COL_TEXT)
+		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(bl)
+		var bid := int(b.id)
+		var idx: int = int(bi)
+		row.add_child(TU.btn("▶" if paused else "⏸", func() -> void:
+			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
+				"paused": not paused}), Vector2(30, 24)))
+		if paused:
+			row.add_child(TU.btn("✕", func() -> void:
+				Session.request_command({"op": "bill_del", "bld": bid, "idx": idx}), Vector2(30, 24)))
+		else:
+			row.add_child(TU.btn("－", func() -> void:
+				Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
+					"qty": maxi(1, int(bill.get("qty", 1)) - 1)}), Vector2(30, 24)))
+			row.add_child(TU.btn("＋", func() -> void:
+				Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
+					"qty": int(bill.get("qty", 1)) + 1}), Vector2(30, 24)))
+		info_box.add_child(row)
+	var addrow := TU.hbox(4)
+	for rid in rids:
+		var rr: String = str(rid)
+		var bid2 := int(b.id)
+		addrow.add_child(TU.btn("＋" + w.bill_name(rr), func() -> void:
+			Session.request_command({"op": "bill_add", "bld": bid2, "recipe": rr,
+				"mode": "forever", "qty": 1}), Vector2(92, 24)))
+	info_box.add_child(addrow)
 
 func _info_item(e) -> void:
 	# 植被（树木/巨石/灌木等）
@@ -1018,6 +1069,13 @@ func _info_item(e) -> void:
 	var def: Dictionary = Defs.ITEMS.get(e.item_id, {})
 	info_box.add_child(TU.title(str(def.get("name", e.item_id)), 19))
 	info_box.add_child(TU.label("数量 %d" % int(e.count), 13))
+	if def.has("shelf") and e.fresh > 0.0:
+		var fresh_col: Color = TU.COL_OK if e.fresh > float(def.shelf) * 0.4 else TU.COL_WARN
+		if e.fresh < float(def.shelf) * 0.2:
+			fresh_col = TU.COL_DANGER
+		info_box.add_child(TU.label("新鲜度：还剩 %.1f 天 / 共 %.1f 天" % [e.fresh, float(def.shelf)], 13, fresh_col))
+	elif str(e.item_id) == "rotten":
+		info_box.add_child(TU.label("已腐坏：不能食用，堆在倾倒区或任其消失", 12, TU.COL_DANGER))
 	if w_stock_has(e.cell):
 		info_box.add_child(TU.label("位于储物区", 12, TU.COL_TEXT_DIM))
 		# 同格混放的其他物资一览（储物区允许叠放）

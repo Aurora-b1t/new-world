@@ -138,7 +138,7 @@ func _rebuild(w) -> void:
 		# ── 工作优先级（分段胶囊按钮）
 		var pri_head := TU.hbox(8)
 		rv.add_child(pri_head)
-		pri_head.add_child(TU.label("工作优先级（1 最优先）", 12, TU.COL_TEXT_DIM))
+		pri_head.add_child(TU.label("工作优先级（1 最优先 · 0 禁用）", 12, TU.COL_TEXT_DIM))
 		var pri := HBoxContainer.new()
 		pri.add_theme_constant_override("separation", 4)
 		rv.add_child(pri)
@@ -240,10 +240,11 @@ func _update_rows(w) -> void:
 			var wk: String = str(work)
 			var v: int = int(p.priorities.get(wk, 2))
 			var b: Button = r.pri_btns[wk]
-			b.text = "%s %d" % [Defs.WORK_NAMES[wk], v]
-			# 优先级色阶：1 金 → 4 暗
+			b.text = "%s %s" % [Defs.WORK_NAMES[wk], "—" if v == 0 else str(v)]
+			# 优先级色阶：1 金 → 4 暗；0 为禁用（半透明红）
 			var col: Color
 			match v:
+				0: col = Color(TU.COL_DANGER.r, TU.COL_DANGER.g, TU.COL_DANGER.b, 0.6)
 				1: col = TU.COL_ACCENT
 				2: col = TU.COL_TEXT
 				3: col = TU.COL_TEXT_DIM
@@ -274,7 +275,7 @@ func _on_pri(pid: int, work: String) -> void:
 	var p = w.entities.get(pid)
 	if p == null or p.dead:
 		return
-	var nv: int = int(p.priorities.get(work, 2)) % 4 + 1
+	var nv: int = (int(p.priorities.get(work, 2)) + 1) % 5
 	Session.request_command({"op": "pri", "pawn": pid, "work": work, "v": nv})
 	_update_rows(w)
 

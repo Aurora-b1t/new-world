@@ -493,6 +493,7 @@ func _test_weather_sync() -> void:
 
 func _test_bury() -> void:
 	var w = _mk_world()
+	_quiet_director(w)
 	# 放一具尸体与一座坟墓
 	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 2), 2)
 	var corpse = w.spawn_item("corpse_human", 1, c)
@@ -862,6 +863,7 @@ func _test_bed_claim() -> void:
 func _test_construct_standoff() -> void:
 	# 建造站位：工人站在相邻格施工，不站上蓝图格（避免建成后反复被弹出）
 	var w = _mk_world()
+	_quiet_director(w)
 	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(5, 0), 3)
 	_check("建造站位：建造点可用", c != Vector2i(-1, -1))
 	w.exec_op({"op": "build", "def": "wall_wood", "cells": [[c.x, c.y]]})
@@ -1259,6 +1261,7 @@ func _test_table_seat_save() -> void:
 ## 屏蔽导演事件（袭击/小事件），让测试聚焦于研究/工艺流程
 func _quiet_director(w) -> void:
 	w.director = {"raid_at": 1 << 30, "event_at": 1 << 30, "last_raid": 0}
+	w.hazards = false
 
 func _test_research_flow() -> void:
 	var w = _mk_world()
@@ -1860,15 +1863,13 @@ func _test_floor() -> void:
 	_check("地板：石板路建成", sbuilt)
 	_check("地板：允许在地板上建墙", w.can_build_at(sc, "wall_wood"))
 	w.exec_op({"op": "build", "def": "wall_wood", "cells": [[sc.x, sc.y]]})
-	var floor_gone := true
 	var wall_there := false
 	for e in w.all_of_etype("bld"):
-		if e.cell == sc:
-			if e.def_id == "wall_wood":
-				wall_there = true
-			else:
-				floor_gone = false
-	_check("地板：建墙覆盖旧地板", floor_gone and wall_there)
+		if e.cell == sc and e.def_id == "wall_wood":
+			wall_there = true
+	var floor_kept: bool = w.floor_cell.has(sc) and w.floor_at(sc) != null \
+			and str(w.floor_at(sc).def_id) == "floor_stone"
+	_check("地板：建墙后地板保留（双层网格解耦）", wall_there and floor_kept)
 	# 存档往返
 	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
 	var ok2 := false

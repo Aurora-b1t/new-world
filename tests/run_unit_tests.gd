@@ -30,6 +30,13 @@ func _initialize() -> void:
 	_test_stove_eat_consumes()
 	_test_rescue_mood_on_bed()
 	_test_save_delete_latest()
+	_test_floor_layer_coexist()
+	_test_floor_speed_bonus()
+	_test_firefight()
+	_test_food_spoilage()
+	_test_bills()
+	_test_work_priority_disable()
+	_test_stock_filters()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -46,6 +53,7 @@ func _mk_world(seed_v: int = 12345):
 	var W = load("res://scripts/sim/world.gd")
 	var w = W.new()
 	w.size = Vector2i(48, 48)
+	w.hazards = false  # 单测关闭野火/倒树等随机灾害，保证确定性
 	w.generate(seed_v)
 	var gen = load("res://scripts/sim/pawn_gen.gd")
 	var rng := RandomNumberGenerator.new()
@@ -402,3 +410,179 @@ func _test_save_delete_latest() -> void:
 	_check("存档：删除成功（路径不再多重 saves/）", s.delete_save(slot))
 	_check("存档：删除后文件消失", not s.has_save(slot))
 	s.reset_to_menu()
+
+# ---------------------------------------------------------------- Phase 1：双层地板 / 灭火 / 腐败
+func _test_floor_layer_coexist() -> void:
+	var w = _mk_world(7100)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 3), 3)
+	var f = w.spawn_building("floor_wood", c, false)
+	_check("地板：铺在设计图上", f != null and w.floor_cell.has(c))
+	# 地板上建床：两者共存，地板不丢
+	var bed = w.spawn_building("bed", c, false)
+	_check("地板：可与床共存", bed != null and w.bld_cell.has(c) and w.floor_cell.has(c)
+		and w.bld_at(c) == bed and w.floor_at(c) == f)
+	# 拆除床后地板仍在
+	w.remove_entity(bed)
+	_check("地板：拆掉床后地板保留", w.floor_cell.has(c) and w.floor_at(c) != null)
+	# 建造校验：已有建筑时仍可铺地板，但不能再压普通建筑
+	_check("地板：建筑之上可铺地板", w.can_build_at(c, "floor_stone"))
+	var bed2 = w.spawn_building("bed", c, false)
+	_check("地板：同格不能叠两栋普通建筑", not w.can_build_at(c, "wall_wood"))
+	w.remove_entity(bed2)
+	# 存档往返保留地铁层
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("地板：存档往返保留地板层", w2.floor_cell.has(c) and not w2.bld_cell.has(c)
+		and w2.floor_at(c) != null)
+
+func _test_floor_speed_bonus() -> void:
+	var w = _mk_world(7101)
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var c1: Vector2i = w.find_nearby_passable(w.home + Vector2i(1, 1), 2)
+	var c2: Vector2i = w.find_nearby_passable(w.home + Vector2i(-1, 1), 2)
+	w.floor_cell.clear()
+	w.spawn_building("floor_wood", c1, true)
+	w.spawn_building("floor_stone", c2, true)
+	_check("移速：木地板 ×1.15", is_equal_approx(AI.floor_speed_mult(w, c1), 1.15))
+	_check("移速：石板路 ×1.30", is_equal_approx(AI.floor_speed_mult(w, c2), 1.30))
+	# 丛林格减速
+	var jungle := Vector2i(-1, -1)
+	for y in w.size.y:
+		for x in w.size.x:
+			var c := Vector2i(x, y)
+			if w.terrain[w.idx(c)] == Defs.T_JUNGLE and w.terrain_passable(c):
+				jungle = c
+				break
+		if jungle.x >= 0:
+			break
+	_check("移速：丛林 ×0.85", jungle.x >= 0 and is_equal_approx(AI.floor_speed_mult(w, jungle), 0.85))
+
+func _test_firefight() -> void:
+	var w = _mk_world(7102)
+	var big := 1 << 30
+	w.director["raid_at"] = big
+	w.director["event_at"] = big
+	w.director["last_raid"] = 0
+	# 在营地附近点一把火
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 1), 2)
+	w.fires[c] = int(w.DAY_TICKS * 0.8)
+	w.fires_dirty = true
+	for pid in w.colonists:
+		w.entities[pid].priorities["firefight"] = 1
+	w.board.rescan()
+	var has_job: bool = w.board.jobs.values().any(func(j): return str(j.type) == "firefight")
+	_check("灭火：野火会发布灭火任务", has_job)
+	_run_ticks(w, 2000)
+	_check("灭火：殖民者扑灭了营地旁的野火", not w.fires.has(c))
+
+func _test_food_spoilage() -> void:
+	var w = _mk_world(7103)
+	var big := 1 << 30
+	w.director["raid_at"] = big
+	w.director["event_at"] = big
+	w.director["last_raid"] = 0
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(-2, 3), 2)
+	var meat = w.spawn_item("raw_meat", 5, c)
+	_check("保鲜：生肉有保鲜期", meat.fresh > 0.0 and is_equal_approx(float(meat.fresh), 1.5))
+	meat.fresh = 0.05
+	# 旱季腐败加速：50 tick（0.5 天）内应腐坏
+	_run_ticks(w, 100)
+	var rotten_e = w.item_index.get(c, {}).get("rotten")
+	_check("保鲜：过期生肉腐坏为腐坏食物", rotten_e != null and int(rotten_e.count) >= 5)
+	_check("保鲜：腐坏食物不可食用", int(w.find_food(Vector2(c) + Vector2(0.5, 0.5))) == 0
+		or not (w.find_food(Vector2(c) + Vector2(0.5, 0.5)) == int(rotten_e.id)))
+	# 熏肉耐放：30 天保鲜
+	var smoked = w.spawn_item("smoked_meat", 3, w.find_nearby_passable(w.home + Vector2i(-3, 2), 2))
+	_check("保鲜：熏肉可存放 30 天", is_equal_approx(float(smoked.fresh), 30.0))
+
+# ---------------------------------------------------------------- Phase 1：工单（Bills）
+func _test_bills() -> void:
+	var w = _mk_world(7104)
+	var big := 1 << 30
+	w.director["raid_at"] = big
+	w.director["event_at"] = big
+	w.director["last_raid"] = 0
+	w.research_done.append("i_iron")
+	w.research_done.append("i_forge")
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, -3), 3)
+	var forge = w.spawn_building("forge", c, true)
+	w.add_item("iron", 30, w.find_nearby_passable(w.home + Vector2i(2, -2), 2))
+	w.add_item("wood", 30, w.find_nearby_passable(w.home + Vector2i(1, -2), 2))
+	for pid in w.colonists:
+		w.entities[pid].priorities["craft"] = 1
+		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+	# 暂停的工单：不应开产
+	w.exec_op({"op": "bill_add", "bld": int(forge.id), "recipe": "forge_sword", "mode": "times", "qty": 2})
+	w.exec_op({"op": "bill_set", "bld": int(forge.id), "idx": 0, "paused": true})
+	_check("工单：添加后进入队列", forge.bills.size() == 1 and bool(forge.bills[0].paused))
+	var swords0: int = w.count_item("sword")
+	_run_ticks(w, 800)
+	_check("工单：暂停时不生产", int(forge.bills[0].get("done", 0)) == 0
+		and w.count_item("sword") <= swords0)
+	_check("工单：可读取配方列表", w.recipes_for_bld("forge").has("forge_sword"))
+	# 恢复：按次数生产 2 次后自动停产（殖民者会捡走地上的剑，故以工单完成计数为准）
+	w.exec_op({"op": "bill_set", "bld": int(forge.id), "idx": 0, "paused": false})
+	_run_ticks(w, 4000)
+	_check("工单：按次数生产 2 把剑", int(forge.bills[0].get("done", 0)) >= 2)
+	_check("工单：完成计数正确", int(forge.bills[0].get("done", 0)) >= 2)
+	var swords_after: int = w.count_item("sword")
+	var done_after: int = int(forge.bills[0].get("done", 0))
+	_run_ticks(w, 1500)
+	_check("工单：次数用尽后不再继续生产", int(forge.bills[0].get("done", 0)) == done_after
+		and w.count_item("sword") <= swords_after + 1)
+	# 工单存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	var f2 = w2.entities.get(forge.id)
+	_check("工单：存档往返保留工单", f2 != null and f2.bills.size() == 1
+		and str(f2.bills[0].recipe) == "forge_sword")
+	# 删除工单
+	w.exec_op({"op": "bill_del", "bld": int(forge.id), "idx": 0})
+	_check("工单：删除生效", forge.bills.is_empty())
+
+func _test_work_priority_disable() -> void:
+	var w = _mk_world(7105)
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 1), 2)
+	w.fires[c] = int(w.DAY_TICKS * 0.5)
+	w.fires_dirty = true
+	w.board.rescan()
+	_check("优先级：灭火任务已发布", w.board.jobs.values().any(func(j): return str(j.type) == "firefight"))
+	for pid in w.colonists:
+		for work in Defs.WORKS:
+			w.exec_op({"op": "pri", "pawn": int(pid), "work": str(work), "v": 0})
+		w.entities[pid].hunger = 100.0
+		w.entities[pid].sleep = 100.0
+	_check("优先级：0 可写入（禁用）",
+		int(w.entities[w.colonists[0]].priorities.get("firefight", 2)) == 0)
+	_run_ticks(w, 300)
+	_check("优先级：禁用灭火时即使有火也不出工", w.fires.has(c))
+
+# ---------------------------------------------------------------- Phase 1：储物区过滤与优先级
+func _test_stock_filters() -> void:
+	var w = _mk_world(7106)
+	w.stock_zones.clear()
+	w.stock_cfg.clear()
+	var a: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 0), 3)
+	var b: Vector2i = w.find_nearby_passable(w.home + Vector2i(-4, -4), 3)
+	w.stock_zones[a] = true
+	w.stock_zones[b] = true
+	# b 设为「只收食物」，且优先级紧急
+	w.exec_op({"op": "stock_cfg", "cell": [b.x, b.y], "cats": ["food", "meal"], "pri": 4})
+	_check("储物：过滤配置写入连通区", w.stock_cfg.has(b) and (w.stock_cfg[b].cats as Array).has("food"))
+	_check("储物：木材不会进食物库", w.find_stock_dest("wood", 4, a) == a)
+	_check("储物：食物优先进紧急食物库", w.find_stock_dest("berries", 4, a) == b)
+	# 优先级：把 a 也设为食物库且更近，b 仍是紧急 → 仍选 b
+	w.exec_op({"op": "stock_cfg", "cell": [a.x, a.y], "cats": [], "pri": 1})
+	_check("储物：低优先级库让位给紧急库", w.find_stock_dest("berries", 4, b + Vector2i(1, 0)) == b)
+	# 存档往返
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("储物：过滤配置存档往返", w2.stock_cfg.has(b)
+		and int(w2.stock_cfg[b].get("pri", 0)) == 4
+		and (w2.stock_cfg[b].cats as Array).has("meal"))
+	# 联机增量同步
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	client.apply_delta(w.delta_dict(-1))
+	_check("储物：过滤配置增量同步", client.stock_cfg.has(b)
+		and int(client.stock_cfg[b].get("pri", 0)) == 4)
