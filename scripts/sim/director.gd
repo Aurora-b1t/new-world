@@ -2,6 +2,8 @@ extends RefCounted
 ## 事件导演：季节轮转、天气、袭击节奏与小事件（幸存者/补给/美洲豹）。
 ## 两层状态：季节（w.season，旱季/雨季/风暴季）之上叠加天气（w.weather，晴/雨）。
 
+const Factions := preload("res://scripts/sim/factions.gd")
+
 const RAIDER_NAMES := ["库鲁阿", "塔波卡", "亚雅奇", "莫罗科", "纳伊拉", "特奥亚", "库瓦坎", "奇马尔",
 	"奥梅托奇", "赞特尔", "伊策利", "亚瓦特尔"]
 
@@ -128,6 +130,7 @@ static func spawn_raid(w) -> void:
 	var base: Vector2i = _random_edge(w)
 	if base == Vector2i(-1, -1):
 		return
+	var fid := Factions.pick_raider_faction(w)
 	for i in n:
 		var c: Vector2i = w.find_nearby_passable(base + Vector2i(w.rng.randi_range(-2, 2), w.rng.randi_range(-2, 2)), 3)
 		if c == Vector2i(-1, -1):
@@ -143,13 +146,31 @@ static func spawn_raid(w) -> void:
 		elif roll < 0.78:
 			role = "dart"
 		var p = load("res://scripts/sim/pawn_gen.gd").gen_raider(w.rng, w, c, i, role)
+		p.faction_id = fid
+		if fid == "tribe":
+			p.title = "部落劫掠者"
+		elif fid == "spanish":
+			p.title = "西班牙劫掠者"
 		w.adopt_entity(p)
 	var suffix: String = "（风暴掩护下，来势汹汹！）" if w.season == "storm" else ""
-	w.push_event("第%d天 %s — %d名部落袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n, _dir_text(w, base), suffix], "danger")
+	w.push_event("第%d天 %s — %d名%s的袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n,
+		Factions.name_of(fid), _dir_text(w, base), suffix], "danger")
 	w.apply_mood_all("袭击的恐惧", -8.0, 0.5)
+
+## 海岸残部：失事船队登陆，开启西班牙派系外交
+static func _shipwreck(w) -> void:
+	Factions.on_shipwreck_contact(w)
+	w.push_event("海岸方向漂来一艘破船——是失事船队的西班牙残部。他们带来了火器与旧大陆的消息。", "info")
+	var c: Vector2i = w.find_nearby_passable(Vector2i(w.home.x - 5, w.home.y - 5), 4)
+	if c != Vector2i(-1, -1):
+		w.add_item("iron", 4, c)
+		w.add_item("cloth", 2, c)
 
 static func minor_event(w) -> void:
 	var r: float = w.rng.randf()
+	if not Factions.met(w, "spanish") and r < 0.18:
+		_shipwreck(w)
+		return
 	# 部落外交：商人更常到访（挤占遗落补给的份额）
 	var trader_cut := 0.62 if w.tech_done("x_diplo") else 0.54
 	if r < 0.34 and w.colonists.size() < 9:
@@ -182,25 +203,41 @@ static func _herd(w) -> void:
 	if spawned > 0:
 		w.push_event("一群%s从%s方迁徙而来。" % [Defs.ANIMALS[sp].name, _dir_text(w, base)], "info", false)
 
+## 选择来访商队的派系：默认和平部落；与西班牙残部/内陆帝国有交情时也会来访
+static func _pick_trader_faction(w) -> String:
+	if Factions.met(w, "spanish") and Factions.rel(w, "spanish") >= 10.0 and w.rng.randf() < 0.35:
+		return "spanish"
+	if Factions.met(w, "empire") and Factions.rel(w, "empire") >= 30.0 and w.rng.randf() < 0.20:
+		return "empire"
+	return "tribe"
+
 static func _trader(w) -> void:
+	call_trader(w, _pick_trader_faction(w))
+
+## 生成一支商队（外交界面「派信使请商队」也走这里）
+static func call_trader(w, faction_id := "tribe") -> void:
 	var gen = load("res://scripts/sim/pawn_gen.gd")
-	for e in w.entities.values():
-		if e.etype == "pawn" and int(e.faction) == 2:
+	for e in w.pawn_list:
+		if int(e.faction) == 2:
 			return
 	var c: Vector2i = w.find_nearby_passable(Vector2i(w.home.x + 6, w.home.y), 5)
 	if c == Vector2i(-1, -1):
 		return
 	var p = gen.gen_trader(w.rng, w, c)
+	p.faction_id = faction_id
+	p.title = Factions.name_of(faction_id) + "商人"
+	p.trade_offers = Factions.trade_offers(w, faction_id, w.rng)
 	# 部落外交：盟约之后商人停留两天（默认一天）
 	p.leave_at = w.t + w.DAY_TICKS * (2 if w.tech_done("x_diplo") else 1)
 	p.order_cell = w.find_nearby_passable(w.home + Vector2i(3, 0), 3)
 	if p.order_cell == Vector2i(-1, -1):
 		p.order_cell = w.home
 	w.adopt_entity(p)
-	w.push_event("一位部落商人带着货物来到了营地（右键他可进行交易，停留%s）。" %
-			("两天" if w.tech_done("x_diplo") else "一天"), "info")
+	w.push_event("%s的商队带着货物来到了营地（右键他可进行交易，停留%s）。" % [
+		Factions.name_of(faction_id), "两天" if w.tech_done("x_diplo") else "一天"], "info")
 
 static func _imperial_scout(w) -> void:
+	Factions.on_imperial_scout(w)
 	w.push_event("远处的山脊上掠过一面鹰旗——那是内陆帝国的斥候。传说中的黄金之城，或许真的存在……", "info")
 	var c2: Vector2i = w.find_nearby_passable(Vector2i(w.home.x - 7, w.home.y + 4), 5)
 	if c2 != Vector2i(-1, -1):

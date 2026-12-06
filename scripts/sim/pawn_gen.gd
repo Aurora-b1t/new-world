@@ -243,6 +243,9 @@ static func from_dict(d: Dictionary):
 	if d.has("pros") and typeof(d.pros) == TYPE_DICTIONARY:
 		p.prosthetics = (d.pros as Dictionary).duplicate()
 	p.ai_role = str(d.get("role", ""))
+	p.faction_id = str(d.get("fid", ""))
+	if d.has("offers") and typeof(d.offers) == TYPE_ARRAY:
+		p.trade_offers = (d.offers as Array).duplicate(true)
 	if d.has("wk"):
 		for k in d.wk:
 			p.set_meta(str(k), int(d.wk[k]))

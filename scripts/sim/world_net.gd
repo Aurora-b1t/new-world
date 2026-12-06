@@ -5,6 +5,7 @@ extends RefCounted
 
 const PawnC := preload("res://scripts/sim/pawn.gd")
 const Health := preload("res://scripts/sim/health.gd")
+const Factions := preload("res://scripts/sim/factions.gd")
 const AnimalC := preload("res://scripts/sim/animal.gd")
 const ItemC := preload("res://scripts/sim/item_entity.gd")
 const BldC := preload("res://scripts/sim/building.gd")
@@ -62,6 +63,7 @@ static func delta_dict(w, since_ev: int) -> Dictionary:
 		"rprog": w.research_prog.duplicate(), "rdone": w.research_done.duplicate(),
 		"rtgt": w.research_target,
 		"msi": w.milestone_idx, "st": w.stats.duplicate(),
+		"fac": Factions.to_dict(w),
 		"wn": w.won, "wat": w.win_at,
 	}
 	# 野火只在集合变化时同步（只发格子坐标，客户端仅渲染火层）
@@ -161,6 +163,8 @@ static func apply_delta(w, d: Dictionary) -> void:
 	for c in d.get("aa", []):
 		w.activity_area[Vector2i(int(c[0]), int(c[1]))] = true
 	w.shelter = int(d.get("shel", 0)) == 1
+	if d.has("fac"):
+		Factions.from_dict(w, d.fac)
 	w.fish_des.clear()
 	for c in d.get("fs", []):
 		w.fish_des[Vector2i(int(c[0]), int(c[1]))] = true
@@ -264,6 +268,10 @@ static func _apply_net_fields(w, e, ed: Dictionary) -> void:
 				e.priorities = ed.get("pr4", {})
 			if ed.has("sch"):
 				e.schedule = PawnC.SCHED_PARSE(str(ed.sch), PawnGen.standard_schedule())
+			if ed.has("fid"):
+				e.faction_id = str(ed.fid)
+			if ed.has("offers") and typeof(ed.offers) == TYPE_ARRAY:
+				e.trade_offers = (ed.offers as Array).duplicate(true)
 			# 健康系统：部位百分比 / 伤口 / 疾病（客户端信息卡与状态显示）
 			if ed.has("bparts"):
 				var bpa: Array = ed.bparts

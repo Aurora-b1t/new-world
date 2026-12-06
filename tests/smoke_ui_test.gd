@@ -126,6 +126,17 @@ func _initialize() -> void:
 			quit(1)
 			return
 		print("SMOKE_TRADE_OK")
+		# ── Phase 3 外交窗口：四大派系、赠礼与商队按钮 ──
+		main.hud.faction_window.toggle()
+		await process_frame
+		var faction_ok: bool = main.hud.faction_window.visible
+		main.hud.faction_window.refresh()
+		main.hud.faction_window.close_win()
+		print("SMOKE_FACTION_OK visible=", faction_ok)
+		if not faction_ok:
+			print("SMOKE_FAIL faction window")
+			quit(1)
+			return
 		# ── P0-07 渲染管线：静态植被合批 + 动态实体节点数受控 ──
 		var gv3 = main.game_view
 		var flora_n: int = gv3.flora_layer.get_used_cells().size() if gv3.flora_layer != null else 0

@@ -45,6 +45,10 @@ var tended_until := 0  # 治疗冷却（避免重复治疗）
 var leave_at := 0      # 商人离开时间
 ## AI 角色（袭击者兵种）：brute/dart/burner/deserter；殖民者为空
 var ai_role := ""
+## 派系归属（tribe/serpent/empire/spanish；殖民者为空）
+var faction_id := ""
+## 商人货单：[{give, give_n, get, get_n}]
+var trade_offers: Array = []
 ## 作息排班表：24 个小时格，0=自由 / 1=工作 / 2=娱乐 / 3=睡眠
 var schedule: Array = []
 ## 健康系统（Phase 2）：部位生命、伤口、疾病、免疫
@@ -174,6 +178,8 @@ func net_dict(full := true) -> Dictionary:
 		d["sk"] = skills
 		d["pr4"] = priorities
 		d["sch"] = SCHED_STR(schedule)
+		d["fid"] = faction_id
+		d["offers"] = trade_offers.duplicate(true)
 	# 健康：部位生命按百分比压缩、伤口与疾病紧凑数组（体积很小）
 	d["bparts"] = health_parts_net()
 	d["inj"] = injuries_net()
@@ -234,6 +240,7 @@ func to_dict() -> Dictionary:
 		"hp2": Health.to_dict(self),
 		"body": body_item, "head": head_item, "gdur": gear_dur.duplicate(),
 		"pros": prosthetics.duplicate(), "role": ai_role,
+		"fid": faction_id, "offers": trade_offers.duplicate(true),
 	}
 
 ## 网络同步：部位生命百分比 [0..100] × 6

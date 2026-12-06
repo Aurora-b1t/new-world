@@ -13,6 +13,7 @@ const Board := preload("res://scripts/sim/job_board.gd")
 const Director := preload("res://scripts/sim/director.gd")
 const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
 const Health := preload("res://scripts/sim/health.gd")
+const Factions := preload("res://scripts/sim/factions.gd")
 const NetDelta := preload("res://scripts/sim/world_net.gd")
 const WorldIO := preload("res://scripts/sim/world_io.gd")
 const WorldOps := preload("res://scripts/sim/world_ops.gd")
@@ -96,6 +97,9 @@ var indexed_count := 0          # 已登记索引的实体数（用于检测外�
 var research_prog := {}     # tech id -> float
 var research_done: Array = []
 var research_target := ""
+## 多派系外交（Phase 3）：派系 id -> 好感度 -100..100；是否已接触
+var faction_rel := {}
+var factions_met := {}
 
 # ---------------------------------------------------------------- 目标系统
 ## 线性目标链：从生存到终局的里程碑清单（HUD「当前目标」卡展示进度）。
@@ -157,6 +161,8 @@ func dispose() -> void:
 	stock_cfg.clear()
 	activity_area.clear()
 	shelter = false
+	faction_rel.clear()
+	factions_met.clear()
 	dynamic_ids.clear()
 	pawn_list.clear()
 	animal_list.clear()
@@ -183,6 +189,7 @@ func dispose() -> void:
 
 func generate(p_seed: int) -> void:
 	seed_v = p_seed
+	Factions.init(self)
 	rng.seed = p_seed
 	terrain.resize(size.x * size.y)
 	var moist := _noise_field(p_seed + 11, 9)
@@ -1881,6 +1888,7 @@ func on_pawn_death(p, _attacker = null) -> void:
 			push_event("殖民地陷落了……", "danger")
 	elif int(p.faction) == 1:
 		stats["raiders_slain"] = int(stats.get("raiders_slain", 0)) + 1
+		Factions.on_raider_killed(self, str(p.faction_id))
 		push_event("一名袭击者被击毙。", "info", false)
 	elif int(p.faction) == 2:
 		# 部落商人不是袭击者：误杀会断掉贸易往来并让商队记恨

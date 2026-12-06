@@ -44,6 +44,7 @@ func _initialize() -> void:
 	_test_surgery()
 	_test_defense()
 	_test_raider_roles()
+	_test_factions()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -930,3 +931,70 @@ func _test_raider_roles() -> void:
 	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
 	var b2 = w2.entities.get(burner.id)
 	_check("兵种：存档保留 AI 角色", b2 != null and str(b2.ai_role) == "burner")
+
+# ---------------------------------------------------------------- Phase 3：多派系外交
+func _test_factions() -> void:
+	var w = _mk_world(7130)
+	var F = load("res://scripts/sim/factions.gd")
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	_check("外交：四大派系初始化", w.faction_rel.size() == 4)
+	_check("外交：羽蛇部族初始敌对", F.status(F.rel(w, "serpent")) == "敌对")
+	_check("外交：默认袭击者来自羽蛇部族", F.pick_raider_faction(w) == "serpent")
+	# 击毙袭击者 → 关系下降
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(6, 0), 3)
+	var raider = gen.gen_raider(w.rng, w, c, 0, "brute")
+	raider.faction_id = "serpent"
+	w.adopt_entity(raider)
+	var before: float = F.rel(w, "serpent")
+	w.on_pawn_death(raider, null)
+	_check("外交：击毙袭击者降低关系", F.rel(w, "serpent") < before)
+	# 放归俘虏 → 关系上升
+	var p2 = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(-5, 0), 3), 1, "brute")
+	p2.faction_id = "serpent"
+	w.adopt_entity(p2)
+	p2.hp = 10.0
+	p2.downed = true
+	var r2: float = F.rel(w, "serpent")
+	w.exec_op({"op": "release", "id": int(p2.id)})
+	_check("外交：放归俘虏提升关系", F.rel(w, "serpent") > r2)
+	# 赠礼
+	w.add_item("gold", 5, w.find_nearby_passable(w.home + Vector2i(-2, 1), 2))
+	var r3: float = F.rel(w, "serpent")
+	w.exec_op({"op": "gift", "faction": "serpent", "item": "gold", "n": 2})
+	_check("外交：赠礼提升关系并消耗物资", F.rel(w, "serpent") > r3 and w.count_item("gold") == 3)
+	# 未接触的派系不能赠礼
+	var r4: float = F.rel(w, "empire")
+	w.exec_op({"op": "gift", "faction": "empire", "item": "gold", "n": 1})
+	_check("外交：未接触派系无法赠礼", is_equal_approx(F.rel(w, "empire"), r4))
+	# 派信使请商队（需部落外交 + 友善 + 黄金）
+	w.research_done.append("x_diplo")
+	F.add_rel(w, "tribe", 20.0)
+	_check("外交：关系达到友善", F.rel(w, "tribe") >= 25.0)
+	w.add_item("gold", 3, w.find_nearby_passable(w.home + Vector2i(1, 2), 2))
+	w.exec_op({"op": "call_trader", "faction": "tribe"})
+	var trader = null
+	for e in w.pawn_list:
+		if int(e.faction) == 2:
+			trader = e
+			break
+	_check("外交：请来的商队带有派系货单", trader != null
+		and str(trader.faction_id) == "tribe" and not trader.trade_offers.is_empty())
+	if trader != null and not trader.trade_offers.is_empty():
+		# 按动态货单交易并提升关系
+		var off: Dictionary = trader.trade_offers[0]
+		w.add_item(str(off.give), int(off.give_n) + 2, w.find_nearby_passable(w.home + Vector2i(-1, 3), 2))
+		var rel_t: float = F.rel(w, "tribe")
+		var get_before: int = w.count_item(str(off.get))
+		w.exec_op({"op": "trade", "merchant": int(trader.id), "give": off.give,
+			"give_n": int(off.give_n), "get": off.get, "get_n": int(off.get_n)})
+		_check("外交：动态货单可成交", w.count_item(str(off.get)) >= get_before + int(off.get_n))
+		_check("外交：交易提升派系关系", F.rel(w, "tribe") > rel_t)
+	# 存档 / 增量同步
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("外交：存档往返保留关系", is_equal_approx(F.rel(w2, "tribe"), F.rel(w, "tribe"))
+		and bool(w2.factions_met.get("empire", true)) == false)
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	_check("外交：增量同步关系", is_equal_approx(F.rel(client, "serpent"), F.rel(w, "serpent")))

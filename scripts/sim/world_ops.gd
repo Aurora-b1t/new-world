@@ -5,6 +5,8 @@ extends RefCounted
 
 const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
 const Health := preload("res://scripts/sim/health.gd")
+const Factions := preload("res://scripts/sim/factions.gd")
+const Director := preload("res://scripts/sim/director.gd")
 
 ## 是否存在已建成的外科手术台
 static func _has_surgery_table(w) -> bool:
@@ -126,6 +128,43 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					w.push_event("避难警报！非战斗平民将撤入安全区。", "warn")
 				else:
 					w.push_event("解除避难，平民恢复日常活动。", "info", false)
+		"gift":
+			# 外交赠礼：消耗物资提升指定派系好感
+			var fid := str(cmd.get("faction", ""))
+			var item_id := str(cmd.get("item", ""))
+			var item_n: int = clampi(int(cmd.get("n", 0)), 1, 50)
+			if Factions.IDS.has(fid) and Factions.met(w, fid) \
+					and Factions.GIFT_VALUE.has(item_id):
+				if w.count_item(item_id) < item_n:
+					w.push_event("赠礼物资不足（%s×%d）。" % [
+						str(Defs.ITEMS[item_id].name), item_n], "warn", false)
+				else:
+					w.remove_items(item_id, item_n)
+					var gain: float = float(Factions.GIFT_VALUE[item_id]) * float(item_n)
+					Factions.add_rel(w, fid, gain, "赠礼")
+					w.push_event("向%s赠送了%s×%d，好感 +%.0f。" % [
+						Factions.name_of(fid), str(Defs.ITEMS[item_id].name), item_n, gain], "info")
+		"call_trader":
+			# 派信使请商队：关系 ≥25 且研究部落外交，花费黄金 3
+			var fid2 := str(cmd.get("faction", ""))
+			if not Factions.IDS.has(fid2) or not Factions.met(w, fid2):
+				w.push_event("尚未与这个派系建立联系。", "warn", false)
+			elif not Factions.can_call_trader(w, fid2):
+				w.push_event("需要研究「部落外交」，且关系达到「友善」（≥25）。", "warn", false)
+			elif w.count_item("gold") < 3:
+				w.push_event("请商队需要黄金 3。", "warn", false)
+			else:
+				var has_trader := false
+				for e in w.pawn_list:
+					if int(e.faction) == 2:
+						has_trader = true
+						break
+				if has_trader:
+					w.push_event("已经有一位商人在营地里了。", "warn", false)
+				else:
+					w.remove_items("gold", 3)
+					Director.call_trader(w, fid2)
+					Factions.add_rel(w, fid2, 2.0, "派出信使")
 		"recruit":
 			# 招降倒地的袭击者：由附近社交/博学最好的殖民者劝说
 			var rid := int(cmd.get("id", 0))
@@ -166,6 +205,7 @@ static func exec_op(w, cmd: Dictionary) -> void:
 						rr.rels[int(cid2)] = 50.0
 					rr.mood = 60.0
 					w.colonists.append(int(rr.id))
+					Factions.on_prisoner_recruited(w, str(rr.faction_id))
 					w.apply_mood_all("收编新血", 6.0, 0.6)
 					w.apply_mood_buff(rr, "重获新生", 10.0, 1.0)
 					w.push_event("%s 说服了袭击者「%s」归顺殖民地！" % [
@@ -178,6 +218,7 @@ static func exec_op(w, cmd: Dictionary) -> void:
 			var r2 = w.entities.get(int(cmd.get("id", 0)))
 			if r2 != null and r2.etype == "pawn" and int(r2.faction) == 1 and r2.downed:
 				var rname: String = str(r2.pname)
+				Factions.on_prisoner_released(w, str(r2.faction_id))
 				w.despawn_raider(r2)
 				w.apply_mood_all("宽厚待人", 6.0, 0.6)
 				w.push_event("殖民者放走了俘虏「%s」。" % rname, "info", false)
@@ -467,12 +508,26 @@ static func _do_trade(w, cmd: Dictionary) -> void:
 	var get_: String = str(cmd.get("get"))
 	var gn: int = int(cmd.give_n)
 	var qn: int = int(cmd.get_n)
+	# 动态货单校验：只接受该商人当前挂出的交易（防止旧 UI/作弊指令凭空造物）
+	if not m.trade_offers.is_empty():
+		var matched := false
+		for off in m.trade_offers:
+			if str(off.give) == give and str(off.get) == get_ \
+					and int(off.give_n) == gn and int(off.get_n) == qn:
+				matched = true
+				break
+		if not matched:
+			w.push_event("商人没有这样的报价。", "warn", false)
+			return
 	if w.count_item(give) < gn:
 		w.push_event("物资不足，交易失败。", "danger", false)
 		return
 	w.remove_items(give, gn)
 	w.add_item(get_, qn, m.cell)
 	w.apply_mood_all("以物易物", 3.0, 0.3)
-	w.push_event("与部落商人完成了交易：%s×%d 换来 %s×%d。" % [
-		Defs.ITEMS[give].name, gn, Defs.ITEMS[get_].name, qn], "info")
+	# 派系关系：交易额越大越增好感
+	if str(m.faction_id) != "":
+		Factions.on_trade(w, str(m.faction_id), gn + qn)
+	w.push_event("与%s完成了交易：%s×%d 换来 %s×%d。" % [
+		str(m.title), Defs.ITEMS[give].name, gn, Defs.ITEMS[get_].name, qn], "info")
 

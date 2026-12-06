@@ -2,6 +2,7 @@ extends Control
 ## 部落商人交易窗口（居中模态 + 开合动画）。
 
 const TU := preload("res://scripts/ui/theme_util.gd")
+const Factions := preload("res://scripts/sim/factions.gd")
 
 const OFFERS := [
 	{"give": "hide", "give_n": 5, "get": "meal", "get_n": 4},
@@ -18,6 +19,8 @@ var merchant_id := 0
 var dim: ColorRect = null
 var center: CenterContainer = null
 var card: PanelContainer = null
+var title_l: Label = null
+var rel_l: Label = null
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -40,12 +43,15 @@ func _ready() -> void:
 	card.add_child(v)
 	var head := TU.hbox(8)
 	v.add_child(head)
-	var t := TU.title("—— 部落商人的货物 ——", 19)
+	var t := TU.title("—— 商人的货物 ——", 19)
+	title_l = t
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
 	head.add_child(TU.icon_btn("✕", func() -> void: close(), Vector2(30, 28), "关闭"))
-	var tip := TU.label("用殖民地的物资以物易物。商人停留一天后离开。", 12, TU.COL_TEXT_DIM)
+	var tip := TU.label("用殖民地的物资以物易物。商人停留一天后离开。关系越好，要价越便宜。", 12, TU.COL_TEXT_DIM)
 	v.add_child(tip)
+	rel_l = TU.label("", 12, TU.COL_TEXT_DIM)
+	v.add_child(rel_l)
 	rows_box = TU.vbox(6)
 	v.add_child(rows_box)
 	var foot := HBoxContainer.new()
@@ -56,6 +62,15 @@ func _ready() -> void:
 
 func open(p_merchant_id: int) -> void:
 	merchant_id = p_merchant_id
+	var w0 = Session.world
+	var m0 = w0.entities.get(merchant_id) if w0 != null else null
+	if m0 != null and title_l != null:
+		title_l.text = "—— %s的货物 ——" % str(m0.title)
+	if m0 != null and rel_l != null and str(m0.faction_id) != "":
+		var rv: float = Factions.rel(w0, str(m0.faction_id))
+		rel_l.text = "与%s的关系：%s（%.0f）" % [Factions.name_of(str(m0.faction_id)),
+			Factions.status(rv), rv]
+		rel_l.add_theme_color_override("font_color", Factions.status_color(rv))
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	size = vp
 	dim.size = vp
@@ -81,7 +96,11 @@ func _rebuild_rows() -> void:
 	for c in rows_box.get_children():
 		rows_box.remove_child(c)
 		c.queue_free()
-	for offer in OFFERS:
+	var m = w.entities.get(merchant_id)
+	var offers: Array = OFFERS
+	if m != null and not m.trade_offers.is_empty():
+		offers = m.trade_offers
+	for offer in offers:
 		rows_box.add_child(_offer_row(offer, w))
 
 func _offer_row(offer: Dictionary, w) -> Control:
