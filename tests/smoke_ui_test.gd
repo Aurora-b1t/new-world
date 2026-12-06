@@ -165,6 +165,12 @@ func _initialize() -> void:
 			quit(1)
 			return
 		# ── Phase 4 小地图与统计窗口 ──
+		var net_s = root.get_node_or_null("Net")
+		if net_s != null:
+			net_s.pings.append({"name": "副总督", "color": Color(0.4, 0.8, 1.0),
+				"cell": Vector2i(10, 12), "until": Time.get_ticks_msec() + 3000})
+			net_s.peer_cursors[2] = {"cell": Vector2i(20, 22),
+				"at": Time.get_ticks_msec(), "color": 1}
 		main.hud.minimap._redraw_map()
 		var mm_ok: bool = main.hud.minimap != null and main.hud.minimap.tex != null
 		main.hud.minimap.visible = true

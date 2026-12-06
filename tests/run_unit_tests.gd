@@ -50,6 +50,7 @@ func _initialize() -> void:
 	_test_endings()
 	_test_history()
 	_test_audio()
+	_test_coop()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -1212,3 +1213,35 @@ func _test_audio() -> void:
 	sfx.play("shot")
 	sfx.play_fx("hit")
 	_check("音频：headless 播放接口不崩溃", true)
+
+# ---------------------------------------------------------------- Phase 4：联机协作
+func _test_coop() -> void:
+	var net = root.get_node_or_null("Net")
+	_check("协作：联机单例与四色主题", net != null and net.COLORS.size() == 4)
+	if net == null:
+		return
+	net.pings.clear()
+	net.send_ping(Vector2i(3, 4))
+	_check("协作：单机标记本地可见", net.pings.size() == 1
+		and net.pings[0].cell == Vector2i(3, 4))
+	_check("协作：标记带玩家名与颜色", str(net.pings[0].name) != ""
+		and net.pings[0].color is Color)
+	net._process(0.016)
+	_check("协作：标记清理逻辑安全", net.pings.size() == 1)
+	# 队友光标结构
+	net.peer_cursors.clear()
+	net.peer_cursors[2] = {"cell": Vector2i(8, 9), "at": Time.get_ticks_msec(), "color": 1}
+	_check("协作：队友光标可存储", net.peer_cursors.size() == 1
+		and net.peer_cursors[2].cell == Vector2i(8, 9))
+	net.peer_cursors.clear()
+	net.pings.clear()
+	# 玩家列表载荷（名字+颜色）
+	net.players.clear()
+	net.player_colors.clear()
+	net.players[1] = "总督"
+	net.player_colors[1] = 0
+	var payload: Array = net._players_payload()
+	_check("协作：玩家列表载荷为名字+颜色", payload.size() == 1
+		and (payload[0] as Array).size() == 2)
+	net.players.clear()
+	net.player_colors.clear()

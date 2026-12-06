@@ -59,6 +59,23 @@ func _redraw_map() -> void:
 		var fc: Vector2i = c
 		if fc.x >= 0 and fc.y >= 0 and fc.x < mw and fc.y < mh:
 			img.set_pixel(fc.x, fc.y, Color(1.0, 0.40, 0.08))
+	# 队友镜头光标（联机协作）
+	for pid in Net.peer_cursors:
+		var cur: Dictionary = Net.peer_cursors[pid]
+		var cc2: Vector2i = cur.get("cell", Vector2i.ZERO)
+		var cidx: int = int(cur.get("color", 0))
+		var ccol: Color = Net.COLORS[cidx % Net.COLORS.size()]
+		if cc2.x >= 0 and cc2.y >= 0 and cc2.x < mw and cc2.y < mh:
+			img.set_pixel(cc2.x, cc2.y, ccol)
+	# 地图标记（Ping，亮色闪点）
+	for pg in Net.pings:
+		var pc: Vector2i = pg.get("cell", Vector2i.ZERO)
+		if pc.x >= 0 and pc.y >= 0 and pc.x < mw and pc.y < mh:
+			img.set_pixel(pc.x, pc.y, Color(1.0, 1.0, 0.9))
+			if pc.x + 1 < mw:
+				img.set_pixel(pc.x + 1, pc.y, pg.get("color", Color.WHITE))
+			if pc.y + 1 < mh:
+				img.set_pixel(pc.x, pc.y + 1, pg.get("color", Color.WHITE))
 	# 建筑（橙色）
 	for b in w.bld_list:
 		if b.state != "ok":

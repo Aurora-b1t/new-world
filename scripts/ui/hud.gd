@@ -146,6 +146,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			if minimap.visible:
 				minimap._redraw_map()
 			get_viewport().set_input_as_handled()
+	# P：地图标记（联机时广播给队友，单机仅本地）
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P:
+		var gvp = _gv()
+		if gvp != null:
+			Net.send_ping(gvp.mouse_cell())
+			Session.alert.emit("已标记地图位置（队友可见）", "info")
+			get_viewport().set_input_as_handled()
 
 func _gv():
 	if main != null and is_instance_valid(main.game_view):
@@ -736,7 +743,7 @@ func _process(delta: float) -> void:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if Net.active:
 		var names: Array = Net.player_names()
-		players_label.text = "在线 %d 人" % names.size()
+		players_label.text = "👥 " + "、".join(names)
 	# 变速分段控件同步
 	for b in speed_btns:
 		var on: bool = int(b.get_meta("speed")) == w.speed
@@ -749,6 +756,12 @@ func _process(delta: float) -> void:
 		_shelter_btn.text = "🛡 避难中" if w.shelter else "🛡 避难"
 	if _info_timer <= 0.0:
 		_info_timer = 0.2
+		# 联机协作：每 0.4s 广播镜头位置（用于队友小地图光标）
+		if Net.active:
+			var gvc = _gv()
+			if gvc != null and gvc.camera != null:
+				var cc := Vector2i(int(gvc.camera.position.x / 32.0), int(gvc.camera.position.y / 32.0))
+				Net.send_cursor(cc)
 		_refresh_info()
 		_refresh_colonists()
 		_refresh_res_bar()

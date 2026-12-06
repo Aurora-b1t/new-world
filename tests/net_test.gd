@@ -51,15 +51,31 @@ func _run_server() -> void:
 	print("[server] players=", str(Net.players.keys()), " client_world=", Session.world != null)
 	# 等待客户端指令生效（客户端请求3倍速）
 	var had_client: bool = Net.players.size() >= 2
+	var ping_sent := false
+	var coop_ping := false
+	var coop_color := false
 	deadline = Time.get_ticks_msec() + 12000
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
+		# 联机协作：每帧广播主机镜头位置；开局后发一次地图标记
+		if had_client and Session.world != null:
+			Net.send_cursor(Session.world.home)
+			if not ping_sent:
+				ping_sent = true
+				Net.send_ping(Session.world.home + Vector2i(2, 0))
+			if Net.pings.size() >= 1:
+				coop_ping = true
+			if Net.player_colors.size() >= 2:
+				coop_color = true
 		if Session.world != null and Session.world.t - t_start > 300:
 			break
 	print("[server] final t=", Session.world.t if Session.world != null else -1,
 		" delta=", (Session.world.t - t_start) if Session.world != null else -1,
 		" speed=", Session.world.speed if Session.world != null else -1)
-	var ok: bool = Session.world != null and Session.world.t - t_start > 100 and had_client
+	var coop_ok: bool = coop_ping and coop_color
+	print("[server] coop: ping_seen=", coop_ping, " color_seen=", coop_color,
+		" players=", Net.players.size(), " colors_now=", Net.player_colors.size())
+	var ok: bool = Session.world != null and Session.world.t - t_start > 100 and had_client and coop_ok
 	print("[server] RESULT=", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
 
@@ -81,6 +97,12 @@ func _run_client() -> void:
 	print("[client] 快照已应用: colonists=", Session.world.colonists.size(),
 		" day=", Session.world.day(), " authority=", Session.world.is_authority)
 	var t_snap: int = int(Session.world.t)
+	# 联机协作：客户端发送地图标记与镜头位置
+	Net.send_ping(Vector2i(12, 12))
+	Net.send_cursor(Vector2i(20, 30))
+	var coop_ping: bool = Net.pings.size() >= 1
+	var coop_cursor := false
+	var coop_color: bool = Net.player_colors.size() >= 2
 	# 客户端下发指令：3倍速 + 放置一个蓝图
 	Session.request_command({"op": "speed", "v": 3})
 	var w = Session.world
@@ -90,6 +112,10 @@ func _run_client() -> void:
 	var deadline2 := Time.get_ticks_msec() + 8000
 	while Time.get_ticks_msec() < deadline2:
 		await process_frame
+		if Net.pings.size() >= 1:
+			coop_ping = true
+		if Net.peer_cursors.size() >= 1:
+			coop_cursor = true
 		if Session.world.entities.values().any(func(e): return e.etype == "bld" and e.def_id == "wall_wood"):
 			saw_bp[0] = true
 			break
@@ -97,8 +123,15 @@ func _run_client() -> void:
 	var deadline3 := Time.get_ticks_msec() + 8000
 	while Time.get_ticks_msec() < deadline3:
 		await process_frame
+		if Net.pings.size() >= 1:
+			coop_ping = true
+		if Net.peer_cursors.size() >= 1:
+			coop_cursor = true
 	var t_now: int = Session.world.t
-	print("[client] t=", t_now, " delta=", t_now - t_snap, " blueprint=", saw_bp[0])
-	var ok: bool = t_now - t_snap > 100 and saw_bp[0] and not Session.world.is_authority
+	var coop_ok: bool = coop_ping and coop_cursor and coop_color
+	print("[client] t=", t_now, " delta=", t_now - t_snap, " blueprint=", saw_bp[0],
+		" ping=", coop_ping, " cursor=", coop_cursor, " color=", coop_color,
+		" cursors_now=", Net.peer_cursors.size(), " colors_now=", Net.player_colors.size())
+	var ok: bool = t_now - t_snap > 100 and saw_bp[0] and not Session.world.is_authority and coop_ok
 	print("[client] RESULT=", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
