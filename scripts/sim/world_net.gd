@@ -6,6 +6,7 @@ extends RefCounted
 const PawnC := preload("res://scripts/sim/pawn.gd")
 const Health := preload("res://scripts/sim/health.gd")
 const Factions := preload("res://scripts/sim/factions.gd")
+const Caravan := preload("res://scripts/sim/caravan.gd")
 const AnimalC := preload("res://scripts/sim/animal.gd")
 const ItemC := preload("res://scripts/sim/item_entity.gd")
 const BldC := preload("res://scripts/sim/building.gd")
@@ -64,6 +65,7 @@ static func delta_dict(w, since_ev: int) -> Dictionary:
 		"rtgt": w.research_target,
 		"msi": w.milestone_idx, "st": w.stats.duplicate(),
 		"fac": Factions.to_dict(w),
+		"cvs": _caravans_net(w),
 		"wn": w.won, "wat": w.win_at,
 	}
 	# 野火只在集合变化时同步（只发格子坐标，客户端仅渲染火层）
@@ -73,6 +75,16 @@ static func delta_dict(w, since_ev: int) -> Dictionary:
 			fired.append([c.x, c.y])
 		d["fr"] = fired
 	return d
+
+## 远征队紧凑同步：[id, dest, phase, 人数, eta_t]
+static func _caravans_net(w) -> Array:
+	var out: Array = []
+	for cv in w.caravans:
+		var ph: String = str(cv.get("phase", "travel"))
+		var eta: int = int(cv.get("arrive_t", 0)) if ph == "travel" else int(cv.get("return_t", 0))
+		out.append([int(cv.get("id", 0)), str(cv.get("dest", "")), ph,
+			(cv.get("members", []) as Array).size(), eta])
+	return out
 
 ## 权威端广播成功后清空本周期待同步队列（必须在 w.delta_dict 之后调用）
 static func net_ack(w) -> void:
@@ -165,6 +177,12 @@ static func apply_delta(w, d: Dictionary) -> void:
 	w.shelter = int(d.get("shel", 0)) == 1
 	if d.has("fac"):
 		Factions.from_dict(w, d.fac)
+	# 远征队：客户端只用摘要显示（成员实体由主机保管）
+	w.caravans = []
+	for cvin in d.get("cvs", []):
+		w.caravans.append({"id": int(cvin[0]), "dest": str(cvin[1]),
+			"phase": str(cvin[2]), "members": [], "members_n": int(cvin[3]),
+			"arrive_t": int(cvin[4]), "return_t": int(cvin[4])})
 	w.fish_des.clear()
 	for c in d.get("fs", []):
 		w.fish_des[Vector2i(int(c[0]), int(c[1]))] = true

@@ -7,6 +7,7 @@ const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
 const Health := preload("res://scripts/sim/health.gd")
 const Factions := preload("res://scripts/sim/factions.gd")
 const Director := preload("res://scripts/sim/director.gd")
+const Caravan := preload("res://scripts/sim/caravan.gd")
 
 ## 是否存在已建成的外科手术台
 static func _has_surgery_table(w) -> bool:
@@ -128,6 +129,10 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					w.push_event("避难警报！非战斗平民将撤入安全区。", "warn")
 				else:
 					w.push_event("解除避难，平民恢复日常活动。", "info", false)
+		"caravan_start":
+			var res: Dictionary = Caravan.start(w, str(cmd.get("dest", "")), cmd.get("members", []))
+			if not bool(res.ok):
+				w.push_event(str(res.msg), "warn", false)
 		"gift":
 			# 外交赠礼：消耗物资提升指定派系好感
 			var fid := str(cmd.get("faction", ""))

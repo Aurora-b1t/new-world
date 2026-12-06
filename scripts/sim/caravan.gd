@@ -1,0 +1,306 @@
+extends RefCounted
+## 世界大地图与武装远征商队（Phase 3）：
+##   - 殖民地之外的地图节点（河畔集市/羽蛇圣地/海岸营地/失落遗迹/帝国边境）
+##   - 派遣 2-4 名殖民者携带口粮与货物出发，往返需要数日
+##   - 抵达结算：贸易战利品、遗迹探索、外交会谈、伏击与伤亡
+##   - 远征期间人员离开殖民地（实体暂存于商队字典），归队时带回复物资
+## 所有函数以显式 w（SimWorld）参数工作。
+
+const Health := preload("res://scripts/sim/health.gd")
+const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
+const Factions := preload("res://scripts/sim/factions.gd")
+
+## 地图节点：days = 单程与往返总天数；risk = 基础伏击/事故概率
+const DESTS := {
+	"market": {
+		"name": "河畔集市", "faction": "tribe", "days": 2, "risk": 0.05,
+		"desc": "和平部落的季节集市，可用毛皮与食物换草药和陶器。",
+		"loot": {"herbs": [4, 8], "meal": [4, 8], "hide": [3, 6], "cloth": [2, 4]},
+		"rel": 3.0,
+	},
+	"serpent": {
+		"name": "羽蛇圣地", "faction": "serpent", "days": 3, "risk": 0.25,
+		"desc": "羽蛇部族的祭坛山谷，气氛肃杀——关系敌对时极可能遭伏击。",
+		"loot": {"blowpipe": [1, 2], "gold": [3, 6], "hide": [4, 8]},
+		"rel": 2.0, "hostile_risk": 0.35,
+	},
+	"spanish": {
+		"name": "海岸营地", "faction": "spanish", "days": 4, "risk": 0.15,
+		"desc": "失事船队残部的营地，用黄金和烟草能换到欧洲火器与药品。",
+		"loot": {"arquebus": [1, 1], "iron": [6, 10], "medicine": [1, 3], "cloth": [3, 6]},
+		"rel": 4.0, "meet": true,
+	},
+	"ruins": {
+		"name": "失落遗迹", "faction": "", "days": 5, "risk": 0.35,
+		"desc": "密林深处的石城废墟，遍地黄金也遍布陷阱与毒虫。",
+		"loot": {"gold": [6, 12], "relic": [1, 2], "herbs": [3, 6]},
+		"rel": 0.0, "research": 40.0,
+	},
+	"empire": {
+		"name": "帝国边境", "faction": "empire", "days": 6, "risk": 0.20,
+		"desc": "内陆黄金帝国的边境集市，只有与帝国有过接触才能前往。",
+		"loot": {"gold": [8, 16], "cloth": [4, 8], "medicine": [2, 4]},
+		"rel": 5.0, "need_met": "empire",
+	},
+}
+const DEST_ORDER := ["market", "serpent", "spanish", "ruins", "empire"]
+## 每次远征最低口粮（按人数另加）
+const FOOD_BASE := 6
+const FOOD_PER_MEMBER := 4
+const MIN_MEMBERS := 2
+const MAX_MEMBERS := 4
+## 可自动打包的贸易货物（用于换更多战利品）
+const TRADE_GOODS := ["hide", "tobacco", "gold", "cloth", "leather"]
+
+static func ensure(w) -> void:
+	if w.caravans == null:
+		w.caravans = []
+	if w.next_caravan_id == 0:
+		w.next_caravan_id = 1
+
+static func dest_of(dest_id: String) -> Dictionary:
+	return DESTS.get(dest_id, {})
+
+## 出发：校验人数/口粮/条件，把殖民者从殖民地取下存进商队字典
+static func start(w, dest_id: String, member_ids: Array) -> Dictionary:
+	ensure(w)
+	if not DESTS.has(dest_id):
+		return {"ok": false, "msg": "未知的目的地"}
+	var d: Dictionary = DESTS[dest_id]
+	if d.has("need_met") and not Factions.met(w, str(d.need_met)):
+		return {"ok": false, "msg": "尚未与帝国有过接触，无法前往边境集市"}
+	var ids: Array = []
+	for mid in member_ids:
+		var p = w.entities.get(int(mid))
+		if p != null and p.etype == "pawn" and int(p.faction) == 0 and not p.dead and not p.downed \
+				and not ids.has(int(mid)):
+			ids.append(int(mid))
+	if ids.size() < MIN_MEMBERS:
+		return {"ok": false, "msg": "至少需要 %d 名殖民者" % MIN_MEMBERS}
+	if ids.size() > MAX_MEMBERS:
+		ids = ids.slice(0, MAX_MEMBERS)
+	if w.colonists.size() - ids.size() < 1:
+		return {"ok": false, "msg": "殖民地至少要留 1 人看守"}
+	# 口粮：优先炖菜/熏肉，其次浆果/玉米等
+	var need: int = FOOD_BASE + FOOD_PER_MEMBER * ids.size()
+	var cargo := {}
+	for fid in ["meal", "smoked_meat", "berries", "corn", "cassava", "fish", "egg"]:
+		var take: int = mini(need, w.count_item(fid))
+		if take > 0:
+			w.remove_items(fid, take)
+			cargo[fid] = int(cargo.get(fid, 0)) + take
+			need -= take
+		if need <= 0:
+			break
+	if need > 0:
+		# 口粮不足：把已取出的还回去并拒绝出发
+		for fid in cargo:
+			w.add_item(fid, int(cargo[fid]), w.home)
+		return {"ok": false, "msg": "口粮不足（需要 %d 份）" % (FOOD_BASE + FOOD_PER_MEMBER * ids.size())}
+	# 自动打包贸易货物（每种最多 4 件，总值不超过 12）
+	var goods_value := 0
+	for gid in TRADE_GOODS:
+		if goods_value >= 12:
+			break
+		var take_g: int = mini(4, w.count_item(gid))
+		if take_g <= 0:
+			continue
+		w.remove_items(gid, take_g)
+		cargo[gid] = int(cargo.get(gid, 0)) + take_g
+		goods_value += take_g
+	# 取下殖民者
+	var member_dicts: Array = []
+	for mid in ids:
+		var p = w.entities.get(int(mid))
+		if p == null:
+			continue
+		w.release_bed(p)
+		w.release_table_seat(p)
+		w.release_job(p)
+		p.job = {}
+		var pd: Dictionary = p.to_dict()
+		member_dicts.append(pd)
+		w.remove_entity(p)
+		w.colonists.erase(int(mid))
+	var days: int = int(d.days)
+	var cv := {
+		"id": int(w.next_caravan_id),
+		"dest": dest_id,
+		"members": member_dicts,
+		"cargo": cargo,
+		"depart_t": int(w.t),
+		"arrive_t": int(w.t) + int(w.DAY_TICKS * days * 0.5),
+		"return_t": int(w.t) + int(w.DAY_TICKS * days),
+		"phase": "travel",
+		"log": [],
+	}
+	w.next_caravan_id += 1
+	w.caravans.append(cv)
+	w.push_event("远征队出发了——%d 人前往「%s」，预计 %d 天后归来。" % [
+		member_dicts.size(), str(d.name), days], "info")
+	return {"ok": true, "msg": "远征队已出发"}
+
+## 慢 tick：抵达结算与归队
+static func tick(w) -> void:
+	ensure(w)
+	if w.caravans.is_empty():
+		return
+	var done: Array = []
+	for cv in w.caravans:
+		if str(cv.get("phase", "travel")) == "travel" and int(w.t) >= int(cv.get("arrive_t", 0)):
+			_resolve_arrival(w, cv)
+		elif str(cv.get("phase", "travel")) == "return" and int(w.t) >= int(cv.get("return_t", 0)):
+			_return_home(w, cv)
+			done.append(cv)
+	for cv in done:
+		w.caravans.erase(cv)
+
+## 抵达结算：贸易/探索/伏击/外交
+static func _resolve_arrival(w, cv) -> void:
+	cv["phase"] = "return"
+	var d: Dictionary = DESTS.get(str(cv.dest), {})
+	var dest_name: String = str(d.get("name", "远方"))
+	var members: Array = cv.members
+	var n: int = members.size()
+	# 口粮消耗：按人数与天数扣减
+	var need_food: int = n * 2 * maxi(1, int(d.get("days", 2)))
+	var cargo: Dictionary = cv.cargo
+	var shortage := false
+	for fid in ["meal", "smoked_meat", "berries", "corn", "cassava", "fish", "egg"]:
+		if need_food <= 0:
+			break
+		var take: int = mini(need_food, int(cargo.get(fid, 0)))
+		cargo[fid] = int(cargo.get(fid, 0)) - take
+		if int(cargo[fid]) <= 0:
+			cargo.erase(fid)
+		need_food -= take
+	if need_food > 0:
+		shortage = true
+	# 风险判定
+	var risk: float = float(d.get("risk", 0.1))
+	var fid2: String = str(d.get("faction", ""))
+	if fid2 != "" and d.has("hostile_risk") and Factions.rel(w, fid2) < -20.0:
+		risk += float(d.hostile_risk)
+	if shortage:
+		risk += 0.15
+	var ambushed: bool = w.rng.randf() < risk
+	var loot := {}
+	var lost := {}
+	if ambushed:
+		# 伏击：部分货物被抢，随机成员伤亡
+		for item in cargo.keys():
+			if w.rng.randf() < 0.5:
+				lost[item] = int(cargo[item])
+				cargo.erase(item)
+		var survivors: Array = []
+		var casualty := ""
+		for pd in members:
+			if w.rng.randf() < 0.18 and survivors.is_empty():
+				casualty = str(pd.get("nm", "一名殖民者"))
+				continue
+			survivors.append(pd)
+		if survivors.is_empty() and not members.is_empty():
+			survivors.append(members[0])
+		members = survivors
+		cv["members"] = members
+		cv["log"].append("遭遇伏击，%s 罹难" % casualty if casualty != "" else "遭遇伏击，货物被抢走一部分")
+		w.push_event("远征队前往「%s」途中遭遇伏击%s！" % [dest_name,
+			"：" + casualty + " 罹难" if casualty != "" else "，货物被抢"], "danger")
+	else:
+		# 正常结算战利品
+		var loot_def: Dictionary = d.get("loot", {})
+		for item in loot_def:
+			if not Defs.ITEMS.has(item):
+				continue
+			var range_n: Array = loot_def[item]
+			var qty: int = w.rng.randi_range(int(range_n[0]), int(range_n[1]))
+			loot[item] = int(loot.get(item, 0)) + qty
+		# 贸易货物提高收益
+		var value_units := 0
+		for gid in TRADE_GOODS:
+			value_units += int(cargo.get(gid, 0))
+		if value_units > 0 and not loot.is_empty():
+			var extra_item: String = str(loot.keys()[0])
+			loot[extra_item] = int(loot[extra_item]) + int(value_units / 4) + 1
+		# 遗迹：研究点
+		if d.has("research"):
+			w.add_research_points(float(d.research))
+		# 外交：关系提升并可能首次接触
+		if fid2 != "":
+			if d.has("meet") and not Factions.met(w, fid2):
+				Factions.meet(w, fid2)
+				w.push_event("远征队带回了海岸残部的消息——「%s」正式进入外交视野。" % Factions.name_of(fid2), "info")
+			Factions.add_rel(w, fid2, float(d.get("rel", 0.0)), "远征队来访")
+		cv["log"].append("抵达%s，收获 %d 种物资" % [dest_name, loot.size()])
+		w.push_event("远征队抵达「%s」，满载而归。" % dest_name, "info")
+	cv["loot"] = loot
+	cv["lost"] = lost
+	cv["ambushed"] = ambushed
+	cv["shortage"] = shortage
+
+## 归队：重建殖民者实体、发放战利品、结算伤病
+static func _return_home(w, cv) -> void:
+	var d: Dictionary = DESTS.get(str(cv.dest), {})
+	var dest_name: String = str(d.get("name", "远方"))
+	var members: Array = cv.get("members", [])
+	var ambushed: bool = bool(cv.get("ambushed", false))
+	var shortage: bool = bool(cv.get("shortage", false))
+	var spawn_cell: Vector2i = w.find_nearby_passable(w.home + Vector2i(-3, 2), 4)
+	if spawn_cell == Vector2i(-1, -1):
+		spawn_cell = w.home
+	for pd in members:
+		var p = PawnGen.from_dict(pd)
+		p.cell = spawn_cell
+		p.pos = Vector2(spawn_cell) + Vector2(0.5, 0.5)
+		p.rpos = p.pos
+		p.path.clear()
+		p.job = {}
+		p.hp = float(pd.get("hp", p.max_hp))
+		w.adopt_entity(p)
+		if not w.colonists.has(int(p.id)):
+			w.colonists.append(int(p.id))
+		# 伏击/缺粮造成的伤病
+		if ambushed:
+			Health.apply_hit(w, p, w.rng.randf_range(12.0, 26.0), "slash", w.rng)
+		if shortage:
+			p.hp = maxf(1.0, float(p.hp) - 15.0)
+			w.apply_mood_buff(p, "远征挨饿", -5.0, 1.0)
+		if ambushed:
+			w.apply_mood_buff(p, "远征遇袭", -6.0, 1.0)
+		else:
+			w.apply_mood_buff(p, "远征归来", 8.0, 1.0)
+	# 战利品入库
+	var loot: Dictionary = cv.get("loot", {})
+	for item in loot:
+		w.add_item(str(item), int(loot[item]), w.home)
+	var lost: Dictionary = cv.get("lost", {})
+	w.push_event("远征队从「%s」归来了：带回 %d 种物资%s。" % [dest_name, loot.size(),
+		"，但遭遇伏击损失部分货物" if bool(cv.get("ambushed", false)) else ""], "info")
+	if not lost.is_empty():
+		w.apply_mood_all("远征损失", -3.0, 0.5)
+
+## UI：进行中的远征摘要
+static func summary(w) -> Array:
+	ensure(w)
+	var out: Array = []
+	for cv in w.caravans:
+		var d: Dictionary = DESTS.get(str(cv.dest), {})
+		var phase: String = str(cv.get("phase", "travel"))
+		var eta: int = int(cv.get("arrive_t", 0)) if phase == "travel" else int(cv.get("return_t", 0))
+		out.append({
+			"dest": str(d.get("name", "远方")),
+			"phase": "前往中" if phase == "travel" else "返程中",
+			"members": int(cv.get("members_n", (cv.get("members", []) as Array).size())),
+			"days_left": maxi(0, int(ceil(float(eta - int(w.t)) / float(w.DAY_TICKS)))),
+		})
+	return out
+
+static func to_dict(w) -> Array:
+	ensure(w)
+	return w.caravans.duplicate(true)
+
+static func from_dict(w, arr: Array) -> void:
+	w.caravans = arr.duplicate(true)
+	w.next_caravan_id = 1
+	for cv in w.caravans:
+		w.next_caravan_id = maxi(w.next_caravan_id, int(cv.get("id", 0)) + 1)

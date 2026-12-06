@@ -61,6 +61,7 @@ const ITEMS := {
 	"fish": {"name": "生鱼", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 1.5, "desc": "池塘捕来的鱼，一天半就会坏，炖煮后更香"},
 	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "shelf": 6.0, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
 	"rotten": {"name": "腐坏食物", "stack": 40, "cat": "waste", "desc": "已经变质，不能再吃（可堆在倾倒区）"},
+	"relic": {"name": "古物", "stack": 10, "cat": "luxury", "desc": "失落遗迹里的羽蛇神像与金饰，商人愿意出高价"},
 	# ── 服装与护甲（Phase 2）：slot=body/head，armor 为各类伤害减免比例，dur 为耐久
 	"work_clothes": {"name": "亚麻工装", "stack": 10, "cat": "apparel", "slot": "body",
 		"dur": 60, "armor": {"slash": 0.08, "pierce": 0.05, "blunt": 0.04, "bite": 0.10, "burn": 0.05},
@@ -91,7 +92,7 @@ const SPRITE_OF_ITEM := {
 	"fish": "it_fish", "egg": "it_egg", "rotten": "it_hide",
 	"work_clothes": "it_cloth", "leather_coat": "it_leather",
 	"leather_armor": "it_leather", "iron_breastplate": "it_iron",
-	"morion": "it_iron",
+	"morion": "it_iron", "relic": "it_gold",
 }
 
 # ---------------- 植被（世界物件，可点选查看） ----------------

@@ -137,6 +137,18 @@ func _initialize() -> void:
 			print("SMOKE_FAIL faction window")
 			quit(1)
 			return
+		# ── Phase 3 远征窗口：目的地/成员/派遣 ──
+		main.hud.expedition_window.toggle()
+		await process_frame
+		main.hud.expedition_window.refresh()
+		var exp_ok: bool = main.hud.expedition_window.visible \
+			and not main.hud.expedition_window.member_checks.is_empty()
+		main.hud.expedition_window.close_win()
+		print("SMOKE_EXPEDITION_OK visible=", exp_ok)
+		if not exp_ok:
+			print("SMOKE_FAIL expedition window")
+			quit(1)
+			return
 		# ── P0-07 渲染管线：静态植被合批 + 动态实体节点数受控 ──
 		var gv3 = main.game_view
 		var flora_n: int = gv3.flora_layer.get_used_cells().size() if gv3.flora_layer != null else 0

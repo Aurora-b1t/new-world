@@ -45,6 +45,7 @@ func _initialize() -> void:
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
+	_test_caravan()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -998,3 +999,65 @@ func _test_factions() -> void:
 	client.apply_delta(w.delta_dict(-1))
 	w.net_ack()
 	_check("外交：增量同步关系", is_equal_approx(F.rel(client, "serpent"), F.rel(w, "serpent")))
+
+# ---------------------------------------------------------------- Phase 3：世界大地图远征商队
+func _test_caravan() -> void:
+	var w = _mk_world(7140)
+	var C = load("res://scripts/sim/caravan.gd")
+	var food_cell: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 1), 2)
+	w.add_item("meal", 60, food_cell)
+	var ids: Array = [int(w.colonists[0]), int(w.colonists[1])]
+	var before_colonists: int = w.colonists.size()
+	var res: Dictionary = C.start(w, "market", ids)
+	_check("远征：出发成功", bool(res.ok) and w.caravans.size() == 1)
+	_check("远征：成员离开殖民地", w.colonists.size() == before_colonists - 2
+		and not w.entities.has(ids[0]))
+	_check("远征：口粮被消耗", w.count_item("meal") < 60)
+	# 存档往返（途中）
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("远征：存档保留途中商队", w2.caravans.size() == 1
+		and (w2.caravans[0].members as Array).size() == 2)
+	# 抵达并归来
+	var cv: Dictionary = w.caravans[0]
+	cv["arrive_t"] = int(w.t)
+	C.tick(w)
+	_check("远征：抵达后进入返程", str(cv.phase) == "return" and cv.has("loot"))
+	cv["return_t"] = int(w.t)
+	C.tick(w)
+	_check("远征：归来后成员归队", w.caravans.is_empty()
+		and w.colonists.size() == before_colonists)
+	_check("远征：带回了战利品", w.events_log.any(func(ev): return str(ev.txt).contains("归来了")))
+	# 缺粮：成员挨饿受伤
+	var ids2: Array = [int(w.colonists[0]), int(w.colonists[1])]
+	w.add_item("meal", 40, food_cell)
+	C.start(w, "market", ids2)
+	var cv2: Dictionary = w.caravans[0]
+	cv2["cargo"] = {}
+	cv2["arrive_t"] = int(w.t)
+	C.tick(w)
+	_check("远征：缺粮被记录", bool(cv2.get("shortage", false)))
+	cv2["return_t"] = int(w.t)
+	C.tick(w)
+	var starved := false
+	for pid in w.colonists:
+		var pp = w.entities.get(pid)
+		if pp == null:
+			continue
+		for b in pp.mood_buffs:
+			if str(b.txt) == "远征挨饿":
+				starved = true
+	_check("远征：缺粮归来带有减益", starved)
+	# 人数不足被拒绝
+	var r3: Dictionary = C.start(w, "ruins", [int(w.colonists[0])])
+	_check("远征：人数不足被拒绝", not bool(r3.ok))
+	# UI 摘要与客户端同步
+	var ids3: Array = [int(w.colonists[0]), int(w.colonists[1])]
+	w.add_item("meal", 40, food_cell)
+	C.start(w, "ruins", ids3)
+	_check("远征：进行中摘要可供 UI 使用", not C.summary(w).is_empty())
+	var client = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	client.is_authority = false
+	client.apply_delta(w.delta_dict(-1))
+	w.net_ack()
+	_check("远征：增量同步进行中远征", client.caravans.size() == 1
+		and int(client.caravans[0].get("members_n", 0)) == 2)

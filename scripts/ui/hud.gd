@@ -11,6 +11,7 @@ const ContextMenu := preload("res://scripts/ui/context_menu.gd")
 const Tooltip := preload("res://scripts/ui/tooltip.gd")
 const TradeWindow := preload("res://scripts/ui/trade_window.gd")
 const FactionWindow := preload("res://scripts/ui/faction_window.gd")
+const ExpeditionWindow := preload("res://scripts/ui/expedition_window.gd")
 const HelpOverlay := preload("res://scripts/ui/help_overlay.gd")
 const ColonistWindow := preload("res://scripts/ui/colonist_window.gd")
 const ResearchWindow := preload("res://scripts/ui/research_window.gd")
@@ -65,6 +66,7 @@ var items_window = null
 var tooltip = null
 var trade_win = null
 var faction_window = null
+var expedition_window = null
 var help_overlay = null
 var _info_timer := 0.0
 var _alerts := []
@@ -112,6 +114,9 @@ func _ready() -> void:
 	faction_window = FactionWindow.new()
 	faction_window.hud = self
 	root.add_child(faction_window)
+	expedition_window = ExpeditionWindow.new()
+	expedition_window.hud = self
+	root.add_child(expedition_window)
 	help_overlay = HelpOverlay.new()
 	help_overlay.hud = self
 	root.add_child(help_overlay)
@@ -338,6 +343,7 @@ func _build_bar(root: Control) -> void:
 	menus.add_child(TU.btn("物资", func() -> void: items_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("研究", func() -> void: research_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("外交", func() -> void: faction_window.toggle(), Vector2(60, 34)))
+	menus.add_child(TU.btn("远征", func() -> void: expedition_window.toggle(), Vector2(60, 34)))
 	_build_anchor = TU.btn("建造 ▾", func() -> void: _toggle_popup(build_popup, _build_anchor), Vector2(72, 34))
 	menus.add_child(_build_anchor)
 	_zone_anchor = TU.btn("区域 ▾", func() -> void: _toggle_popup(zone_popup, _zone_anchor), Vector2(72, 34))

@@ -14,6 +14,7 @@ const Director := preload("res://scripts/sim/director.gd")
 const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
 const Health := preload("res://scripts/sim/health.gd")
 const Factions := preload("res://scripts/sim/factions.gd")
+const Caravan := preload("res://scripts/sim/caravan.gd")
 const NetDelta := preload("res://scripts/sim/world_net.gd")
 const WorldIO := preload("res://scripts/sim/world_io.gd")
 const WorldOps := preload("res://scripts/sim/world_ops.gd")
@@ -100,6 +101,9 @@ var research_target := ""
 ## 多派系外交（Phase 3）：派系 id -> 好感度 -100..100；是否已接触
 var faction_rel := {}
 var factions_met := {}
+## 世界大地图远征商队（Phase 3）：进行中的远征 [{id,dest,members,cargo,depart_t,arrive_t,return_t,phase}]
+var caravans: Array = []
+var next_caravan_id := 1
 
 # ---------------------------------------------------------------- 目标系统
 ## 线性目标链：从生存到终局的里程碑清单（HUD「当前目标」卡展示进度）。
@@ -163,6 +167,7 @@ func dispose() -> void:
 	shelter = false
 	faction_rel.clear()
 	factions_met.clear()
+	caravans.clear()
 	dynamic_ids.clear()
 	pawn_list.clear()
 	animal_list.clear()
@@ -2405,6 +2410,7 @@ func _slow_tick() -> void:
 	for e in rotten:
 		remove_entity(e)
 	Director.tick(self)
+	Caravan.tick(self)
 	board.rescan()
 	_tick_milestones()
 	_tick_advisors()

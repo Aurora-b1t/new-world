@@ -6,6 +6,7 @@ const AnimalC := preload("res://scripts/sim/animal.gd")
 const ItemC := preload("res://scripts/sim/item_entity.gd")
 const BldC := preload("res://scripts/sim/building.gd")
 const Factions := preload("res://scripts/sim/factions.gd")
+const Caravan := preload("res://scripts/sim/caravan.gd")
 
 static func to_dict(w) -> Dictionary:
 	var rle: Array = []
@@ -96,6 +97,7 @@ static func to_dict(w) -> Dictionary:
 		"msi": w.milestone_idx, "st": w.stats,
 		"wn": w.won, "wat": w.win_at, "haz": w.hazards,
 		"fac": Factions.to_dict(w),
+		"cvs": Caravan.to_dict(w),
 	}
 
 static func from_dict(d: Dictionary):
@@ -224,6 +226,7 @@ static func from_dict(d: Dictionary):
 	w.win_at = int(d.get("wat", 0))
 	w.hazards = bool(d.get("haz", true))
 	Factions.from_dict(w, d.get("fac", {}))
+	Caravan.from_dict(w, d.get("cvs", []))
 	# 旧档升级：已满足的目标静默快进（不广播），避免读档瞬间刷屏
 	if not d.has("msi"):
 		while w.milestone_idx < w.MILESTONES.size() \
