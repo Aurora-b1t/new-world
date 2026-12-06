@@ -1024,11 +1024,20 @@ func _test_caravan() -> void:
 	w.add_item("meal", 60, food_cell)
 	var ids: Array = [int(w.colonists[0]), int(w.colonists[1])]
 	var before_colonists: int = w.colonists.size()
+	var meals_before: int = w.count_item("meal")
 	var res: Dictionary = C.start(w, "market", ids)
 	_check("远征：出发成功", bool(res.ok) and w.caravans.size() == 1)
 	_check("远征：成员离开殖民地", w.colonists.size() == before_colonists - 2
 		and not w.entities.has(ids[0]))
-	_check("远征：口粮被消耗", w.count_item("meal") < 60)
+	# P1-07：口粮按「人数 × 天数」装包，必须真的从库存里扣掉
+	_check("远征：口粮被消耗", w.count_item("meal") < meals_before)
+	if w.caravans.size() == 1:
+		var packed: int = 0
+		for k in w.caravans[0].cargo:
+			if k in ["meal", "smoked_meat", "berries", "corn", "cassava", "fish", "egg"]:
+				packed += int(w.caravans[0].cargo[k])
+		var days_n: int = int(C.DESTS["market"].get("days", 2))
+		_check("远征：口粮按人数与天数缩放", packed >= 2 * 2 * days_n)
 	# 存档往返（途中）
 	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
 	_check("远征：存档保留途中商队", w2.caravans.size() == 1

@@ -230,6 +230,10 @@ func _show_menu() -> void:
 	if hud != null:
 		hud.queue_free()
 		hud = null
+	# P1-21：退回主菜单必须停掉局内的雨声/战鼓，背景音乐回到和平曲
+	var sfx = get_node_or_null("/root/Sfx")
+	if sfx != null and sfx.has_method("on_return_to_menu"):
+		sfx.on_return_to_menu()
 	_close_overlays()
 	_show_screen(menu)
 
@@ -252,10 +256,14 @@ func _enter_game() -> void:
 		game_view = GameView.new()
 		add_child(game_view)
 	game_view.rebuild()
-	if hud == null:
-		hud = HUD.new()
-		hud.main = self
-		ui_layer.add_child(hud)
+	# P1-20：读档会再次进入这里。HUD 必须整体重建，否则旧子窗口、旧缓存签名与旧选中态
+	# 会残留在新世界上（表现是「读档后窗口还开着、信息卡显示上一局的死人」）。
+	if hud != null:
+		hud.queue_free()
+		hud = null
+	hud = HUD.new()
+	hud.main = self
+	ui_layer.add_child(hud)
 	if settings_win == null:
 		settings_win = SettingsWindow.new()
 		ui_layer.add_child(settings_win)

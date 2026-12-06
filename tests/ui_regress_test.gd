@@ -162,6 +162,8 @@ func _initialize() -> void:
 	await process_frame
 	main.saves_win._do_load(s.SLOT_AUTO)
 	await process_frame
+	# 读档会重建 HUD（P1-20），测试必须重新取引用
+	hud = main.hud
 	var sig_after := _file_sig(auto_path)
 	_check(sig_before == sig_after, "P0-07 读取自动存档前把它自己覆盖销毁了")
 	main.saves_win.close_win()

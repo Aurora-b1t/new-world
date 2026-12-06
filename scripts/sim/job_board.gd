@@ -1,6 +1,8 @@
 extends RefCounted
 ## 工作板：任务生成与认领（仅权威端）。
 
+const Health := preload("res://scripts/sim/health.gd")
+
 ## 弱引用持有 SimWorld：SimWorld → JobBoard 为强引用，反向必须弱引用，
 ## 否则 RefCounted 循环引用会让整张世界图（含 3,700+ 实体）永远无法释放。
 var _w_ref: WeakRef = null
@@ -26,7 +28,8 @@ const WORK_TYPES := {
 
 func rescan() -> void:
 	for id in jobs.keys():
-		if int(jobs[id].get("claimed", 0)) == 0:
+		# 玩家手动下达的任务（如「安葬于此」）不会被每秒重扫清掉
+		if int(jobs[id].get("claimed", 0)) == 0 and not bool(jobs[id].get("manual", false)):
 			jobs.erase(id)
 	_scan_blueprints()
 	_scan_decon()
@@ -49,6 +52,17 @@ func rescan() -> void:
 	_scan_stove_inv()
 
 func _add(type: String, target: int, cell: Vector2i, extra: Dictionary = {}) -> void:
+	# P1-10：同一目标/格子上已有同类任务（含已被认领的）就不再重复发布。
+	# rescan 每秒执行一次，旧实现不查重，正在施工的建筑会不断堆出重复工单，
+	# 认领后又被回收，形成「认领→中止→再认领」的空转。
+	for j in jobs.values():
+		if str(j.type) != type:
+			continue
+		if target != 0 and int(j.get("target", 0)) == target:
+			return
+		var jc = j.get("cell", null)
+		if jc != null and int(jc[0]) == cell.x and int(jc[1]) == cell.y:
+			return
 	var j := {"id": next_id, "type": type, "target": target, "cell": [cell.x, cell.y], "claimed": 0}
 	j.merge(extra, true)
 	jobs[next_id] = j
@@ -159,39 +173,30 @@ func _scan_cooking() -> void:
 			stoves.append(e)
 	if stoves.is_empty():
 		return
-	# 按灶台去重：已有 cook/butcher 任务在身（或被认领）的灶台不重复发布，
+	# 灶台去重：已有 cook/butcher 任务在身（或被认领）的灶台不重复发布，
 	# 否则 rescan 每秒全量补发会导致全员反复认领→中止→再认领的振荡
 	var busy := {}
 	for j in jobs.values():
 		if j.type == "cook" or j.type == "butcher":
 			busy[int(j.target)] = true
-	# 有工单配置的灶台：严格按玩家工单生产；没有工单的灶台仍走旧的全自动补给逻辑
-	var any_bill := false
+	# P1-04：
+	#   ① 按「每台灶」独立判定工单，不能因为有一台灶设了工单就让其余灶台全线停产；
+	#   ② 灶台没备料但地上有生食时也要发布烹饪任务——「取料」正是烹饪任务的第一阶段，
+	#      否则玩家给空灶台下了工单，厨师永远等不到派工（永久死锁）。
+	var have_raw_ground: bool = w.find_raw_food(Vector2(w.home)) != 0
 	for s in stoves:
-		if not s.bills.is_empty():
-			any_bill = true
-			break
-	if any_bill:
-		for s in stoves:
-			if busy.has(int(s.id)):
+		if busy.has(int(s.id)):
+			continue
+		var has_bill: bool = not s.bills.is_empty()
+		if has_bill:
+			if not _cook_bill_active(s):
 				continue
-			if _cook_bill_active(s) and _stove_raw_count(s) >= 5:
-				_add("cook", s.id, s.cell)
-	else:
-		if w.meals_count() < target:
-			# 只有存在生食来源（灶台已备料 ≥5 或地上有生食）才发布烹饪任务，
-			# 否则派去的人只能原地中止 → 空闲，下个周期又来：全员「空闲↔烹饪」
-			var have_raw := false
-			for s in stoves:
-				if _stove_raw_count(s) >= 5:
-					have_raw = true
-					break
-			if not have_raw and w.find_raw_food(Vector2(w.home)) != 0:
-				have_raw = true
-			if have_raw:
-				for s in stoves:
-					if not busy.has(int(s.id)):
-						_add("cook", s.id, s.cell)
+		else:
+			# 没有工单的灶台：仅在全村熟食不足时自动补给
+			if w.meals_count() >= target:
+				continue
+		if _stove_raw_count(s) >= 5 or have_raw_ground:
+			_add("cook", s.id, s.cell)
 	# 屠宰：有可屠宰尸体即可（每灶台一个）
 	if w.find_corpse(Vector2(w.home)) != 0:
 		for s in stoves:
@@ -243,7 +248,8 @@ func _pick_recipe(e) -> String:
 			if mode == "maintain":
 				var out_ok := true
 				for k in r0["out"]:
-					if w.count_item(k) + int(e.inv.get(k, 0)) >= int(bill.get("qty", 1)):
+					# count_item 已包含建筑库存，不能再加一次 e.inv（P1-05 双倍计数）
+					if w.count_item(k) >= int(bill.get("qty", 1)):
 						out_ok = false
 						break
 				if not out_ok:
@@ -262,7 +268,8 @@ func _pick_recipe(e) -> String:
 		var r: Dictionary = Defs.RECIPES[rid]
 		var ok := true
 		for k in r["in"]:
-			if w.count_item(k) + int(e.inv.get(k, 0)) < int(r["in"][k]):
+			# count_item 已包含建筑库存（含本台），不能重复叠加
+			if w.count_item(k) < int(r["in"][k]):
 				ok = false
 				break
 		if ok:
@@ -275,9 +282,10 @@ func _pick_recipe(e) -> String:
 	return ""
 
 ## 原料是否充足（不计产出上限：工单由玩家显式指定要产多少）
+## count_item 已统计全部地面堆 + 所有建筑库存，不能再加一次 e.inv（P1-05）
 func _can_craft(e, r: Dictionary) -> bool:
 	for k in r["in"]:
-		if w.count_item(k) + int(e.inv.get(k, 0)) < int(r["in"][k]):
+		if w.count_item(k) < int(r["in"][k]):
 			return false
 	return true
 
@@ -319,9 +327,22 @@ func _scan_haul() -> void:
 		# 人类尸体只走安葬流程，不进储物区
 		if e.item_id == "corpse_human":
 			continue
-		if w.stock_zones.has(e.cell):
-			continue
 		if int(e.count) <= int(e.reserved):
+			continue
+		# P1-06：库内物品也要能被重新搬运。
+		# 旧实现直接 `if stock_zones.has(cell): continue`，导致调整过滤器/优先级后，
+		# 以及食物腐坏成 rotten 之后，物品永远留在不合适的储物格里无人处理。
+		if w.stock_zones.has(e.cell):
+			var cur_ok: bool = w.stock_accepts(e.cell, str(e.item_id))
+			var cur_pri: int = int(w.stock_cfg.get(e.cell, {}).get("pri", 2))
+			var dst: Vector2i = w.find_stock_dest(e.item_id, int(e.count), e.cell, e.cell)
+			if dst == Vector2i(-1, -1):
+				continue
+			var dst_pri: int = int(w.stock_cfg.get(dst, {}).get("pri", 2))
+			# 当前格不再接受它 → 必须搬走；仍接受但存在更高优先级的库位 → 也可搬
+			if cur_ok and dst_pri <= cur_pri:
+				continue
+			_add("haul", e.id, e.cell)
 			continue
 		if w.find_stock_dest(e.item_id, int(e.count), e.cell) == Vector2i(-1, -1):
 			continue
@@ -338,8 +359,24 @@ func _scan_medical() -> void:
 		if p.downed and not in_bed_now:
 			_add("rescue", pid, p.cell)
 		# 受伤且未在治疗冷却 → 治疗
-		elif float(p.hp) < float(p.max_hp) * 0.75 and int(p.tended_until) <= w.t:
+		# P1-10：判据改为「生命不满 / 有流血 / 有感染 / 有病」，不再只看 hp<75%，
+		# 否则一个 76% 生命却在流血感染的殖民者永远不会被治疗。
+		elif int(p.tended_until) <= w.t and _needs_medical(p):
 			_add("tend", pid, p.cell)
+
+## 该殖民者是否需要医生（生命损失、流血、感染、疾病任一成立）
+func _needs_medical(p) -> bool:
+	if float(p.hp) < float(p.max_hp) * 0.75:
+		return true
+	if Health.bleeding(p) > 0.0 or Health.infected(p):
+		return true
+	if p.diseases != null and not p.diseases.is_empty():
+		return true
+	# 有未包扎的伤口也要处理（即使生命还高）
+	for inj in p.injuries:
+		if int(inj.get("band", 0)) == 0:
+			return true
+	return false
 
 func _scan_hunt() -> void:
 	for id in w.hunt_des:
@@ -424,25 +461,27 @@ func _scan_stove_inv() -> void:
 		var is_craft: bool = Defs.BUILDINGS[e.def_id].has("craft")
 		if not is_cook and not is_craft:
 			continue
-		# 工艺建筑：已研究配方的原料留在台内备料，其余搬走
+		# 工艺建筑：只保留「正在做/即将被自动选中」的配方原料，其余全部运回储物区
 		var keep := {}
-		if not e.bills.is_empty():
-			# 有工单时：只保留工单需要的原料
-			for bill in e.bills:
-				var brid := str(bill.get("recipe", ""))
-				if Defs.RECIPES.has(brid):
-					for k in Defs.RECIPES[brid]["in"]:
-						keep[k] = true
-		elif is_craft:
-			var order := {
-				"smoker": ["smoke"], "tannery": ["tan", "clothes", "leather_coat", "leather_armor"],
-				"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus",
-			"forge_breastplate", "forge_morion"],
-			}
-			for rid in order.get(str(e.def_id), []):
-				if w.tech_done(str(Defs.RECIPE_TECH.get(rid, ""))):
-					for k in Defs.RECIPES[rid]["in"]:
-						keep[k] = true
+		if is_cook:
+			# 灶台保留生食（烹饪原料）；熟食等其它物品照常入库
+			for k in Defs.RAW_FOODS:
+				keep[str(k)] = true
+		for bill in e.bills:
+			if bool(bill.get("paused", false)):
+				continue
+			var brid := str(bill.get("recipe", ""))
+			if Defs.RECIPES.has(brid):
+				for k in Defs.RECIPES[brid]["in"]:
+					keep[str(k)] = true
+		if e.bills.is_empty() and is_craft:
+			# P1-05：无工单的工艺台不再死守整套自动配方原料。
+			# 旧实现把皮革/生肉等原料长期锁在台内，别的工位（锻炉制弩、熏制台）永远取不到，
+			# 于是「备料→找不到原料→中止」每秒循环。这里只保留当前自动选中的那一份配方原料。
+			var auto_rid := _pick_recipe(e)
+			if Defs.RECIPES.has(auto_rid):
+				for k in Defs.RECIPES[auto_rid]["in"]:
+					keep[str(k)] = true
 		for k in e.inv.keys():
 			if int(e.inv[k]) <= 0:
 				continue
@@ -464,7 +503,9 @@ func acquire(p, work: String) -> Dictionary:
 		if int(j.claimed) != 0 or not types.has(j.type):
 			continue
 		# 此前寻路失败的目标：短时间内不再认领，避免原地反复中止卡死
-		if int(fails.get("t%d" % int(j.target), 0)) > now:
+		# P1-10：target==0 的任务没有 "t0" 键，不能因为格子坐标以外的原因被连坐
+		var jtgt: int = int(j.get("target", 0))
+		if jtgt != 0 and int(fails.get("t%d" % jtgt, 0)) > now:
 			continue
 		if j.has("cell") and int(fails.get("c%d,%d" % [int(j.cell[0]), int(j.cell[1])], 0)) > now:
 			continue

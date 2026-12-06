@@ -62,15 +62,32 @@ static func floor_ratio(w, c: Vector2i, max_cells := 24) -> float:
 		return 0.0
 	return float(floored) / float(total)
 
-## 阴凉储藏室：封闭房间且至少一面石墙 → 食物腐败速度减半（地窖/储藏室的雏形）
+## 阴凉储藏室：整间封闭房间的任意一面墙是石制 → 食物腐败速度减半
+## （P2：原先只检查紧邻 4 格，3×3 以上的石屋中心永远不算地窖）
 static func is_cellar(w, c: Vector2i) -> bool:
 	var room: Dictionary = w.room_at(c, 48)
 	if not bool(room.get("enclosed", false)):
 		return false
-	for d in w.ORTHO:
-		var b = w.bld_at(c + d)
-		if b != null and b.state == "ok" and str(b.def_id).contains("stone"):
-			return true
+	var seen := {}
+	var queue: Array = [c]
+	seen[c] = true
+	while not queue.is_empty():
+		var cur: Vector2i = queue.pop_front()
+		for d in w.ORTHO:
+			var n: Vector2i = cur + d
+			var b = w.bld_at(n)
+			if b != null and b.state == "ok" and str(b.def_id).contains("stone"):
+				return true
+			if not w.in_bounds(n) or seen.has(n):
+				continue
+			if not w.terrain_passable(n) or w.block_cell.has(n):
+				continue
+			var bb = w.bld_at(n)
+			if bb != null and bb.state == "ok" \
+					and not bool(Defs.BUILDINGS[bb.def_id].get("passable", false)):
+				continue
+			seen[n] = true
+			queue.append(n)
 	return false
 
 ## 某格附近是否有已铺装的地板（卧室铺装判定；地板独立成层后直接查地板表）

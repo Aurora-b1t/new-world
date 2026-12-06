@@ -20,26 +20,39 @@ static func exec_op(w, cmd: Dictionary) -> void:
 	var op: String = cmd.get("op", "")
 	match op:
 		"build":
-			var bdef: Dictionary = Defs.BUILDINGS.get(cmd.get("def", ""), {})
+			# P1-12：指令校验——缺 def / def 非法 / cells 不是数组都直接丢弃，
+			# 否则异常或恶意包会让主机在读 Defs.BUILDINGS[...] 时空指针崩溃
+			var build_def := str(cmd.get("def", ""))
+			if not Defs.BUILDINGS.has(build_def):
+				return
+			if typeof(cmd.get("cells", null)) != TYPE_ARRAY:
+				return
+			var bdef: Dictionary = Defs.BUILDINGS[build_def]
 			if not w.tech_done(str(bdef.get("tech", ""))):
 				w.push_event("尚未研究「%s」，无法建造 %s。" % [Defs.RESEARCH[bdef.tech].name, bdef.name], "danger", false)
 				return
 			for c in cmd.cells:
+				if typeof(c) != TYPE_ARRAY or (c as Array).size() < 2:
+					continue
 				var cell := Vector2i(int(c[0]), int(c[1]))
-				if not w.can_build_at(cell, str(cmd.get("def", ""))):
+				if not w.can_build_at(cell, build_def):
 					continue
 				var is_floor_new: bool = bool(bdef.get("floor", false))
 				if is_floor_new:
-					# 重铺地板：替换该格旧地板；普通建筑保留（地板铺在建筑下方）
+					# 重铺地板：替换该格旧地板，并返还一半材料（原先直接删掉、零返料）
 					var old_f = w.floor_at(cell)
 					if old_f != null:
+						for ik in Defs.BUILDINGS.get(str(old_f.def_id), {}).get("cost", {}):
+							var back: int = int(Defs.BUILDINGS[old_f.def_id].cost[ik]) / 2
+							if back > 0:
+								w.add_item(str(ik), back, cell)
 						w.remove_entity(old_f)
 				else:
 					# 覆盖旧建筑（地板独立成层，不在这里删除）
 					var old_b = w.bld_at(cell)
 					if old_b != null:
 						w.remove_entity(old_b)
-				w.spawn_building(cmd.def, cell, false)
+				w.spawn_building(build_def, cell, false)
 		"cancel_bp":
 			for id in cmd.ids:
 				var b = w.entities.get(int(id))
@@ -201,6 +214,9 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					rr.title = "归化者"
 					rr.ai_role = ""
 					rr.governor = false
+					# P1-11：招降后必须清掉「离场」状态，否则新殖民者永远不可点选/不可指挥
+					rr.leaving = false
+					rr.order_cell = Vector2i(-1, -1)
 					rr.priorities = {}
 					for work in Defs.WORKS:
 						rr.priorities[str(work)] = 2
@@ -424,6 +440,13 @@ static func exec_op(w, cmd: Dictionary) -> void:
 								and w.entities.has(int(b8.bed_owner)) \
 								and int(w.entities[b8.bed_owner].bed_id) == int(b8.id):
 							w.entities[b8.bed_owner].bed_id = 0
+						# P1-11：床上有别人睡着时必须先清 bed_user，
+						# 否则床永远显示「占用」，新人睡不进去、旧人也无法再入睡。
+						if int(b8.bed_user) != 0 and int(b8.bed_user) != int(pab.id):
+							var prev = w.entities.get(int(b8.bed_user))
+							if prev != null and prev.etype == "pawn" and int(prev.bed_id) == int(b8.id):
+								prev.bed_id = 0
+							b8.bed_user = 0
 						w.release_bed(pab)
 						b8.bed_owner = pab.id
 						pab.bed_id = bid
@@ -515,11 +538,13 @@ static func exec_op(w, cmd: Dictionary) -> void:
 				p7.job = {"type": "equip", "target": int(cmd.item), "stage": "goto"}
 		"bury_here":
 			# 玩家手动指定尸体→坟墓（殖民者会自动接手安葬任务）
-			var corpse_id := int(cmd.corpse)
-			var grave_id := int(cmd.grave)
+			var corpse_id := int(cmd.get("corpse", 0))
+			var grave_id := int(cmd.get("grave", 0))
 			if w.entities.has(corpse_id) and w.entities.has(grave_id) \
-					and w.entities[corpse_id].item_id == "corpse_human" \
-					and w.entities[grave_id].etype == "bld" and not w.entities[grave_id].used:
+					and str(w.entities[corpse_id].item_id) == "corpse_human" \
+					and w.entities[grave_id].etype == "bld" \
+					and bool(Defs.BUILDINGS[w.entities[grave_id].def_id].get("grave", false)) \
+					and not w.entities[grave_id].used:
 				var has_job := false
 				for j in w.board.jobs.values():
 					if str(j.type) == "bury" and int(j.target) == corpse_id:
@@ -527,20 +552,26 @@ static func exec_op(w, cmd: Dictionary) -> void:
 						break
 				if not has_job:
 					var ccell: Vector2i = w.entities[corpse_id].cell
+					# manual=true：rescan 不会把玩家手动下的安葬令当成过期任务删掉
 					w.board.jobs[w.board.next_id] = {"id": w.board.next_id, "type": "bury", "target": corpse_id,
-						"cell": [ccell.x, ccell.y], "claimed": 0, "grave": grave_id,
+						"cell": [ccell.x, ccell.y], "claimed": 0, "grave": grave_id, "manual": true,
 						"who": str(w.entities[corpse_id].get_meta("who", "逝者"))}
 					w.board.next_id += 1
 
 
 static func _do_trade(w, cmd: Dictionary) -> void:
+	# P1-12：恶意/异常包可能缺字段，全部用 get 并做类型校验，避免主机崩溃
 	var m = w.entities.get(int(cmd.get("merchant", 0)))
 	if m == null or m.etype != "pawn" or int(m.faction) != 2:
 		return
-	var give: String = str(cmd.give)
-	var get_: String = str(cmd.get("get"))
-	var gn: int = int(cmd.give_n)
-	var qn: int = int(cmd.get_n)
+	if not (cmd.has("give") and cmd.has("get") and cmd.has("give_n") and cmd.has("get_n")):
+		return
+	var give: String = str(cmd.get("give", ""))
+	var get_: String = str(cmd.get("get", ""))
+	var gn: int = int(cmd.get("give_n", 0))
+	var qn: int = int(cmd.get("get_n", 0))
+	if not Defs.ITEMS.has(give) or not Defs.ITEMS.has(get_) or gn <= 0 or qn <= 0:
+		return
 	# 动态货单校验：只接受该商人当前挂出的交易（防止旧 UI/作弊指令凭空造物）
 	if not m.trade_offers.is_empty():
 		var matched := false

@@ -19,6 +19,7 @@ var ambient_player: AudioStreamPlayer = null
 var _ambient_streams := {}
 var _ambient_kind := ""
 var _fx_last := {}
+var _music_tw: Tween = null
 
 func _ready() -> void:
 	_ensure_bus("Music")
@@ -84,31 +85,38 @@ func set_music_scene(scene: String) -> void:
 	_music_scene = scene
 	if music_player == null or _silent() or not AppSettings.audio_music:
 		if music_player != null:
+			# 静音/headless 下也要真正换曲，而不是只改状态字符串
+			if _music_tw != null and _music_tw.is_valid():
+				_music_tw.kill()
 			music_player.stream = _music_streams[scene]
 		return
-	var tw := create_tween()
-	tw.tween_property(music_player, "volume_db", -40.0, 0.7)
-	tw.tween_callback(func() -> void:
+	# P1-21：切歌必须杀掉上一段淡入淡出，否则旧 tween 的回调会把流回滚成上一首
+	if _music_tw != null and _music_tw.is_valid():
+		_music_tw.kill()
+	_music_tw = create_tween()
+	_music_tw.tween_property(music_player, "volume_db", -40.0, 0.7)
+	_music_tw.tween_callback(func() -> void:
 		music_player.stream = _music_streams[scene]
 		music_player.volume_db = -40.0
 		music_player.play())
-	tw.tween_property(music_player, "volume_db", -6.0, 1.1)
+	_music_tw.tween_property(music_player, "volume_db", -6.0, 1.1)
 
 func music_scene() -> String:
 	return _music_scene
 
 # ---------------------------------------------------------------- 音量/开关
 func apply_audio() -> void:
-	# Master 由 AppSettings 控制；这里只负责 Music/Ambient/SFX 三个子总线
-	var m: float = AppSettings.audio_master
+	# Master 由 AppSettings 控制；这里只负责 Music/Ambient/SFX/UI 四个子总线。
+	# P1-21：子总线已 send 到 Master，若这里再乘一次 audio_master 就是双重衰减
+	# （主音量为 50% 时实际只剩 -12dB）。因此子总线只应用各自的相对音量。
 	var music_mul: float = AppSettings.audio_music_volume if AppSettings.audio_music else 0.0
 	var amb_mul: float = AppSettings.audio_ambient_volume if AppSettings.audio_ambient else 0.0
 	var sfx_mul: float = AppSettings.audio_sfx_volume
 	var ui_mul: float = AppSettings.audio_ui_volume if AppSettings.audio_ui else 0.0
-	_set_bus_gain("Music", m * music_mul)
-	_set_bus_gain("Ambient", m * amb_mul)
-	_set_bus_gain("SFX", m * sfx_mul)
-	_set_bus_gain("UI", m * ui_mul)
+	_set_bus_gain("Music", music_mul)
+	_set_bus_gain("Ambient", amb_mul)
+	_set_bus_gain("SFX", sfx_mul)
+	_set_bus_gain("UI", ui_mul)
 	_sync_music_playback()
 
 func _set_bus_gain(bus_name: String, gain: float) -> void:
@@ -182,6 +190,14 @@ func set_ambience_for(w) -> void:
 		_ambient_kind = kind
 		ambient_player.stream = _ambient_streams[kind]
 		_sync_ambient_playback()
+
+## 退回主菜单：停掉雨声/战鼓等局内环境音，背景音乐回到和平曲（P1-21）
+func on_return_to_menu() -> void:
+	_ambient_kind = ""
+	if ambient_player != null:
+		ambient_player.stop()
+		ambient_player.stream = null
+	set_music_scene("peace")
 
 func ensure_ambient(kind: String) -> void:
 	if _ambient_streams.has(kind):

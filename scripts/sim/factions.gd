@@ -117,11 +117,17 @@ static func rel01(v: float) -> float:
 static func pick_raider_faction(w) -> String:
 	ensure(w)
 	var pool: Array = []
-	pool.append(["serpent", 6])
+	# P1-08：关系升到中立/友善/同盟（≥ -30）的部族必须退出袭击池，
+	# 否则玩家花资源把羽蛇部族经营到 +100，照样天天被他们打。
+	if rel(w, "serpent") < -30.0:
+		pool.append(["serpent", 6])
 	if rel(w, "tribe") < -30.0:
 		pool.append(["tribe", 3])
 	if met(w, "spanish") and rel(w, "spanish") < -40.0:
 		pool.append(["spanish", 2])
+	if pool.is_empty():
+		# 没有敌对派系：返回空串，由调用方按「无主匪帮」处理
+		return ""
 	var total := 0
 	for p in pool:
 		total += int(p[1])
@@ -130,7 +136,7 @@ static func pick_raider_faction(w) -> String:
 		roll -= int(p[1])
 		if roll <= 0:
 			return str(p[0])
-	return "serpent"
+	return str(pool[0][0])
 
 ## 商品池：派系专长
 const TRADE_POOLS := {

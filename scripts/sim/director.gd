@@ -136,6 +136,8 @@ static func spawn_raid(w) -> void:
 	if base == Vector2i(-1, -1):
 		return
 	var fid := Factions.pick_raider_faction(w)
+	# P1-08：没有敌对派系时（全部中立/友善），来袭者是无主匪帮，不挂任何派系名
+	var raider_name: String = "无主匪帮" if fid == "" else Factions.name_of(fid)
 	for i in n:
 		var c: Vector2i = w.find_nearby_passable(base + Vector2i(w.rng.randi_range(-2, 2), w.rng.randi_range(-2, 2)), 3)
 		if c == Vector2i(-1, -1):
@@ -159,7 +161,7 @@ static func spawn_raid(w) -> void:
 		w.adopt_entity(p)
 	var suffix: String = "（风暴掩护下，来势汹汹！）" if w.season == "storm" else ""
 	w.push_event("第%d天 %s — %d名%s的袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n,
-		Factions.name_of(fid), _dir_text(w, base), suffix], "danger")
+		raider_name, _dir_text(w, base), suffix], "danger")
 	w.apply_mood_all("袭击的恐惧", -8.0, 0.5)
 
 ## 海岸残部：失事船队登陆，开启西班牙派系外交
@@ -178,10 +180,13 @@ static func minor_event(w) -> void:
 		_shipwreck(w)
 		return
 	# 部落外交：商人更常到访（挤占遗落补给的份额）
-	var trader_cut := 0.62 if w.tech_done("x_diplo") else 0.54
+	# P1-08：旧判据 `elif r < 0.54 and not x_diplo` 把 trader_cut=0.54 整段吞掉，
+	# 未研究外交前自然商人的概率恒为 0%。改为显式区间：补给 0.34–0.40，商人 0.40–0.50。
+	var trader_cut := 0.62 if w.tech_done("x_diplo") else 0.50
+	var supply_cut := 0.34 if w.tech_done("x_diplo") else 0.40
 	if r < 0.34 and w.colonists.size() < 9:
 		_survivor(w)
-	elif r < 0.54 and not w.tech_done("x_diplo"):
+	elif r < supply_cut:
 		_supply(w)
 	elif r < trader_cut:
 		_trader(w)

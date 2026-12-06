@@ -1049,12 +1049,18 @@ func _test_bedroom_quality() -> void:
 	var bc: Vector2i = w.find_nearby_passable(w.home + Vector2i(-4, -4), 3)
 	_check("卧室：床位可用", bc != Vector2i(-1, -1))
 	var bed = w.spawn_building("bed", bc, true)
+	# 门必须开在正对床的正交方向：斜向开门在两个正交邻格都是墙时根本走不进去，
+	# 那会让整间卧室不可达（旧实现靠「走进不去的床直接瞬移」掩盖了这个问题）。
+	var door_off := Vector2i(1, 0)
+	for d in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]:
+		if w.can_build_at(bc + d):
+			door_off = d
+			break
 	for d in [Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1),Vector2i(1,1),Vector2i(-1,-1),Vector2i(1,-1),Vector2i(-1,1)]:
 		var wc: Vector2i = bc + d
-		if wc == bc + Vector2i(1, 1):
-			var dc: Vector2i = wc
-			if w.can_build_at(dc):
-				w.spawn_building("door_wood", dc, true)
+		if wc == bc + door_off:
+			if w.can_build_at(wc):
+				w.spawn_building("door_wood", wc, true)
 			continue
 		if w.can_build_at(wc):
 			w.spawn_building("wall_wood", wc, true)

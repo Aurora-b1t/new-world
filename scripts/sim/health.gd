@@ -121,13 +121,10 @@ static func tick(w, p) -> bool:
 		return true
 	ensure(p)
 	var dt: float = 0.1
-	# 1) 流血
+	# 1) 流血（包扎已在 bandage() 里把残余流血乘过系数，这里不再二次衰减）
 	var bleed_total := 0.0
 	for inj in p.injuries:
-		if int(inj.get("band", 0)) == 0:
-			bleed_total += float(inj.get("bleed", 0.0))
-		else:
-			bleed_total += float(inj.get("bleed", 0.0)) * 0.06
+		bleed_total += float(inj.get("bleed", 0.0))
 	if bleed_total > 0.0:
 		p.hp = float(p.hp) - bleed_total * dt
 		if p.hp <= 0.0:
@@ -137,6 +134,8 @@ static func tick(w, p) -> bool:
 	# 2) 伤口愈合 / 感染 / 免疫
 	var keep: Array = []
 	var resting: bool = bool(p.sleeping) or bool(p.downed)
+	_tick_immunity(w, p, dt, resting)
+	var imm: float = clampf(float(p.immunity), 0.0, 1.0)
 	for inj in p.injuries:
 		var heal_rate: float = 0.0022
 		if int(inj.get("band", 0)) > 0:
@@ -144,28 +143,45 @@ static func tick(w, p) -> bool:
 		if resting:
 			heal_rate *= 1.4
 		inj["sev"] = float(inj.get("sev", 0.0)) - heal_rate * dt
-		# 感染：包扎与休息提升免疫，感染值过高会持续掉血
+		# 感染-免疫竞赛（P1-03）：
+		#   未包扎伤口会持续恶化，包扎后靠免疫系统压制；
+		#   高感染会持续掉血，>0.9 时致死分支才真正可达。
 		var inf: float = float(inj.get("inf", 0.0))
 		if inf > 0.0:
 			var band: int = int(inj.get("band", 0))
-			var gain: float = 0.0008 if band >= 2 else 0.0003
-			if resting:
-				gain *= 1.5
-			if band >= 3:
-				gain += 0.0006
-			inf = maxf(0.0, inf - gain * dt)
+			var grow := 0.0
+			var cure := 0.0
+			match band:
+				0:
+					grow = 0.012 * (1.0 - imm)
+				1:
+					grow = 0.005 * (1.0 - imm)
+				2:
+					grow = 0.0005 * (1.0 - imm)
+					cure = 0.006 * (0.35 + imm)
+				_:
+					grow = 0.0
+					cure = 0.012 * (0.40 + imm)
+			inf = clampf(inf + (grow - cure) * dt, 0.0, 1.2)
 			if inf > 0.9:
-				p.hp = float(p.hp) - 0.06 * dt
+				p.hp = float(p.hp) - 0.08 * dt
 				if p.hp <= 0.0:
 					w.push_event("%s 因伤口感染而亡。" % p.display_name(), "danger")
 					w.on_pawn_death(p, null)
 					return true
+			elif inf > 0.6:
+				# 高热：持续消耗体力
+				p.hp = float(p.hp) - 0.02 * dt
+			if inf <= 0.0:
+				inf = 0.0
 			inj["inf"] = inf
 		if float(inj.get("sev", 0.0)) > 0.02:
 			keep.append(inj)
 	p.injuries = keep
-	# 3) 部位缓慢恢复（残废部位不会自愈）
+	# 3) 部位缓慢恢复（残废部位不会自愈；装了义肢的部位也不会自己长回 100%）
 	for part in PARTS:
+		if p.prosthetics.has(part):
+			continue
 		var cur: float = float(p.health_parts.get(part, 0.0))
 		var mhp: float = float(PART_MAX[part])
 		if cur > 0.0 and cur < mhp:
@@ -192,6 +208,35 @@ static func tick(w, p) -> bool:
 	return false
 
 # ---------------------------------------------------------------- 治疗
+## 免疫值演进（感染竞赛的另一半）：休息/吃饱时上升，饥饿时下降
+static func _tick_immunity(_w, p, dt: float, resting: bool) -> void:
+	if p.immunity == null:
+		p.immunity = 0.0
+	var gain := 0.0
+	if float(p.hunger) < 30.0:
+		gain = -0.0006
+	elif resting or (float(p.hunger) > 55.0 and float(p.hp) > float(p.max_hp) * 0.5):
+		gain = 0.0012
+	else:
+		gain = 0.0004
+	p.immunity = clampf(float(p.immunity) + gain * dt, 0.0, 1.0)
+
+## 是否允许「自然回血」：有出血/感染/疾病/挨饿时一律不回血。
+## 旧实现里日常回血 +0.02/tick > 单伤口失血，导致伤病与流血系统形同虚设（P1-03）。
+static func can_heal_naturally(p) -> bool:
+	if p == null:
+		return false
+	# 只有「未包扎的流血」才阻止自然回血；包扎过的伤口允许慢慢长好
+	if unbanded_bleeding(p) > 0.0:
+		return false
+	if infected(p):
+		return false
+	if p.diseases != null and not p.diseases.is_empty():
+		return false
+	if float(p.hunger) < 25.0:
+		return false
+	return true
+
 ## 包扎：优先处理流血最严重的未包扎伤口。quality: 1 徒手 / 2 草药 / 3 药剂
 static func bandage(p, quality := 2, medical_skill := 0) -> Dictionary:
 	ensure(p)
@@ -244,10 +289,15 @@ static func add_disease(p, name: String, days: float) -> void:
 static func bleeding(p) -> float:
 	var total := 0.0
 	for inj in p.injuries:
+		total += float(inj.get("bleed", 0.0))
+	return total
+
+## 未包扎伤口的流血量（用于「是否允许自然回血」判定：包扎后即可缓慢自愈）
+static func unbanded_bleeding(p) -> float:
+	var total := 0.0
+	for inj in p.injuries:
 		if int(inj.get("band", 0)) == 0:
 			total += float(inj.get("bleed", 0.0))
-		else:
-			total += float(inj.get("bleed", 0.0)) * 0.06
 	return total
 
 static func injured(p) -> bool:
@@ -270,20 +320,24 @@ static func disabled_parts(p, limb_prefix := "") -> int:
 	return n
 
 ## 尚未安装义肢的残废部位（外科手术可处理）
+## P2：只有四肢能装义肢；躯干/头部残废不能用「护眼罩」搪塞过去。
 static func missing_limbs(p) -> Array:
 	var out: Array = []
 	for part in PARTS:
+		if not (str(part).begins_with("l_arm") or str(part).begins_with("r_arm")
+				or str(part).begins_with("l_leg") or str(part).begins_with("r_leg")):
+			continue
 		if float(p.health_parts.get(part, 0.0)) <= 0.0 and not p.prosthetics.has(part):
 			out.append(part)
 	return out
 
-## 部位对应的义肢类型
+## 部位对应的义肢类型（非四肢返回空串 = 不可装义肢）
 static func prosthetic_for(part: String) -> String:
 	if str(part).begins_with("l_leg") or str(part).begins_with("r_leg"):
 		return "wooden_leg"
 	if str(part).begins_with("l_arm") or str(part).begins_with("r_arm"):
 		return "iron_hook"
-	return "eye_patch"
+	return ""
 
 static func prosthetic_name(kind: String) -> String:
 	match str(kind):
@@ -299,9 +353,12 @@ static func prosthetic_name(kind: String) -> String:
 static func install_prosthetic(p, part: String) -> bool:
 	if not (part in PARTS):
 		return false
+	var kind: String = prosthetic_for(part)
+	if kind == "":
+		return false  # 躯干/头部不可装义肢
 	if float(p.health_parts.get(part, 0.0)) > 0.0 or p.prosthetics.has(part):
 		return false
-	p.prosthetics[part] = prosthetic_for(part)
+	p.prosthetics[part] = kind
 	# 义肢让部位恢复到 35% 生命（不再算全残）
 	p.health_parts[part] = float(PART_MAX[part]) * 0.35
 	return true

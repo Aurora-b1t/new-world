@@ -96,6 +96,8 @@ func set_master_volume(v: float) -> void:
 
 func set_ui_sfx(on: bool) -> void:
 	audio_ui = on
+	# P1-21：原先只改字段不应用，关闭后再打开界面音效永远无声
+	apply_audio()
 	save_settings()
 	changed.emit("ui_sfx")
 

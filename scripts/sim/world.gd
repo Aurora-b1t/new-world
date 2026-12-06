@@ -310,7 +310,9 @@ func generate(p_seed: int) -> void:
 		add_item(str(item), int(bio.start_extra[item]), home + Vector2i(2, 1))
 	push_event("远征队走出密林，在%s扎营（%s）。" % [
 		str(bio.get("name", "雨林")), str(diff.get("name", "荒野求生"))], "info")
-	record_history()
+	# 开局自动选一项最便宜的可研究科技；统计快照留给 Session 在殖民者生成后再记录
+	# （原先在生成殖民者之前调用，第 1 天快照恒为 pop: 0）
+	_auto_research_target()
 
 func _noise_field(p_seed: int, grid_n: int) -> Array:
 	var gr: Array = []
@@ -408,7 +410,16 @@ func pawn_can_enter(c: Vector2i, p) -> bool:
 func animal_can_enter(c: Vector2i) -> bool:
 	if not terrain_passable(c):
 		return false
-	if block_cell.has(c) or bld_cell.has(c):
+	if block_cell.has(c):
+		return false
+	var b = bld_at(c)
+	if b != null:
+		if b.state == "bp":
+			return true  # 蓝图不挡路
+		var def: Dictionary = Defs.BUILDINGS[b.def_id]
+		# P2/城防：陷阱、尖桩阵不是实体路障，野兽可以踩上去（否则永远不触发陷阱）
+		if bool(def.get("trap", false)) or bool(def.get("spike", false)):
+			return true
 		return false
 	return true
 
@@ -446,8 +457,23 @@ func _non_bld_blocked(c: Vector2i) -> bool:
 		return true
 	return bool(Defs.BUILDINGS[b.def_id].get("passable", false))
 
-func find_nearby_passable(center: Vector2i, radius: int) -> Vector2i:
-	if terrain_passable(center):
+## 最近的可站立格（P1-09：必须避开树木/巨石等阻挡格与不可通行建筑，
+## 否则动物会被刷在树上永久瘫痪、建墙后的「把人挤出格」也会返回原格成为空操作）
+func find_nearby_passable(center: Vector2i, radius: int, avoid_obstacles := true) -> Vector2i:
+	var ok := func(c: Vector2i) -> bool:
+		if not terrain_passable(c):
+			return false
+		if not avoid_obstacles:
+			return true
+		if block_cell.has(c):
+			return false
+		var b = bld_at(c)
+		if b != null and b.state == "ok" \
+				and not bool(Defs.BUILDINGS[b.def_id].get("passable", false)) \
+				and not bool(Defs.BUILDINGS[b.def_id].get("door", false)):
+			return false
+		return true
+	if ok.call(center):
 		return center
 	for r in range(1, radius + 1):
 		for dy in range(-r, r + 1):
@@ -455,7 +481,7 @@ func find_nearby_passable(center: Vector2i, radius: int) -> Vector2i:
 				if absi(dx) != r and absi(dy) != r:
 					continue
 				var c := clamp_cell(center + Vector2i(dx, dy))
-				if terrain_passable(c):
+				if ok.call(c):
 					return c
 	return Vector2i(-1, -1)
 
@@ -974,8 +1000,14 @@ func remove_entity(e) -> void:
 	board.release_for(e.id)
 
 func spawn_animal(species: String, c: Vector2i):
+	# P1-09：动物不能刷在树/石/墙里，否则整局瘫痪在原地
+	var cell: Vector2i = c
+	if not animal_can_enter(cell):
+		cell = find_nearby_passable(cell, 6)
+		if cell == Vector2i(-1, -1):
+			return null
 	var a = AnimalC.new()
-	a.setup_animal(new_id(), species, c)
+	a.setup_animal(new_id(), species, cell)
 	entities[a.id] = a
 	dynamic_ids[a.id] = true
 	_track_entity(a)
@@ -1078,6 +1110,9 @@ func spawn_colonist(pdata: Dictionary, c: Vector2i):
 	colonists.append(p.id)
 	if p.governor:
 		governor = p
+	# 第 1 天统计快照：必须在殖民者就位之后记录，否则人口恒为 0
+	if history.is_empty():
+		record_history()
 	return p
 
 # ---------------------------------------------------------------- 查询
@@ -1148,9 +1183,14 @@ func count_faction(f: int) -> int:
 func find_free_bed(from_cell: Vector2i):
 	return find_free_bed_ex(from_cell, 0)
 
+## 找最近的空床。P1-11：优先只返回「从 from_cell 真的走得到」的床，
+## 免得睡着的人选了不可达的床（旧实现会把他瞬移过去穿墙）。
+## 若全都不通，退回最近的那张（调用方会再判定，走不到就地睡）。
 func find_free_bed_ex(from_cell: Vector2i, exclude_owner: int):
 	var best = null
 	var bd := 1 << 30
+	var fallback = null
+	var fbd := 1 << 30
 	for e in bld_list:
 		if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("bed", false)):
 			if e.bed_owner != 0 and e.bed_owner != exclude_owner:
@@ -1158,9 +1198,16 @@ func find_free_bed_ex(from_cell: Vector2i, exclude_owner: int):
 			if e.bed_user != 0:
 				continue  # 此刻有人占用（睡着/被抬上床）
 			var dd: int = absi(e.cell.x - from_cell.x) + absi(e.cell.y - from_cell.y)
+			if dd < fbd:
+				fbd = dd
+				fallback = e
+			if not _region_reachable(from_cell, e.cell, 0):
+				continue
 			if dd < bd:
 				bd = dd
 				best = e
+	if best == null:
+		return fallback
 	return best
 
 ## 认领床铺：每张床对应一人；认领后他人不再使用，除非该人转床或死亡
@@ -1393,11 +1440,13 @@ func stock_region(c: Vector2i, max_cells := 600) -> Array:
 			queue.append(n)
 	return out
 
-func find_stock_dest(item_id: String, n: int, from: Vector2i) -> Vector2i:
+func find_stock_dest(item_id: String, n: int, from: Vector2i, avoid := Vector2i(-1, -1)) -> Vector2i:
 	var best := Vector2i(-1, -1)
 	var best_key := -1e18
 	# 优先级（紧急>重要>普通>低）优先，其次「归堆/空格/混放」，最后取最近
 	for c in stock_zones:
+		if avoid.x >= 0 and c == avoid:
+			continue  # 已在库内的物品重新搬运时，不要把同一格当成目的地
 		if not stock_accepts(c, item_id):
 			continue
 		var cell_items: Dictionary = item_index.get(c, {})
@@ -1650,6 +1699,9 @@ func set_research_target(tech: String) -> void:
 
 ## 研究工作量的累积入口：达标即解锁并自动选择下一项
 func add_research_points(n: float) -> void:
+	# P2：没有研究目标时先自动选一项，避免斥候/遗迹带回的研究点被直接丢弃
+	if research_target == "" or research_done.has(research_target):
+		_auto_research_target()
 	if research_target == "" or research_done.has(research_target):
 		return
 	research_prog[research_target] = research_progress(research_target) + n
@@ -1708,8 +1760,8 @@ func check_trap(target) -> void:
 		return
 	if not bool(def.get("trap", false)):
 		return
-	# 一次性陷阱：只对敌对者生效（自己人不会踩响）
-	if target.etype == "pawn" and int(target.faction) == 0:
+	# 一次性陷阱：只对敌对者生效（自己人不会踩响，部落商人也不该被自家陷阱扎伤）
+	if target.etype == "pawn" and int(target.faction) in [0, 2]:
 		return
 	remove_entity(b)
 	if target.etype == "pawn":
@@ -1927,7 +1979,10 @@ func on_pawn_death(p, _attacker = null) -> void:
 	if not p.carried.is_empty():
 		add_item(p.carried[0], int(p.carried[1]), p.cell)
 	if not p.job.is_empty():
-		board.release_for(p.job.get("target", 0))
+		# P2：原先用 release_for(target) —— target==0 的任务（灭火/播种/捕鱼）会被整批误删。
+		# 改为只释放这个 pawn 自己认领的那一条。
+		release_job(p)
+		p.job = {}
 	var corpse = spawn_item("corpse_human", 1, p.cell)
 	corpse.set_meta("who", str(p.pname))
 	remove_entity(p)
@@ -1951,9 +2006,12 @@ func on_pawn_death(p, _attacker = null) -> void:
 		for e2 in entities.values():
 			if e2 != null and e2.etype == "pawn" and not e2.dead:
 				e2.rels.erase(p.id)
-		if colonists.is_empty():
+		# P1-07：还有在外的远征队时不能直接判负——留守者阵亡但队伍还在，殖民地不算陷落
+		if colonists.is_empty() and caravans.is_empty():
 			over = true
 			push_event("殖民地陷落了……", "danger")
+		elif colonists.is_empty():
+			push_event("留守的殖民者全部阵亡，殖民地只剩在外远征队……", "danger")
 	elif int(p.faction) == 1:
 		stats["raiders_slain"] = int(stats.get("raiders_slain", 0)) + 1
 		Factions.on_raider_killed(self, str(p.faction_id))
@@ -2019,6 +2077,8 @@ func finish_construct(b) -> void:
 		apply_mood_all("点燃归途之火", 12.0, 1.0)
 		push_event("帝国信标燃起了狼烟——方圆百里都能看到！帝国的斥候很快就会把这里标进海图……", "info")
 	push_event("%s 建造完成。" % Defs.BUILDINGS[b.def_id].name, "info", false)
+	# 建造完成音效（渲染层消费 fx 队列时播放）
+	push_fx({"k": "build", "a": Vector2(b.cell) + Vector2(0.5, 0.5)})
 
 func finish_chop(tr) -> void:
 	add_item("wood", rng.randi_range(8, 13), tr.cell)
@@ -2130,7 +2190,14 @@ func _bill_progress(b, rid: String) -> void:
 	for bill in b.bills:
 		if str(bill.get("recipe", "")) != rid:
 			continue
-		if str(bill.get("mode", "forever")) == "times":
+		# P2：只推进「真正在跑」的那条工单。原先会命中最前面的暂停工单或已满次数的
+		# times 工单，导致后面同配方的工单永远不增长（无限运行）。
+		if bool(bill.get("paused", false)):
+			continue
+		var mode := str(bill.get("mode", "forever"))
+		if mode == "times" and int(bill.get("done", 0)) >= int(bill.get("qty", 1)):
+			continue
+		if mode == "times":
 			bill["done"] = int(bill.get("done", 0)) + 1
 		mark_dirty(b.id)
 		return
@@ -2407,6 +2474,11 @@ func tick() -> void:
 	tick_animals = animal_list.duplicate()
 	for p in tick_pawns:
 		if not p.dead:
+			# P1-11：逃跑中的袭击者一旦倒地，必须清掉 leaving，
+			# 否则它既不会撤离（倒地不走）又永远处于离场态，玩家既招降不了也点选不到。
+			if p.downed and int(p.faction) != 0 and bool(p.leaving):
+				p.leaving = false
+				p.order_cell = Vector2i(-1, -1)
 			PawnAI.tick(self, p)
 			p.job_label = _pawn_label(p)
 	for a in tick_animals:

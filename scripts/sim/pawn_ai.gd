@@ -74,18 +74,16 @@ static func _needs(w, p) -> void:
 		_check_death(w, p)
 	var in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id) \
 			and int(w.entities[p.bed_id].bed_user) == int(p.id)
+	# 自然回血：受伤/流血/感染/生病/挨饿时都不回血（否则直接把伤病系统抵消掉，P1-03）
+	if p.hp < p.max_hp and Health.can_heal_naturally(p):
+		var hr: float = 0.003 if p.faction != 0 else (0.012 if in_bed else 0.006)
+		p.hp = minf(p.max_hp, p.hp + hr)
 	if p.sleeping:
 		p.sleep = minf(100.0, p.sleep + (0.21 if in_bed else 0.085))
-		if p.hp < p.max_hp:
-			p.hp = minf(p.max_hp, p.hp + (0.07 if in_bed else 0.035))
 	elif p.downed:
 		p.sleep = maxf(0.0, p.sleep - 0.014)
-		if p.hp < p.max_hp:
-			p.hp = minf(p.max_hp, p.hp + 0.05)
 	else:
 		p.sleep = maxf(0.0, p.sleep - 0.035)
-		if p.hp < p.max_hp:
-			p.hp = minf(p.max_hp, p.hp + 0.02)
 	# 社交/娱乐需求：缓慢消耗（独行侠社交更耐得住寂寞）
 	if p.faction == 0:
 		p.social = maxf(0.0, p.social - (0.006 if p.has_trait("loner") else 0.012))
@@ -97,7 +95,7 @@ static func _needs(w, p) -> void:
 		# 下 tick _needs 又先把人塞回床上，形成「睡↔醒」每 tick 死循环
 		# （夜袭时原地睡死、饿醒时永远吃不上饭）。
 		var guarded: bool = int(w.t) < int(p.get_meta("wake_guard_until", 0))
-		var starving: bool = p.hunger <= 12.0
+		var starving: bool = p.hunger <= 1.0
 		var threatened: bool = p.faction == 0 and w.nearest_hostile(p.pos, 5.0) != null
 		if not guarded and not starving and not threatened:
 			if sched == 3 and not p.drafted and p.sleep < 99.0:
@@ -217,10 +215,18 @@ static func _start_sleep(w, p) -> void:
 		bed.bed_user = p.id
 		p.path = w.find_path(p.cell, bed.cell, p)
 		if p.path.is_empty():
-			p.cell = bed.cell
-			p.pos = Vector2(bed.cell) + Vector2(0.5, 0.5)
-			p.rpos = p.pos
-			p.sleeping = true
+			# P1-11：只有真的走得到才上床；旧实现在不可达时直接把人物瞬移到床上（穿墙）
+			if w._region_reachable(p.cell, bed.cell, 0) and w.pawn_can_enter(bed.cell, p):
+				p.cell = bed.cell
+				p.pos = Vector2(bed.cell) + Vector2(0.5, 0.5)
+				p.rpos = p.pos
+				p.sleeping = true
+				p.set_meta("goto_bed", false)
+			else:
+				# 走不到床：就地躺下（不占用那张床）
+				bed.bed_user = 0
+				p.bed_id = 0
+				p.sleeping = true
 			return
 		p.set_meta("goto_bed", true)
 	else:
@@ -305,22 +311,27 @@ static func _downed(w, p) -> void:
 	# 研究「外科术」后卧床静养效果翻倍
 	var in_bed: bool = p.bed_id != 0 and w.entities.has(p.bed_id) \
 			and int(w.entities[p.bed_id].bed_user) == int(p.id)
-	if in_bed and p.hp < p.max_hp:
+	if in_bed and p.hp < p.max_hp and Health.can_heal_naturally(p):
 		p.hp = minf(p.max_hp, p.hp + (0.06 if w.tech_done("m_surgery") else 0.03))
-	elif not in_bed:
-		# 躺在地上养伤：每游戏日左右尝试蹭一次最近的空床（不抢别人的床）
-		if int(p.get_meta("down_bed_cd", 0)) <= int(w.t):
-			p.set_meta("down_bed_cd", int(w.t) + int(w.DAY_TICKS * 0.5))
-			var bed = w.find_free_bed(p.cell)
-			if bed != null:
-				bed.bed_user = int(p.id)
-				if int(bed.bed_owner) == 0:
-					bed.bed_owner = int(p.id)
-				p.bed_id = int(bed.id)
+	# P1-10：倒地者不再自己「远程占床」。旧实现每半天就把某张空床的 bed_user
+	# 设成自己（哪怕隔着半张地图），救援者再想找床时无床可用，只能原地抱放。
+	# 现在改为就地养伤，床位由救援任务在抬送时分配。
+
+## 到达床边/床格时正式入睡。
+## P1-11：旧实现的结算写在 _move 的「路径非空」分支之后，一旦路径先空掉
+## （例如已经站在床格上），就会永远停在 goto_bed=true 却不入睡。
+static func _arrive_bed(p) -> void:
+	if not bool(p.get_meta("goto_bed", false)):
+		return
+	if not p.path.is_empty():
+		return
+	p.set_meta("goto_bed", false)
+	p.sleeping = true
 
 # ---------------------------------------------------------------- 移动
 static func _move(w, p) -> void:
 	if p.path.is_empty():
+		_arrive_bed(p)
 		return
 	var step: float = p.move_speed() * DT
 	if w.weather == "rain":
@@ -355,8 +366,7 @@ static func _move(w, p) -> void:
 			p.pos += to.normalized() * step
 			step = 0.0
 	if p.path.is_empty() and p.has_meta("goto_bed") and p.get_meta("goto_bed"):
-		p.set_meta("goto_bed", false)
-		p.sleeping = true
+		_arrive_bed(p)
 	# 搬运中的倒地者跟随（并校验其仍然倒地——若中途自愈则自动放下，P0-13）
 	if p.carrying_pawn != 0:
 		var tp = w.entities.get(p.carrying_pawn)
@@ -382,7 +392,12 @@ static func _mark_nav_fail(w, p) -> void:
 	var fails: Dictionary = p.get_meta("nav_fails", {})
 	if fails.is_empty() or fails == null:
 		fails = {}
-	fails["t%d" % int(p.job.get("target", 0))] = int(w.t) + 240
+	# P1-10：target==0 的任务（灭火/播种/收割/捕鱼）共用 "t0" 键，
+	# 一处失败会把同类全部连坐 24 秒。只对有真实目标的按 target 记录，
+	# 无目标的任务仅按格子坐标记录。
+	var tgt: int = int(p.job.get("target", 0))
+	if tgt != 0:
+		fails["t%d" % tgt] = int(w.t) + 240
 	var jc = p.job.get("cell", null)
 	if jc != null:
 		fails["c%d,%d" % [int(jc[0]), int(jc[1])]] = int(w.t) + 240
@@ -1152,6 +1167,9 @@ static func _do_chat(w, p) -> void:
 				p.set_meta("chat_cd", int(w.t) + int(w.DAY_TICKS * 0.2))
 				_abort(w, p)
 			return
+		# P1-10：仍在赶路时必须在 goto 分支结束，不能落到下面的「交谈结算」，
+		# 否则相隔两张地图的两人会在 2 tick 内瞬间完成交流。
+		return
 	# 交谈中：聊到点子上了结
 	if int(w.t) < int(p.job.get("until", 0)):
 		return
@@ -1222,6 +1240,8 @@ static func _do_recreate(w, p) -> void:
 				p.set_meta("recreate_cd", int(w.t) + int(w.DAY_TICKS * 0.3))
 				_abort(w, p)
 			return
+		# P1-10：赶路途中不能落到下面的「娱乐恢复」，否则边走边刷娱乐值
+		return
 	# 玩耍中：缓慢恢复需求
 	var kind: String = str(p.job.get("kind", "lute"))
 	var fun_rate := 0.35
@@ -1427,8 +1447,10 @@ static func _do_tame(w, p) -> void:
 		return
 	var stage: String = str(p.job.get("stage", "fetch"))
 	if stage == "fetch":
-		# 手里有足量饲料就直接去喂；拿着无关物资先放下
-		if not p.carried.is_empty() and int(p.carried[1]) >= 2 \
+		# 手里有饲料就直接去喂；拿着无关物资先放下
+		# P1-10：判据从「≥2 份」放宽到「≥1 份」。旧实现只剩 1 份饲料时会
+		# 「取 1 份 → 因不足 2 份退回 fetch → 放下 → 再取同一份」无限循环。
+		if not p.carried.is_empty() and int(p.carried[1]) >= 1 \
 				and str(p.carried[0]) in ["corn", "cassava", "berries"]:
 			p.job.stage = "goto"
 			return
@@ -1471,7 +1493,7 @@ static func _do_tame(w, p) -> void:
 			_abort(w, p)
 			return
 		if p.cell == adj and p.path.is_empty():
-			if p.carried.is_empty() or int(p.carried[1]) < 2:
+			if p.carried.is_empty() or int(p.carried[1]) < 1:
 				p.job.stage = "fetch"
 				return
 			p.job.stage = "feed"
@@ -1486,17 +1508,22 @@ static func _do_tame(w, p) -> void:
 		if a3 == null or a3.etype != "animal":
 			_abort(w, p)
 			return
-		if p.cell != w.nearest_adjacent(a3.cell, p.cell) \
-				or p.carried.is_empty() or int(p.carried[1]) < 2:
+		if p.cell != w.nearest_adjacent(a3.cell, p.cell) or p.carried.is_empty():
 			p.job.stage = "goto"
 			return
 		# 喂一份：工作进度累计（不用 _progress，任务保持认领直到驯服）
 		p.job.wt += _work_rate(w, p) * DT
 		if float(p.job.wt) >= float(p.job.need):
-			p.carried[1] = int(p.carried[1]) - 2
+			# 以「累计投入的饲料单位」计一次有效喂食（2 单位 = 1 次），
+			# 只有 1 单位时也照常消耗并累计，不会反复退还。
+			var use: int = mini(2, int(p.carried[1]))
+			p.carried[1] = int(p.carried[1]) - use
 			if int(p.carried[1]) <= 0:
 				p.carried = []
-			a3.tame_prog = int(a3.tame_prog) + 1
+			p.job.fed = int(p.job.get("fed", 0)) + use
+			if int(p.job.fed) >= 2:
+				p.job.fed = 0
+				a3.tame_prog = int(a3.tame_prog) + 1
 			p.job.wt = 0.0
 			p.job.stage = "goto"
 
@@ -1792,7 +1819,9 @@ static func _do_haul(w, p) -> void:
 			p.carried = [it.item_id, take]
 			w.take_from_item(it, take)
 			p.job.stage = "deliver"
-			p.job.dest = w.find_stock_dest(it.item_id, int(take), it.cell)
+			# P1-06：库内物品重新搬运（过滤器改动/腐坏）时，目的地不能还是原地
+			var avoid: Vector2i = it.cell if w.stock_zones.has(it.cell) else Vector2i(-1, -1)
+			p.job.dest = w.find_stock_dest(it.item_id, int(take), it.cell, avoid)
 			if p.job.dest == Vector2i(-1, -1):
 				# 没地方放：放回
 				it.reserved -= take

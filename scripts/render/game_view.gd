@@ -634,6 +634,10 @@ func _sync_entities(w, delta: float) -> void:
 		var e = w.entities.get(int(id))
 		if e == null:
 			continue
+		# P1-17：地板由 FloorLayer 专门绘制，绝不能再建 ENode——
+		# 否则地板会在 entity_layer 上再画一遍，盖住农田/储物区以及站在格上半部的人物。
+		if e.etype == "bld" and bool(Defs.BUILDINGS.get(e.def_id, {}).get("floor", false)):
+			continue
 		var node = ent_nodes.get(e.id)
 		if node == null:
 			node = ENode.new()
@@ -666,6 +670,9 @@ func _apply_fx(delta: float) -> void:
 					Sfx.play_fx("arrow")
 				"hit":
 					Sfx.play_fx("hit")
+				"build":
+					# P1-21：建造音效此前从未播放（合成好了却没人调用）
+					Sfx.play("build", 0.9)
 		w.render_fx.clear()
 	var now := Time.get_ticks_msec()
 	while fx_local.size() > 0 and now - int(fx_local[0].born) > 600:

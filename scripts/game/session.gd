@@ -45,19 +45,22 @@ func _process(delta: float) -> void:
 				accum -= float(steps)
 			for i in steps:
 				world.tick()
-				if world.won and not win_emitted:
-					win_emitted = true
-					win_reached.emit()
-				if world.over and not over_emitted:
-					over_emitted = true
-					if world.won:
-						colony_win.emit()
-					else:
-						colony_over.emit()
-					world.speed = 0
+				if world.over:
 					break
 			if steps > 0:
 				_autosave_check()
+		# P1-16：结算判定必须与暂停无关。旧实现把判定塞进 tick 循环里，
+		# 于是暂停状态下点「启程回国 / 自由城邦」永远不会弹结算画面。
+		if world.won and not win_emitted:
+			win_emitted = true
+			win_reached.emit()
+		if world.over and not over_emitted:
+			over_emitted = true
+			if world.won:
+				colony_win.emit()
+			else:
+				colony_over.emit()
+			world.speed = 0
 		if Net.active and Net.is_server:
 			delta_accum += delta
 			if delta_accum >= 0.25:
@@ -110,6 +113,7 @@ func start_new(seed_v: int, picked: Array, p_biome := "rainforest", p_difficulty
 			c = world.home
 		world.spawn_colonist(data, c)
 	mode = "host" if Net.active and Net.is_server else "single"
+	play_secs = 0.0
 	_after_world_entered()
 	if Net.active and Net.is_server:
 		last_delta_ev = world.ev_seq - 1
@@ -121,11 +125,17 @@ func _on_world_event(text: String, kind: String) -> void:
 # ---------------------------------------------------------------- 客户端
 func start_client_from_snapshot(snap: Dictionary) -> void:
 	var W = load("res://scripts/sim/world.gd")
+	# P1-16：主机读档后会重发快照，客户端必须先彻底释放旧世界并重置结算标记，
+	# 否则旧世界泄漏、通关/陷落弹窗再也不会出现。
+	_drop_world()
 	world = W.from_dict(snap)
 	world.is_authority = false
 	world.on_event = _on_world_event
 	mode = "client"
 	last_ev_sent = world.ev_seq - 1
+	last_delta_ev = world.ev_seq - 1
+	over_emitted = false
+	win_emitted = bool(world.won)
 	game_started.emit()
 
 func client_apply_delta(d: Dictionary) -> void:

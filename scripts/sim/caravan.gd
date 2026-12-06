@@ -82,7 +82,10 @@ static func start(w, dest_id: String, member_ids: Array) -> Dictionary:
 	if w.colonists.size() - ids.size() < 1:
 		return {"ok": false, "msg": "殖民地至少要留 1 人看守"}
 	# 口粮：优先炖菜/熏肉，其次浆果/玉米等
-	var need: int = FOOD_BASE + FOOD_PER_MEMBER * ids.size()
+	# P1-07：口粮必须按「天数」缩放。旧实现只备 6+4n 份，而抵达时按 2*n*days 消耗，
+	# 4–6 天的远征（尤其 4 人羽蛇圣地）必然缺粮掉血。
+	var days: int = maxi(1, int(d.get("days", 2)))
+	var need: int = ids.size() * 2 * days
 	var cargo := {}
 	for fid in ["meal", "smoked_meat", "berries", "corn", "cassava", "fish", "egg"]:
 		var take: int = mini(need, w.count_item(fid))
@@ -96,7 +99,8 @@ static func start(w, dest_id: String, member_ids: Array) -> Dictionary:
 		# 口粮不足：把已取出的还回去并拒绝出发
 		for fid in cargo:
 			w.add_item(fid, int(cargo[fid]), w.home)
-		return {"ok": false, "msg": "口粮不足（需要 %d 份）" % (FOOD_BASE + FOOD_PER_MEMBER * ids.size())}
+		return {"ok": false, "msg": "口粮不足（%d 人 × %d 天需要 %d 份）" % [
+			ids.size(), days, ids.size() * 2 * days]}
 	# 自动打包贸易货物（每种最多 4 件，总值不超过 12）
 	var goods_value := 0
 	for gid in TRADE_GOODS:
@@ -110,10 +114,13 @@ static func start(w, dest_id: String, member_ids: Array) -> Dictionary:
 		goods_value += take_g
 	# 取下殖民者
 	var member_dicts: Array = []
+	var governor_left := false
 	for mid in ids:
 		var p = w.entities.get(int(mid))
 		if p == null:
 			continue
+		if w.governor == p:
+			governor_left = true
 		w.release_bed(p)
 		w.release_table_seat(p)
 		w.release_job(p)
@@ -122,7 +129,22 @@ static func start(w, dest_id: String, member_ids: Array) -> Dictionary:
 		member_dicts.append(pd)
 		w.remove_entity(p)
 		w.colonists.erase(int(mid))
-	var days: int = int(d.days)
+	# P1-07：总督随队出征后 w.governor 不能悬空指向已移除实体
+	if governor_left:
+		var new_gov = null
+		var gbd := 1 << 30
+		for cid in w.colonists:
+			var q = w.entities.get(int(cid))
+			if q == null or q.dead or q.downed:
+				continue
+			var dd: int = absi(q.cell.x - w.home.x) + absi(q.cell.y - w.home.y)
+			if dd < gbd:
+				gbd = dd
+				new_gov = q
+		w.governor = new_gov
+		if new_gov != null:
+			new_gov.governor = true
+			w.push_event("%s 被临时委任为代理总督。" % new_gov.display_name(), "info", false)
 	var cv := {
 		"id": int(w.next_caravan_id),
 		"dest": dest_id,
@@ -194,9 +216,13 @@ static func _resolve_arrival(w, cv) -> void:
 				cargo.erase(item)
 		var survivors: Array = []
 		var casualty := ""
+		# P1-07：原判据 `survivors.is_empty()` 让「第一个幸存者出现后其余成员无敌」，
+		# 改成一次性标记：整支队伍最多折损一人。
+		var lost_one := false
 		for pd in members:
-			if w.rng.randf() < 0.18 and survivors.is_empty():
+			if not lost_one and w.rng.randf() < 0.18:
 				casualty = str(pd.get("nm", "一名殖民者"))
+				lost_one = true
 				continue
 			survivors.append(pd)
 		if survivors.is_empty() and not members.is_empty():
@@ -259,6 +285,10 @@ static func _return_home(w, cv) -> void:
 		w.adopt_entity(p)
 		if not w.colonists.has(int(p.id)):
 			w.colonists.append(int(p.id))
+		# P1-07：总督从远征归来要恢复总督身份
+		if bool(pd.get("gv", false)) and w.governor == null:
+			w.governor = p
+			p.governor = true
 		# 伏击/缺粮造成的伤病
 		if ambushed:
 			Health.apply_hit(w, p, w.rng.randf_range(12.0, 26.0), "slash", w.rng)
@@ -273,6 +303,15 @@ static func _return_home(w, cv) -> void:
 	var loot: Dictionary = cv.get("loot", {})
 	for item in loot:
 		w.add_item(str(item), int(loot[item]), w.home)
+	# P1-07：剩余货物（含没吃完的口粮与没换出去的贸易品）必须带回殖民地，
+	# 旧实现直接丢弃，玩家会看到「远征一趟物资凭空消失」。
+	var cargo_back: Dictionary = cv.get("cargo", {})
+	var returned_kinds := 0
+	for item in cargo_back:
+		if int(cargo_back[item]) <= 0:
+			continue
+		w.add_item(str(item), int(cargo_back[item]), w.home)
+		returned_kinds += 1
 	var lost: Dictionary = cv.get("lost", {})
 	w.push_event("远征队从「%s」归来了：带回 %d 种物资%s。" % [dest_name, loot.size(),
 		"，但遭遇伏击损失部分货物" if bool(cv.get("ambushed", false)) else ""], "info")

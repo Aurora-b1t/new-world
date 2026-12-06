@@ -8,6 +8,11 @@ static func tick(w, a) -> void:
 		return
 	if a.attack_cd > 0.0:
 		a.attack_cd -= DT
+	# P1-09：游荡/逃跑冷却必须每 tick 统一递减。
+	# 旧实现只在 _wander() 里递减，而逃跑中的鹿不会进入 _wander，
+	# 于是 wander_cd 永远停在 1.0，逃跑一次就冻僵在原地。
+	if a.wander_cd > 0.0:
+		a.wander_cd -= DT
 	if a.domestic:
 		_domestic(w, a)
 	else:
@@ -122,7 +127,6 @@ static func _predator(w, a) -> void:
 	_wander(w, a)
 
 static func _wander(w, a) -> void:
-	a.wander_cd -= DT
 	if a.wander_cd > 0.0 or not a.path.is_empty():
 		return
 	a.wander_cd = w.rng.randf_range(2.0, 6.0)
@@ -134,7 +138,6 @@ static func _wander(w, a) -> void:
 
 ## 家畜游走：以 pen（无则以营地）为中心 ±4 格
 static func _wander_pen(w, a) -> void:
-	a.wander_cd -= DT
 	if a.wander_cd > 0.0 or not a.path.is_empty():
 		return
 	a.wander_cd = w.rng.randf_range(2.0, 6.0)

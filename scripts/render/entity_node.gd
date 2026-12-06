@@ -53,10 +53,10 @@ func _ensure_light() -> void:
 
 func update_from(e, w, walk_t: float) -> void:
 	var newpos := Vector2(e.rpos.x * TILE, e.rpos.y * TILE)
-	# 陷阱是地面贴片：整体下沉 0.45 格，让坑口画在踏入者脚下，
-	# 避免 y_sort 时盖住站在格上半部的殖民者
+	# 陷阱是地面贴片：整体上移 0.45 格并压到踩踏者下方（y_sort 里 y 更小 → 画在后面），
+	# 旧实现写成 += 会把陷阱画到踩踏者前面并整体向南错位半格（P1-17）。
 	if e.etype == "bld" and e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("trap", false)):
-		newpos.y += TILE * 0.45
+		newpos.y -= TILE * 0.45
 	vel = (newpos - position)
 	position = newpos
 	var sname := _sprite_of(e)

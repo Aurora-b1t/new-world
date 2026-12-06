@@ -77,6 +77,7 @@ var _info_timer := 0.0
 var _net_poll := 0.0
 var _net_rtt := -1
 var _net_loss := -1
+var _settings_cb: Callable
 var _alerts := []
 var _log_last_seq := -1
 var _info_was_visible := false
@@ -143,7 +144,17 @@ func _ready() -> void:
 	root.add_child(help_overlay)
 	Session.alert.connect(_on_alert)
 	Session.chat_msg.connect(_on_chat)
-	AppSettings.changed.connect(func(_k: String) -> void: _apply_fps())
+	# P1-20：匿名 lambda 必须在 _exit_tree 里断开，否则 HUD 重建后旧实例仍被 AppSettings 持有
+	_settings_cb = func(_k: String) -> void: _apply_fps()
+	AppSettings.changed.connect(_settings_cb)
+
+func _exit_tree() -> void:
+	if _settings_cb.is_valid() and AppSettings.changed.is_connected(_settings_cb):
+		AppSettings.changed.disconnect(_settings_cb)
+	if Session.alert.is_connected(_on_alert):
+		Session.alert.disconnect(_on_alert)
+	if Session.chat_msg.is_connected(_on_chat):
+		Session.chat_msg.disconnect(_on_chat)
 
 ## 网络健康配色：绿（良好）/ 黄（一般）/ 红（拥塞）
 func _net_health_color() -> Color:
@@ -402,14 +413,21 @@ func _build_bar(root: Control) -> void:
 	root.add_child(bar)
 	var h := TU.hbox(10)
 	bar.add_child(h)
+	# P1-20：殖民者列表放进横向滚动容器并允许压缩。
+	# 旧实现把头像按钮直接塞进底栏 HBox，4–6 人或联机时整条底栏超过屏宽，把变速按钮推出屏幕。
+	var col_scroll := ScrollContainer.new()
+	col_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	col_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_scroll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col_scroll.custom_minimum_size = Vector2(0, 46)
+	h.add_child(col_scroll)
 	colonist_box = HBoxContainer.new()
 	colonist_box.add_theme_constant_override("separation", 5)
-	h.add_child(colonist_box)
-	var mid := Control.new()
-	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid.custom_minimum_size = Vector2(6, 0)
-	h.add_child(mid)
+	colonist_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col_scroll.add_child(colonist_box)
 	var menus := TU.hbox(6)
+	menus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(menus)
 	menus.add_child(TU.btn("人物", func() -> void: colonist_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("物资", func() -> void: items_window.toggle(), Vector2(60, 34)))
@@ -432,6 +450,7 @@ func _build_bar(root: Control) -> void:
 	_shelter_btn.toggle_mode = true
 	menus.add_child(_shelter_btn)
 	var right := TU.hbox(8)
+	right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(right)
 	players_label = TU.label("", 13, TU.COL_TEXT_DIM)
 	right.add_child(players_label)
@@ -1204,9 +1223,10 @@ func _info_bills(b) -> void:
 	for bi in b.bills.size():
 		var bill: Dictionary = b.bills[bi]
 		var paused: bool = bool(bill.get("paused", false))
+		var mode := str(bill.get("mode", "forever"))
 		var txt := "%s · %s" % [w.bill_name(str(bill.recipe)),
-			w.bill_mode_text(str(bill.recipe), bill.get("mode", "forever"), int(bill.get("qty", 1)))]
-		if str(bill.get("mode", "")) == "times":
+			w.bill_mode_text(str(bill.recipe), mode, int(bill.get("qty", 1)))]
+		if mode == "times":
 			txt += "（%d/%d）" % [int(bill.get("done", 0)), int(bill.get("qty", 1))]
 		if paused:
 			txt += " · 已暂停"
@@ -1216,19 +1236,26 @@ func _info_bills(b) -> void:
 		row.add_child(bl)
 		var bid := int(b.id)
 		var idx: int = int(bi)
+		# P1-05：工单支持上下排序、模式切换（持续/维持/次数）与随时删除
+		row.add_child(TU.btn("▲", func() -> void:
+			Session.request_command({"op": "bill_move", "bld": bid, "idx": idx, "dir": -1}), Vector2(26, 24)))
+		row.add_child(TU.btn("▼", func() -> void:
+			Session.request_command({"op": "bill_move", "bld": bid, "idx": idx, "dir": 1}), Vector2(26, 24)))
+		var next_mode := "maintain" if mode == "forever" else ("times" if mode == "maintain" else "forever")
+		row.add_child(TU.btn("模式", func() -> void:
+			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx, "mode": next_mode}),
+			Vector2(44, 24)))
+		row.add_child(TU.btn("－", func() -> void:
+			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
+				"qty": maxi(1, int(bill.get("qty", 1)) - 1)}), Vector2(26, 24)))
+		row.add_child(TU.btn("＋", func() -> void:
+			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
+				"qty": int(bill.get("qty", 1)) + 1}), Vector2(26, 24)))
 		row.add_child(TU.btn("▶" if paused else "⏸", func() -> void:
 			Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
 				"paused": not paused}), Vector2(30, 24)))
-		if paused:
-			row.add_child(TU.btn("✕", func() -> void:
-				Session.request_command({"op": "bill_del", "bld": bid, "idx": idx}), Vector2(30, 24)))
-		else:
-			row.add_child(TU.btn("－", func() -> void:
-				Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
-					"qty": maxi(1, int(bill.get("qty", 1)) - 1)}), Vector2(30, 24)))
-			row.add_child(TU.btn("＋", func() -> void:
-				Session.request_command({"op": "bill_set", "bld": bid, "idx": idx,
-					"qty": int(bill.get("qty", 1)) + 1}), Vector2(30, 24)))
+		row.add_child(TU.btn("✕", func() -> void:
+			Session.request_command({"op": "bill_del", "bld": bid, "idx": idx}), Vector2(30, 24)))
 		info_box.add_child(row)
 	var addrow := TU.hbox(4)
 	for rid in rids:
