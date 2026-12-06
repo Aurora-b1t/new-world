@@ -15,6 +15,7 @@ const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
 const NetDelta := preload("res://scripts/sim/world_net.gd")
 const WorldIO := preload("res://scripts/sim/world_io.gd")
 const WorldOps := preload("res://scripts/sim/world_ops.gd")
+const WorldRooms := preload("res://scripts/sim/world_rooms.gd")
 
 const DAY_TICKS := 2400  # 240秒 @ 10tps = 1游戏日
 
@@ -1149,49 +1150,13 @@ func nearest_light_source(pos: Vector2, radius: float):
 
 ## 某格附近是否有已铺装的地板（卧室铺装判定；地板独立成层后直接查地板表）
 func has_floor_near(c: Vector2i, r: int) -> bool:
-	for y in range(c.y - r, c.y + r + 1):
-		for x in range(c.x - r, c.x + r + 1):
-			var f = floor_at(Vector2i(x, y))
-			if f != null and f.state == "ok":
-				return true
-	return false
+	return WorldRooms.has_floor_near(self, c, r)
 
-## 房间内地板覆盖率（0..1），用于铺装卧室评定
 func floor_ratio(c: Vector2i, max_cells := 24) -> float:
-	var seen := {}
-	var queue: Array = [c]
-	seen[c] = true
-	var total := 0
-	var floored := 0
-	while not queue.is_empty() and seen.size() <= max_cells:
-		var cur: Vector2i = queue.pop_front()
-		total += 1
-		if has_floor_at(cur):
-			floored += 1
-		for d in ORTHO:
-			var n: Vector2i = cur + d
-			if not in_bounds(n) or seen.has(n):
-				continue
-			if not terrain_passable(n) or block_cell.has(n):
-				continue
-			var b = bld_at(n)
-			if b != null and b.state == "ok" \
-					and not bool(Defs.BUILDINGS[b.def_id].get("passable", false)):
-				continue
-			seen[n] = true
-			queue.append(n)
-	if total <= 0:
-		return 0.0
-	return float(floored) / float(total)
+	return WorldRooms.floor_ratio(self, c, max_cells)
 
-## 某格附近是否有光源（卧室照明判定）
 func has_light_near(c: Vector2i, r: int) -> bool:
-	for e in bld_list:
-		if e.state == "ok" and int(Defs.BUILDINGS[e.def_id].get("light", 0)) > 0:
-			var rr := r + (int(Defs.BUILDINGS[e.def_id].get("light", 1)) - 1)
-			if absi(e.cell.x - c.x) <= rr and absi(e.cell.y - c.y) <= rr:
-				return true
-	return false
+	return WorldRooms.has_light_near(self, c, r)
 
 func nearest_free_grave(from_cell: Vector2i):
 	var best = null
@@ -1556,35 +1521,8 @@ func _tick_win() -> void:
 const ORTHO := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
 func room_at(c: Vector2i, max_cells: int = 64) -> Dictionary:
-	if not in_bounds(c) or not terrain_passable(c):
-		return {"enclosed": false, "cells": 0}
-	var seen := {}
-	var queue: Array = [c]
-	seen[c] = true
-	var enclosed := true
-	while not queue.is_empty():
-		if seen.size() > max_cells:
-			enclosed = false
-			break
-		var cur: Vector2i = queue.pop_front()
-		for d in ORTHO:
-			var n: Vector2i = cur + d
-			if not in_bounds(n):
-				enclosed = false  # 摸到地图边缘：算露天
-				continue
-			if seen.has(n):
-				continue
-			# 墙/门/巨石/树挡住泛洪（门算封闭但可通行）
-			if not terrain_passable(n) or block_cell.has(n):
-				continue
-			var b = bld_at(n)
-			if b != null and b.state == "ok" and not bool(Defs.BUILDINGS[b.def_id].get("passable", false)):
-				continue
-			seen[n] = true
-			queue.append(n)
-	return {"enclosed": enclosed, "cells": seen.size()}
+	return WorldRooms.room_at(self, c, max_cells)
 
-## 供模拟层调用：给某个 pawn 叠加心情事件
 func apply_mood_buff(p, txt: String, val: float, days: float) -> void:
 	if p == null or p.etype != "pawn" or p.faction != 0:
 		return
@@ -1935,16 +1873,8 @@ func finish_mine(b_ent) -> void:
 
 ## 阴凉储藏室：封闭房间且至少一面石墙 → 食物腐败速度减半（地窖/储藏室的雏形）
 func is_cellar(c: Vector2i) -> bool:
-	var room: Dictionary = room_at(c, 48)
-	if not bool(room.get("enclosed", false)):
-		return false
-	for d in ORTHO:
-		var b = bld_at(c + d)
-		if b != null and b.state == "ok" and str(b.def_id).contains("stone"):
-			return true
-	return false
+	return WorldRooms.is_cellar(self, c)
 
-## 食物变质：整堆转为腐坏食物（不可食用，只能扔掉）
 func spoil_item(e) -> void:
 	if e == null or not entities.has(e.id):
 		return
