@@ -49,6 +49,7 @@ func _initialize() -> void:
 	_test_biomes_start()
 	_test_endings()
 	_test_history()
+	_test_audio()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -1167,3 +1168,47 @@ func _test_history() -> void:
 	client.apply_delta(w.delta_dict(-1))
 	w.net_ack()
 	_check("统计：增量同步历史快照", client.history.size() == w.history.size())
+
+# ---------------------------------------------------------------- Phase 4：音频与设置
+func _test_audio() -> void:
+	var sfx = root.get_node_or_null("Sfx")
+	_check("音频：单例与三条子总线就绪", sfx != null
+		and AudioServer.get_bus_index("Music") >= 0
+		and AudioServer.get_bus_index("Ambient") >= 0
+		and AudioServer.get_bus_index("SFX") >= 0)
+	if sfx == null:
+		return
+	_check("音频：战斗/建造音效已合成", sfx._streams.has("shot") and sfx._streams.has("hit")
+		and sfx._streams.has("arrow") and sfx._streams.has("build"))
+	_check("音频：背景音乐与音效池就绪", sfx.music_player != null
+		and sfx.music_player.stream != null and sfx._pool.size() == 6)
+	# 环境音随天气/群系/昼夜切换
+	var w = _mk_world(7170)
+	w.weather = "rain"
+	sfx.set_ambience_for(w)
+	_check("音频：雨天切到雨声环境", str(sfx._ambient_kind) == "rain"
+		and sfx.ambient_player.stream != null)
+	w.weather = "clear"
+	w.biome = "coast"
+	sfx.set_ambience_for(w)
+	_check("音频：海岸切到海潮环境", str(sfx._ambient_kind) == "coast")
+	w.biome = "highlands"
+	sfx.set_ambience_for(w)
+	_check("音频：高地切到风声环境", str(sfx._ambient_kind) == "wind")
+	# 音量设置联动 Master 总线
+	var sets = root.get_node_or_null("AppSettings")
+	_check("音频：设置单例可用", sets != null)
+	if sets == null:
+		return
+	var old_master: float = sets.audio_master
+	sets.set_master_volume(0.5)
+	var idx := AudioServer.get_bus_index("Master")
+	_check("音频：主音量实时作用于 Master 总线",
+		absf(AudioServer.get_bus_volume_db(idx) - linear_to_db(0.5)) < 0.1)
+	sets.set_master_volume(old_master)
+	_check("音频：设置包含音乐/环境音量字段", float(sets.audio_music_volume) >= 0.0
+		and float(sets.audio_ambient_volume) >= 0.0 and float(sets.audio_sfx_volume) >= 0.0)
+	# 播放接口在 headless 下应安全空操作
+	sfx.play("shot")
+	sfx.play_fx("hit")
+	_check("音频：headless 播放接口不崩溃", true)

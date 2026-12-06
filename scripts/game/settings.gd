@@ -12,6 +12,11 @@ var camera_pan_speed := 1.0        # 0.6 ~ 2.0
 var camera_smooth_zoom := true
 var audio_master := 0.8            # 0.0 ~ 1.0
 var audio_ui := true               # 界面音效开关
+var audio_music := true            # 背景音乐
+var audio_music_volume := 0.55     # 0.0 ~ 1.0
+var audio_ambient := true          # 环境音（雨/风/海潮/虫鸣）
+var audio_ambient_volume := 0.65
+var audio_sfx_volume := 0.85       # 战斗/建造音效
 var autosave_enabled := true
 var autosave_days := 1             # 每 N 天自动存档
 var ui_no_anim := false            # 减少界面动效
@@ -42,6 +47,11 @@ func load_settings() -> void:
 	camera_smooth_zoom = bool(d.get("smooth_zoom", camera_smooth_zoom))
 	audio_master = clampf(float(d.get("master_volume", audio_master)), 0.0, 1.0)
 	audio_ui = bool(d.get("ui_sfx", audio_ui))
+	audio_music = bool(d.get("music", audio_music))
+	audio_music_volume = clampf(float(d.get("music_volume", audio_music_volume)), 0.0, 1.0)
+	audio_ambient = bool(d.get("ambient", audio_ambient))
+	audio_ambient_volume = clampf(float(d.get("ambient_volume", audio_ambient_volume)), 0.0, 1.0)
+	audio_sfx_volume = clampf(float(d.get("sfx_volume", audio_sfx_volume)), 0.0, 1.0)
 	autosave_enabled = bool(d.get("autosave", autosave_enabled))
 	autosave_days = clampi(int(d.get("autosave_days", autosave_days)), 1, 5)
 	ui_no_anim = bool(d.get("ui_no_anim", ui_no_anim))
@@ -55,6 +65,9 @@ func save_settings() -> void:
 		"fullscreen": display_fullscreen, "vsync": display_vsync,
 		"pan_speed": camera_pan_speed, "smooth_zoom": camera_smooth_zoom,
 		"master_volume": audio_master, "ui_sfx": audio_ui,
+		"music": audio_music, "music_volume": audio_music_volume,
+		"ambient": audio_ambient, "ambient_volume": audio_ambient_volume,
+		"sfx_volume": audio_sfx_volume,
 		"autosave": autosave_enabled, "autosave_days": autosave_days,
 		"ui_no_anim": ui_no_anim, "show_fps": ui_show_fps,
 	}, "  "))
@@ -83,6 +96,36 @@ func set_ui_sfx(on: bool) -> void:
 	audio_ui = on
 	save_settings()
 	changed.emit("ui_sfx")
+
+func set_music(on: bool) -> void:
+	audio_music = on
+	apply_audio()
+	save_settings()
+	changed.emit("music")
+
+func set_music_volume(v: float) -> void:
+	audio_music_volume = clampf(v, 0.0, 1.0)
+	apply_audio()
+	save_settings()
+	changed.emit("music_volume")
+
+func set_ambient(on: bool) -> void:
+	audio_ambient = on
+	apply_audio()
+	save_settings()
+	changed.emit("ambient")
+
+func set_ambient_volume(v: float) -> void:
+	audio_ambient_volume = clampf(v, 0.0, 1.0)
+	apply_audio()
+	save_settings()
+	changed.emit("ambient_volume")
+
+func set_sfx_volume(v: float) -> void:
+	audio_sfx_volume = clampf(v, 0.0, 1.0)
+	apply_audio()
+	save_settings()
+	changed.emit("sfx_volume")
 
 func set_pan_speed(v: float) -> void:
 	camera_pan_speed = clampf(v, 0.4, 2.5)
@@ -129,3 +172,6 @@ func apply_audio() -> void:
 	if idx >= 0:
 		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(0.0001, audio_master)))
 		AudioServer.set_bus_mute(idx, audio_master <= 0.001)
+	var sfx = get_node_or_null("/root/Sfx")
+	if sfx != null:
+		sfx.apply_audio()

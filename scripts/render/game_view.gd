@@ -630,6 +630,14 @@ func _apply_fx(delta: float) -> void:
 	if w != null:
 		for f in w.render_fx:
 			fx_local.append({"k": f.k, "a": f.a * TILE, "b": f.b * TILE if f.has("b") else Vector2.ZERO, "born": Time.get_ticks_msec()})
+			# 战斗/建造音效：带节流，避免齐射刷爆音轨
+			match str(f.k):
+				"shot":
+					Sfx.play_fx("shot")
+				"arrow":
+					Sfx.play_fx("arrow")
+				"hit":
+					Sfx.play_fx("hit")
 		w.render_fx.clear()
 	var now := Time.get_ticks_msec()
 	while fx_local.size() > 0 and now - int(fx_local[0].born) > 600:

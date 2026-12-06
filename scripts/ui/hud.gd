@@ -754,6 +754,7 @@ func _process(delta: float) -> void:
 		_refresh_res_bar()
 		_refresh_log()
 		_refresh_goal()
+		Sfx.set_ambience_for(w)
 		# 窗口刷新带全图扫描：统一节流到 5Hz（原先每帧执行，浪费 CPU）
 		if colonist_window != null and colonist_window.visible:
 			colonist_window.refresh()

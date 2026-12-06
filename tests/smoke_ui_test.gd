@@ -270,10 +270,7 @@ func _initialize() -> void:
 	# 停掉音频池，避免正在播放的合成音在退出时被 AudioServer 持有（ObjectDB 泄漏）
 	var sfx = root.get_node_or_null("Sfx")
 	if sfx != null:
-		for pl in sfx._pool:
-			pl.stop()
-			pl.stream = null
-		sfx._streams.clear()
+		sfx.shutdown()
 	for i in 8:
 		await process_frame
 	quit(0)

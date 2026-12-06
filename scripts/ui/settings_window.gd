@@ -29,6 +29,14 @@ func _refresh_all() -> void:
 	content.add_child(_slider_row("主音量", AppSettings.audio_master, 0.0, 1.0, 0.05,
 			func(v: float) -> void: AppSettings.set_master_volume(v)))
 	content.add_child(_row("界面音效", _toggle(AppSettings.audio_ui, AppSettings.set_ui_sfx)))
+	content.add_child(_row("背景音乐", _toggle(AppSettings.audio_music, AppSettings.set_music)))
+	content.add_child(_slider_row("音乐音量", AppSettings.audio_music_volume, 0.0, 1.0, 0.05,
+			func(v: float) -> void: AppSettings.set_music_volume(v)))
+	content.add_child(_row("环境音", _toggle(AppSettings.audio_ambient, AppSettings.set_ambient)))
+	content.add_child(_slider_row("环境音音量", AppSettings.audio_ambient_volume, 0.0, 1.0, 0.05,
+			func(v: float) -> void: AppSettings.set_ambient_volume(v)))
+	content.add_child(_slider_row("战斗/建造音效音量", AppSettings.audio_sfx_volume, 0.0, 1.0, 0.05,
+			func(v: float) -> void: AppSettings.set_sfx_volume(v)))
 	content.add_child(TU.divider())
 	content.add_child(_row("自动存档", _toggle(AppSettings.autosave_enabled, AppSettings.set_autosave)))
 	content.add_child(_days_row())
