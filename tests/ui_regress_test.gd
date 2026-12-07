@@ -318,6 +318,12 @@ func _initialize() -> void:
 		for i in 4:
 			await process_frame
 		_check(w0.pending_choices.is_empty(), "抉择：清理后不应残留待决事件")
+	# v2.3：公网联机（UPnP）
+	var mm0 = main.menu
+	_check(mm0 != null and mm0.upnp_check != null and mm0.upnp_status != null,
+		"公网：主菜单应有 UPnP 选项与状态行")
+	_check(mm0.upnp_copy != null and mm0.upnp_copy.disabled,
+		"公网：未映射时复制按钮应禁用")
 	# ---------- Phase 6：人物管理窗口的牢房与俘虏区 ----------
 	var cw = main.hud.colonist_window
 	cw.toggle()

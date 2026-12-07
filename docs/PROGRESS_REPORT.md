@@ -140,6 +140,7 @@
 |---|---|---|
 | 整张图集替换 | 覆盖目录 `atlas.png`（512×352）整体替换，地形/地板 TileMap 一并生效；`resolve_atlas()` 统一解析，尺寸不符整体拒绝；`check_assets` 校验并打印生效路径 | 5 项 |
 | 牢房与俘虏管理 UI | 人物管理窗口新增牢房区：在押/空闲囚床统计、逐名俘虏劝降/放走、空态引导 | 3 项 |
+| 公网联机（UPnP） | `public_net.gd` 后台线程探测网关/添加 UDP 映射/读取公网地址；主机面板勾选项、状态提示、复制公网地址；离开房间自动删映射；失败给出手动转发建议 | 6+2 项 |
 
 ## 五、门禁实测（2026-12-07，本机 Godot 4.7.2 headless）
 
@@ -147,10 +148,10 @@
 |---|---|---|---|
 | 静态与资源校验 | `tests/check_assets.gd` | ✅ **665 项**（含覆盖目录、19 个分层素材与纪念碑图块） | 图集 144 键；专属图块唯一性；Autotile 16 态；外置 JSON 与 Mod 叠加 |
 | 存档兼容 | `tests/save_compat_test.gd` | ✅ 375 项 | v2 无损；真 v1 剥离；裸 v1；RNG/order_cell/远征往返 |
-| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **340 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
+| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **346 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
 | 主回归套件 | `tests/run_tests.gd` | ✅ 268 项 | 完整玩法链 + 存档/联机增量 |
 | 联机增量同步 | `tests/net_sync_test.gd` | ✅ 31 项 | 删除索引/ending_id/招降/优先级/bed_user/farm/腐坏 |
-| UI 回归 | `tests/ui_regress_test.gd` | ✅ **78 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |
+| UI 回归 | `tests/ui_regress_test.gd` | ✅ **80 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |
 | UI 冒烟 | `tests/smoke_ui_test.gd` | ✅ 退出码 0 | 科技树 18 节点、视觉差异、零 ObjectDB 泄漏 |
 | 优先级 HUD | `tests/pri_hud_test.gd` | ✅ PASS | 工作矩阵渲染与交互 |
 | 性能基准 | `tests/bench_perf.gd` | ✅ 4/4 | 1000 tick **521.3 ms**（硬门禁 < 800 ms）；增量均值 3.6 KB；全量 420.8 KB |

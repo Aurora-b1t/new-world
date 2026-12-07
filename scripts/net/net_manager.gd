@@ -7,6 +7,8 @@ signal server_gone(reason: String)
 signal peer_left(name: String)
 signal rooms_changed
 
+const PublicNet := preload("res://scripts/net/public_net.gd")
+
 const DEFAULT_PORT := 7777
 const DISCOVERY_PORT := 7778
 const MAX_CLIENTS := 3  # 1总督 + 3副总督
@@ -109,7 +111,7 @@ func player_names() -> Array:
 		out.append(str(v))
 	return out
 
-func host_game(port: int, p_room_name := "", p_password := "") -> Error:
+func host_game(port: int, p_room_name := "", p_password := "", auto_upnp := false) -> Error:
 	leave(false)
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_CLIENTS)
@@ -121,6 +123,8 @@ func host_game(port: int, p_room_name := "", p_password := "") -> Error:
 	was_in_game = false
 	room_name = str(p_room_name) if str(p_room_name).strip_edges() != "" else "总督的房间"
 	room_password = str(p_password)
+	if auto_upnp:
+		PublicNet.map(port)
 	last_port = port
 	speed_locked = false
 	pause_locked = false
@@ -157,6 +161,9 @@ func leave(hard := true) -> void:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	_stop_discovery()
+	# v2.3：主机离开时删除 UPnP 映射，避免路由器上残留端口
+	if is_server:
+		PublicNet.unmap()
 	active = false
 	is_server = false
 	room_name = ""

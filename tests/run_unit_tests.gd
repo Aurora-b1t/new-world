@@ -56,6 +56,7 @@ func _initialize() -> void:
 	_test_imperial_story()
 	_test_disasters()
 	_test_relationships()
+	_test_public_net()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2065,3 +2066,24 @@ func _test_relationships() -> void:
 	w3.on_pawn_death(q1, null)
 	Social.ensure_links(w3)
 	_check("羁绊：死亡后师徒指向被清理", int(q2.mentor_id) == 0)
+
+# ---------------------------------------------------------------- v2.3：公网联机（UPnP）
+func _test_public_net() -> void:
+	var PN = load("res://scripts/net/public_net.gd")
+	PN.reset_for_test()
+	_check("公网：端口校验", PN.valid_port(7777) and PN.valid_port(65535)
+		and not PN.valid_port(0) and not PN.valid_port(70000))
+	_check("公网：初始状态无公网地址", PN.public_address() == "" and PN.status_text() == "")
+	PN.state = "probing"
+	_check("公网：探测中给出提示", PN.status_text().contains("UPnP"))
+	PN.state = "mapped"
+	PN.external_ip = "1.2.3.4"
+	PN.mapped_port = 7777
+	_check("公网：映射成功后展示地址",
+		PN.public_address() == "1.2.3.4:7777" and PN.status_text().contains("1.2.3.4:7777"))
+	PN.state = "failed"
+	PN.message = "未发现支持 UPnP 的路由器"
+	_check("公网：失败提示可读", PN.status_text() == "未发现支持 UPnP 的路由器")
+	PN.reset_for_test()
+	_check("公网：重置回空闲", PN.state == "idle" and PN.public_address() == ""
+		and PN.status_text() == "")

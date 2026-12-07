@@ -11,11 +11,15 @@ const SettingsWindow := preload("res://scripts/ui/settings_window.gd")
 const SavesWindow := preload("res://scripts/ui/saves_window.gd")
 
 const VERSION := "2.2.0"
+const PublicNet := preload("res://scripts/net/public_net.gd")
 
 var host_panel: PanelContainer
 var join_panel: PanelContainer
 var join_status: Label
 var host_status: Label
+var upnp_check: CheckButton
+var upnp_status: Label
+var upnp_copy: Button
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var join_port_edit: LineEdit
@@ -122,8 +126,22 @@ func _ready() -> void:
 	rp.custom_minimum_size = Vector2(130, 0)
 	row1b.add_child(rp)
 	room_pass_edit = rp
+	# v2.3：公网直连——自动 UPnP 端口映射
+	var row1c := TU.hbox(8)
+	hb.add_child(row1c)
+	upnp_check = CheckButton.new()
+	upnp_check.text = "自动公网映射（UPnP，朋友用公网 IP 直连）"
+	upnp_check.button_pressed = false
+	row1c.add_child(upnp_check)
+	upnp_copy = TU.btn("复制公网地址", func() -> void: _copy_public_addr(), Vector2(120, 26))
+	upnp_copy.disabled = true
+	row1c.add_child(upnp_copy)
 	host_status = TU.label("", 12, TU.COL_TEXT_DIM)
 	hb.add_child(host_status)
+	upnp_status = TU.label("", 11, TU.COL_TEXT_DIM)
+	upnp_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	upnp_status.custom_minimum_size = Vector2(520, 0)
+	hb.add_child(upnp_status)
 	hb.add_child(TU.primary_btn("创建房间并开始新开局", func() -> void: _do_host(), Vector2(0, 38)))
 	host_panel.visible = false
 	# 加入面板
@@ -280,6 +298,17 @@ func _refresh_lan_rooms() -> void:
 			_do_join(), Vector2(0, 26)))
 
 func _process(_delta: float) -> void:
+	# v2.3：推进 UPnP 探测状态机并刷新提示
+	PublicNet.poll()
+	if upnp_status != null:
+		var st := PublicNet.status_text()
+		if upnp_status.text != st:
+			upnp_status.text = st
+			var col: Color = TU.COL_OK if PublicNet.state == "mapped" else (
+				TU.COL_DANGER if PublicNet.state == "failed" else TU.COL_TEXT_DIM)
+			upnp_status.add_theme_color_override("font_color", col)
+	if upnp_copy != null:
+		upnp_copy.disabled = PublicNet.public_address() == ""
 	# 加入面板打开时每 1.5 秒刷新一次局域网列表
 	if join_panel != null and join_panel.visible:
 		_lan_poll = float(_lan_poll) - _delta
@@ -289,17 +318,29 @@ func _process(_delta: float) -> void:
 
 var _lan_poll := 0.0
 
+## 复制公网地址到剪贴板（q 键/按钮）
+func _copy_public_addr() -> void:
+	var addr := PublicNet.public_address()
+	if addr == "":
+		return
+	DisplayServer.clipboard_set(addr)
+	upnp_status.text = "已复制公网地址：%s（发给朋友即可加入）" % addr
+
 func _do_host() -> void:
 	var p := int(port_edit.text) if port_edit.text.is_valid_int() else Net.DEFAULT_PORT
 	var rname := room_name_edit.text if room_name_edit != null else ""
 	var rpass := room_pass_edit.text if room_pass_edit != null else ""
-	var err := Net.host_game(p, rname, rpass)
+	var want_upnp: bool = upnp_check != null and upnp_check.button_pressed
+	var err := Net.host_game(p, rname, rpass, want_upnp)
 	if err != OK:
 		host_status.text = "创建失败（端口被占用？）"
 		host_status.add_theme_color_override("font_color", TU.COL_DANGER)
 		return
-	host_status.text = "房间「%s」已创建%s，等待副总督加入……" % [
-		Net.room_name, "（已设密码）" if Net.room_password != "" else ""]
+	host_status.text = "房间「%s」已创建%s（UDP 端口 %d），等待副总督加入……" % [
+		Net.room_name, "（已设密码）" if Net.room_password != "" else "", p]
+	if want_upnp:
+		upnp_status.text = "正在尝试 UPnP 自动端口映射……"
+		upnp_status.add_theme_color_override("font_color", TU.COL_WARN)
 	Session.candidates = Session.gen_candidates(8)
 	start_intro.emit()
 
