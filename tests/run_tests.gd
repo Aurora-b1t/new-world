@@ -84,6 +84,7 @@ func _initialize() -> void:
 	_test_new_milestones()
 	_test_social_save_compat()
 	_test_advisor_alerts()
+	_test_v24_advisor_hints()
 	print("=== 通过 %d 项，失败 %d 项 ===" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -2341,3 +2342,29 @@ func _test_advisor_alerts() -> void:
 	_check("顾问：食物储备告急警报", texts.any(func(s): return s.contains("物资告急")))
 	_check("顾问：缺床警报", texts.any(func(s): return s.contains("没有床")))
 	_check("顾问：无灶台警报", texts.any(func(s): return s.contains("还没有灶台")))
+
+
+# ---------------------------------------------------------------- v2.4：新系统顾问提示
+func _test_v24_advisor_hints() -> void:
+	var w = _mk_world()
+	_quiet_director(w)
+	# 研制烘烤技艺但没建烤炉
+	w.tech_done("s_bake")
+	w.research_done.append("s_bake")
+	w._tick_advisors()
+	_check("顾问：研究烘烤技艺后提示建烤炉",
+		_texts(w).any(func(s): return s.contains("烤炉")))
+	# 牢里有俘虏
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var pr = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(3, 0), 3), 0)
+	w.adopt_entity(pr)
+	pr.downed = true
+	w.captives[int(pr.id)] = true
+	w._tick_advisors()
+	_check("顾问：有俘虏时提示审讯",
+		_texts(w).any(func(s): return s.contains("审讯")))
+	# 中后期还没有任何装饰
+	w.t = int(w.DAY_TICKS * 8)
+	w._tick_advisors()
+	_check("顾问：中后期提示装饰",
+		_texts(w).any(func(s): return s.contains("装饰")))

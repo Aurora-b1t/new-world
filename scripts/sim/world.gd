@@ -1716,6 +1716,14 @@ func _tick_milestones() -> void:
 	else:
 		push_event("所有目标都已达成——殖民地在这片大陆上站稳了脚跟！", "info")
 
+## 已建成的装饰建筑数量（v2.4 顾问提示用）
+func count_decor() -> int:
+	var n := 0
+	for b in bld_list:
+		if b.state == "ok" and int(Defs.BUILDINGS.get(b.def_id, {}).get("decor", 0)) > 0:
+			n += 1
+	return n
+
 ## 慢tick：顾问警报（重要状态异常时定期提醒，带各自冷却）
 func _tick_advisors() -> void:
 	if food_days() < 1.0 and not colonists.is_empty():
@@ -1731,6 +1739,13 @@ func _tick_advisors() -> void:
 		_advise("nobed", "还有人没有床——夜里只能蜷在地上打盹，恢复又慢又伤心。", "info")
 	if day() >= 2 and count_built("stove") == 0:
 		_advise("nostove", "还没有灶台：生食没法炖成炖菜，殖民者只能生吞凑合。", "info")
+	# v2.4：新系统的引导提示
+	if tech_done("s_bake") and count_built("bake_oven") == 0:
+		_advise("nobake", "已经研究出烘烤技艺，却还没建烤炉——玉米饼和鱼汤能大幅改善伙食。", "info")
+	if not captives.is_empty():
+		_advise("interro", "牢里关着俘虏：可以审讯换取研究点，也可以收赎金或劝降。", "info")
+	if day() >= 8 and count_decor() == 0:
+		_advise("decor", "营地还缺少装饰：花坛、图腾柱、石喷泉能提升附近殖民者的心情。", "info")
 
 func _advise(kind: String, txt: String, kind2: String) -> void:
 	if t - int(advisors.get(kind, -DAY_TICKS)) < DAY_TICKS:
