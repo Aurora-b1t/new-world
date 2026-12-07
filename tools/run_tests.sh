@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 统一真门禁：跑完全部无头测试，并强制校验 stderr 无脚本错误/无对象泄漏。
 # 用法：GODOT=/path/to/godot ./tools/run_tests.sh [--with-net] [--with-stability]
-#   --with-net        额外跑双进程联机测试（需要本机可绑定 UDP 端口）
+#   --with-net        额外跑双进程联机测试与专用服务器冒烟（需要本机可绑定 UDP 端口）
 #   --with-stability  额外跑多群系挂机稳定性测试（约 2 分钟，发版前/每周回归）
 # 退出码：0=全绿；非 0=有门禁失败。
 set -uo pipefail
@@ -83,6 +83,47 @@ if [[ "$WITH_NET" -eq 1 ]]; then
         FAILED=1
     fi
     rm -f "$slog" "$serr" "$clog" "$cerr"
+
+    # 专用服务器冒烟：无头服务器（新开局 + 自动存档 + 定时退出） + 客户端加入取快照
+    echo "=== 门禁：专用服务器联机 ==="
+    dslog="$(mktemp)"; dserr="$(mktemp)"; dclog="$(mktemp)"; dcerr="$(mktemp)"
+    "$GODOT" --headless --path . -s tools/dedicated_server.gd -- \
+        --port 7911 --fresh --exit-after 24 --slot __ci_dedicated --autosave 6 \
+        >"$dslog" 2>"$dserr" &
+    DS_PID=$!
+    DS_READY=0
+    for _ in $(seq 1 40); do
+        sleep 0.5
+        if grep -q "DEDICATED_READY" "$dslog" 2>/dev/null; then DS_READY=1; break; fi
+    done
+    if [[ "$DS_READY" -ne 1 ]]; then
+        echo "!! 专用服务器未在 20s 内就绪"
+        cat "$dslog" "$dserr"
+        FAILED=1
+    else
+        "$GODOT" --headless --path . -s tests/dedicated_client.gd -- --port 7911 \
+            >"$dclog" 2>"$dcerr"
+        DC_RC=$?
+        cat "$dclog"
+        if [[ $DC_RC -ne 0 ]] || ! grep -q "DEDICATED_CLIENT_OK" "$dclog"; then
+            echo "!! 专用服务器客户端失败（退出码 $DC_RC）"
+            cat "$dcerr"
+            FAILED=1
+        fi
+    fi
+    wait $DS_PID
+    DS_RC=$?
+    if [[ $DS_RC -ne 0 ]] || ! grep -q "DEDICATED_EXIT" "$dslog"; then
+        echo "!! 专用服务器退出异常（退出码 $DS_RC）"
+        cat "$dslog" "$dserr"
+        FAILED=1
+    fi
+    if grep -Eq "SCRIPT ERROR|Parse Error|ERROR:|leaked instance" "$dserr" "$dcerr"; then
+        echo "!! 专用服务器存在 stderr 错误："
+        grep -E "SCRIPT ERROR|Parse Error|ERROR:|leaked instance" "$dserr" "$dcerr" | head -20
+        FAILED=1
+    fi
+    rm -f "$dslog" "$dserr" "$dclog" "$dcerr"
 fi
 
 if [[ $FAILED -eq 0 ]]; then

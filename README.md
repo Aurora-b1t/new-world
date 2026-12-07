@@ -245,6 +245,7 @@ python3 assets/gen_assets.py   # 需要 Pillow
 - **整张图集覆盖**：覆盖目录放一张 512×352 的 `atlas.png` 即可整体替换图集（连地形/地板 TileMap 一起生效）。
 - **牢房与俘虏管理 UI**：人物管理窗口新增牢房区（在押/空闲囚床、劝降/放走、空态引导）。
 - **装饰建筑**：花坛 / 图腾柱 / 石喷泉（1/2/3 点氛围，半径 6 内累计、上限 6，心情最多 +3）。
+- **专用服务器**：`tools/dedicated_server.gd` 无头开服（自动存档/读档、定时退出、UPnP），客户端主菜单直连；部署与排查见 [docs/DEDICATED_SERVER.md](docs/DEDICATED_SERVER.md)。
 
 ### v2.2.0 Phase 6：表现力、叙事与生态（本轮完成）
 

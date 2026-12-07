@@ -1,0 +1,101 @@
+# 专用服务器（无头联机）· v2.3
+
+> 适用版本：v2.3 及以后 · 工具：`tools/dedicated_server.gd` · 冒烟客户端：`tests/dedicated_client.gd`
+
+局域网联机由一名玩家当主机即可；但**公网长期开服**更适合用一台常开的机器（VPS、家里的旧电脑、NAS）跑无头专用服务器：
+它自己生成/读档世界、按 10 TPS 推进、广播快照与增量，玩家随时加入，不依赖房主的机器和网络。
+
+## 一、启动
+
+```bash
+# 一台有公网 IP 的 Linux VPS（需先在安全组/防火墙放行 UDP 7777）
+godot4 --headless --path . -s tools/dedicated_server.gd -- \
+    --port 7777 --room "朋友的殖民地" --password "s3cret" \
+    --slot dedicated --autosave 120 --speed 1
+```
+
+Windows 下把 `godot4` 换成 `Godot_v4.7.2-stable_win64_console.exe`，其余参数相同。
+
+启动成功会打印：
+
+```
+DEDICATED_OK 端口=7777 房间=「朋友的殖民地」 存档槽=dedicated 读档=false 群系=rainforest 难度=1
+DEDICATED_READY 客户端在主菜单输入 <本机IP> 与端口 7777 即可加入
+```
+
+失败时打印 `DEDICATED_FAIL <原因>` 并以退出码 1 结束（常见原因：端口被占用、缺 `--path`、参数非法）。
+
+## 二、参数
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--port <n>` | 7777 | UDP 监听端口（客户端在主菜单填「主机 IP : 端口」） |
+| `--room <name>` | 专用服务器 | 房间名（聊天/房间信息显示） |
+| `--password <p>` | 空 | 房间密码；客户端填错会被拒绝 |
+| `--slot <id>` | dedicated | 专用存档槽，文件位于 `user://saves/colony_<id>.json` |
+| `--fresh` | 关 | 忽略已有存档，强制新开局 |
+| `--seed <n>` | 20261207 | 新开局种子 |
+| `--biome <id>` | rainforest | rainforest / highlands / coast / volcanic |
+| `--difficulty <0-2>` | 1 | 平稳发展 / 荒野求生 / 铁血远征 |
+| `--speed <0-3>` | 1 | 服务器初始速度（0=暂停） |
+| `--autosave <秒>` | 120 | 自动存档间隔（0=关闭）；进程被杀最多丢这么久进度 |
+| `--upnp` | 关 | 有公网路由器时尝试 UPnP 自动映射端口 |
+| `--exit-after <秒>` | 0 | 运行指定秒数后存档退出（0=常驻；CI/自检用） |
+
+## 三、客户端加入
+
+1. 主菜单 →「加入房间」；
+2. 「主机IP」填服务器公网地址（或局域网 IP），端口填 `--port`；
+3. 有密码则填密码 →「连接」。中途加入会自动收到全量快照。
+
+## 四、存档与恢复
+
+- 服务器每 `--autosave` 秒写一次 `user://saves/colony_<slot>.json`（与单机存档同一目录，但不在主菜单存档列表里）；
+- 重启服务器**默认自动读档**（同一 `--slot`）；要重开新局加 `--fresh`；
+- 服务器退出（`--exit-after` 到期）前会再存一次；
+- 存档槽名不要含 `/`、`\`。
+
+## 五、权限与总督
+
+- 服务器没有本地玩家：总督仍是开局第一名殖民者（队长），所有加入的玩家都是「副总督」；
+- 服务器默认**不锁**暂停/变速，任何客户端都能暂停与变速（4 人共治）；
+- 房主踢人：普通主机房的「房主」是 peer 1（服务器），暂停菜单里的踢人列表逻辑对专用服务器不适用，需要踢人请重启服务器或使用密码。
+
+## 六、部署建议
+
+| 场景 | 做法 |
+|---|---|
+| 云服务器（推荐） | 放行 UDP 端口；用 systemd/nssm 守护进程；`--autosave 120` |
+| 家里旧电脑 | 路由器端口转发 UDP 7777；或加 `--upnp` 让游戏尝试自动映射 |
+| 仅局域网 | 不需要任何配置，直接 `--port 7777`，客户端填本机 IP |
+| 首次开荒 | `--biome highlands --difficulty 2 --fresh`，想稳一点用 `--difficulty 0` |
+
+systemd 示例：
+
+```ini
+[Unit]
+Description=New World dedicated server
+After=network.target
+
+[Service]
+WorkingDirectory=/srv/new-world
+ExecStart=/usr/bin/godot4 --headless --path /srv/new-world -s tools/dedicated_server.gd -- --port 7777 --room "朋友的殖民地" --slot dedicated
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## 七、限制与排查
+
+| 现象 | 原因与处理 |
+|---|---|
+| 客户端 15 秒收不到快照 | 服务器未启动/端口不符/密码错误/防火墙未放行 UDP |
+| `DEDICATED_FAIL 无法监听 UDP` | 端口被占用或权限不足，换 `--port` |
+| 服务器日志里没 `DEDICATED_AUTOSAVE` | `--autosave 0` 或存档目录不可写 |
+| 公网加入失败但局域网可以 | 未做端口转发/UPnP 失败/CGNAT；见 `docs/RESEARCH_PUBLIC_NET.md` |
+| 想换世界 | 停服后删除 `user://saves/colony_<slot>.json`，或用 `--fresh` |
+
+> 备注：专用服务器与「玩家当主机」共用同一套权威模拟与增量协议；区别只是没有本地 HUD，
+> 且读档/存档由进程定时完成。

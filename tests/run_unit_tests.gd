@@ -58,6 +58,7 @@ func _initialize() -> void:
 	_test_relationships()
 	_test_public_net()
 	_test_decor()
+	_test_dedicated_config()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2115,3 +2116,24 @@ func _test_decor() -> void:
 	_check("装饰：氛围有上限", w.decor_near(Vector2(w.home), 20.0) <= 6)
 	_check("装饰：建成的装饰建筑计入 bld_list",
 		w.count_built("flower_bed") == 1 and w.count_built("totem") == 1)
+
+# ---------------------------------------------------------------- v2.3：专用服务器参数
+func _test_dedicated_config() -> void:
+	var DS = load("res://tools/dedicated_server.gd")
+	var c: Dictionary = DS.parse_args(["--port", "8123", "--room", "测试房", "--password", "pw",
+		"--slot", "srv1", "--fresh", "--upnp", "--speed", "2", "--autosave", "30"])
+	_check("专用服：端口解析", int(c.port) == 8123)
+	_check("专用服：房间与密码解析", str(c.room) == "测试房" and str(c.password) == "pw")
+	_check("专用服：槽位与开关解析", str(c.slot) == "srv1" and bool(c.fresh) and bool(c.upnp))
+	_check("专用服：数值参数解析", int(c.speed) == 2 and is_equal_approx(float(c.autosave), 30.0))
+	var d: Dictionary = DS.parse_args([])
+	_check("专用服：默认值", int(d.port) == 7777 and str(d.slot) == "dedicated"
+		and not bool(d.fresh) and is_equal_approx(float(d.autosave), 120.0))
+	_check("专用服：合法配置通过校验",
+		DS.validate({"port": 7777, "slot": "dedicated", "autosave": 60.0, "exit_after": 0.0}) == "")
+	_check("专用服：非法端口被拒绝",
+		DS.validate({"port": 70000, "slot": "x"}).contains("端口"))
+	_check("专用服：非法存档槽被拒绝",
+		DS.validate({"port": 7777, "slot": "a/b"}).contains("槽"))
+	_check("专用服：负自动存档间隔被拒绝",
+		DS.validate({"port": 7777, "slot": "x", "autosave": -1.0}).contains("自动存档"))
