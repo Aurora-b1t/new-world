@@ -18,6 +18,7 @@
 
 - **`pawn_ai.gd`（2,562 行）拆为 `scripts/sim/ai/` 9 个模块**，全部 < 500 行：`pawn_ai.gd`（入口/任务框架/薄委托）、`pawn_needs.gd`、`pawn_move.gd`、`pawn_combat.gd`、`pawn_social.gd`、`pawn_jobs_prod.gd`、`pawn_jobs_craft.gd`、`pawn_jobs_care.gd`、`pawn_jobs_medical.gd`、`hostile_ai.gd`。对外 `PawnAI.*` API 与既有测试调用保持不变。
 - **`world.gd` 拆出 `world_gen.gd`**（地图与群系生成）与 **`world_combat.gd`**（命中/伤害/陷阱/死亡结算），world.gd 保留同名薄委托，调用点无需改动。
+- **`hud.gd`（1,520 行）拆为三个控制器**：`hud_info_card.gd`（信息卡/选中详情 474 行）、`hud_bottom_bar.gd`（底栏/弹层/殖民者卡片 407 行）、`hud_popups.gd`（顶栏/警报/纪事/聊天 299 行）；HUD 本体降到 502 行并保留同名薄委托，`_ready`/`_process`/其他脚本调用点零改动。
 
 ### 玩法深度（Phase 5 中后期补齐）
 
