@@ -495,188 +495,204 @@
   11,
   7
  ],
- "crop_tobacco_1": [
+ "crop_sweet_potato_0": [
   12,
+  7
+ ],
+ "crop_tobacco_1": [
+  13,
   7
  ],
  "crop_cotton_1": [
-  13,
+  14,
+  7
+ ],
+ "crop_sweet_potato_1": [
+  15,
   7
  ],
  "crop_tobacco_2": [
-  14,
-  7
+  0,
+  8
  ],
  "crop_cotton_2": [
-  15,
-  7
+  1,
+  8
+ ],
+ "crop_sweet_potato_2": [
+  2,
+  8
  ],
  "turkey": [
-  0,
+  3,
   8
  ],
  "it_fish": [
-  1,
+  4,
   8
  ],
  "it_egg": [
-  2,
+  5,
   8
  ],
  "fx_fire": [
-  3,
+  6,
   8
  ],
  "it_work_clothes": [
-  4,
+  7,
   8
  ],
  "it_leather_coat": [
-  5,
+  8,
   8
  ],
  "it_leather_armor": [
-  6,
+  9,
   8
  ],
  "it_iron_breastplate": [
-  7,
+  10,
   8
  ],
  "it_morion": [
-  8,
+  11,
   8
  ],
  "b_surgery_table": [
-  9,
+  12,
   8
  ],
  "b_sandbags": [
-  10,
+  13,
   8
  ],
  "b_stakes": [
-  11,
+  14,
   8
  ],
  "b_arrow_slit": [
-  12,
+  15,
   8
  ],
  "b_caltrops": [
-  13,
-  8
+  0,
+  9
  ],
  "it_rotten": [
-  14,
-  8
+  1,
+  9
  ],
  "b_flower_bed": [
-  15,
-  8
+  2,
+  9
  ],
  "b_totem": [
-  0,
+  3,
   9
  ],
  "b_fountain": [
-  1,
+  4,
+  9
+ ],
+ "it_sweet_potato": [
+  5,
   9
  ],
  "it_corn_bread": [
-  2,
+  6,
   9
  ],
  "it_fish_soup": [
-  3,
+  7,
   9
  ],
  "b_bake_oven": [
-  4,
+  8,
   9
  ],
  "b_monument": [
-  5,
+  9,
   9
  ],
  "it_relic": [
-  6,
-  9
- ],
- "pawn_layer_body_m_0": [
-  7,
-  9
- ],
- "pawn_layer_body_m_1": [
-  8,
-  9
- ],
- "pawn_layer_body_f_0": [
-  9,
-  9
- ],
- "pawn_layer_body_f_1": [
   10,
   9
  ],
- "pawn_layer_head_0": [
+ "pawn_layer_body_m_0": [
   11,
   9
  ],
- "pawn_layer_head_1": [
+ "pawn_layer_body_m_1": [
   12,
   9
  ],
- "pawn_layer_head_2": [
+ "pawn_layer_body_f_0": [
   13,
   9
  ],
- "pawn_layer_head_3": [
+ "pawn_layer_body_f_1": [
   14,
   9
  ],
- "pawn_layer_hair_0": [
+ "pawn_layer_head_0": [
   15,
   9
  ],
- "pawn_layer_hair_1": [
+ "pawn_layer_head_1": [
   0,
   10
  ],
- "pawn_layer_hair_2": [
+ "pawn_layer_head_2": [
   1,
   10
  ],
- "pawn_layer_hair_3": [
+ "pawn_layer_head_3": [
   2,
   10
  ],
- "pawn_layer_clothes_work": [
+ "pawn_layer_hair_0": [
   3,
   10
  ],
- "pawn_layer_clothes_leather": [
+ "pawn_layer_hair_1": [
   4,
   10
  ],
- "pawn_layer_clothes_iron": [
+ "pawn_layer_hair_2": [
   5,
   10
  ],
- "pawn_layer_clothes_coat": [
+ "pawn_layer_hair_3": [
   6,
   10
  ],
- "pawn_layer_clothes_raider": [
+ "pawn_layer_clothes_work": [
   7,
   10
  ],
- "pawn_layer_hat_morion": [
+ "pawn_layer_clothes_leather": [
   8,
   10
  ],
- "pawn_layer_hat_wide": [
+ "pawn_layer_clothes_iron": [
   9,
+  10
+ ],
+ "pawn_layer_clothes_coat": [
+  10,
+  10
+ ],
+ "pawn_layer_clothes_raider": [
+  11,
+  10
+ ],
+ "pawn_layer_hat_morion": [
+  12,
+  10
+ ],
+ "pawn_layer_hat_wide": [
+  13,
   10
  ]
 }

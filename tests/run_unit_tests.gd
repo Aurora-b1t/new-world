@@ -65,6 +65,7 @@ func _initialize() -> void:
 	_test_prison_interactions()
 	_test_server_query()
 	_test_mod_sample()
+	_test_v25_crop()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -1731,7 +1732,7 @@ func _test_mod_tools() -> void:
 	var tmp := "user://__mod_test_%d" % (Time.get_ticks_usec() % 1000000)
 	var errs: Array = MT.write_template(tmp)
 	_check("Mod：模板生成成功", errs.is_empty())
-	var rep: Dictionary = MT.validate_dir(tmp, {}, "2.4.0")
+	var rep: Dictionary = MT.validate_dir(tmp, {}, "2.5.0")
 	_check("Mod：模板通过结构校验", bool(rep.ok))
 	_check("Mod：模板识别出 2 个物品", int(rep.tables.get("items", 0)) == 2)
 	var D = load("res://scripts/data/defs.gd")
@@ -1740,7 +1741,7 @@ func _test_mod_tools() -> void:
 		"recipes": D.RECIPES, "crops": D.CROPS, "research": D.RESEARCH,
 		"animals": D.ANIMALS, "biomes": D.BIOMES, "difficulties": D.DIFFICULTIES,
 	}
-	var rep2: Dictionary = MT.validate_dir(tmp, base, "2.4.0")
+	var rep2: Dictionary = MT.validate_dir(tmp, base, "2.5.0")
 	_check("Mod：带跨表引用的校验通过", bool(rep2.ok))
 	_check("Mod：能区分新增与覆盖条目", int(rep2.added) >= 1 and int(rep2.modified) >= 1)
 	# 坏 JSON：必须被拒绝
@@ -1761,7 +1762,7 @@ func _test_mod_tools() -> void:
 	fr.store_string(JSON.stringify({"bad_ref": {"bld": "campfire", "in": {"no_such_item": 1},
 		"out": {"meal": 1}, "work": 1.0}}))
 	fr.close()
-	var rep5: Dictionary = MT.validate_dir(tmp, base, "2.4.0")
+	var rep5: Dictionary = MT.validate_dir(tmp, base, "2.5.0")
 	_check("Mod：跨表引用断裂被拒绝", not bool(rep5.ok))
 	# 清理
 	MT.remove_dir(tmp)
@@ -2382,7 +2383,7 @@ func _remove_tree(path: String) -> void:
 func _test_mod_sample() -> void:
 	var MT = load("res://scripts/data/mod_tools.gd")
 	var base := _base_tables_for_mod()
-	var rep: Dictionary = MT.validate_dir("res://samples/mod_sample", base, "2.4.0")
+	var rep: Dictionary = MT.validate_dir("res://samples/mod_sample", base, "2.5.0")
 	_check("示例 Mod：结构校验通过", bool(rep.ok) and (rep.errors as Array).is_empty())
 	_check("示例 Mod：新增 4 条、覆盖 2 条",
 		int(rep.added) == 4 and int(rep.modified) == 2)
@@ -2403,3 +2404,23 @@ func _test_mod_sample() -> void:
 	_remove_tree(dst)
 	D.load_data()
 	_check("示例 Mod：卸载后恢复默认", not D.ITEMS.has("honey") and not D.RESEARCH.has("s_honey"))
+# ---------------------------------------------------------------- v2.5：新作物红薯
+func _test_v25_crop() -> void:
+	var w = _mk_world(8201)
+	var D = load("res://scripts/data/defs.gd")
+	_check("新作物：红薯已定义且无科技门槛",
+		D.CROPS.has("sweet_potato") and not D.CROPS["sweet_potato"].has("tech"))
+	_check("新作物：红薯产物存在",
+		str(D.CROPS["sweet_potato"].yield_item) == "sweet_potato"
+		and D.ITEMS.has("sweet_potato"))
+	_check("新作物：红薯营养与耐放",
+		int(D.ITEMS["sweet_potato"].nutrition) == 45
+		and is_equal_approx(float(D.ITEMS["sweet_potato"].shelf), 18.0))
+	# 种下后随世界 tick 生长
+	var cell: Vector2i = w.find_nearby_passable(w.home + Vector2i(4, 4), 3)
+	w.farm_zones[cell] = {"crop": "sweet_potato", "g": 0.0, "sown": true}
+	for i in 400:
+		w.tick()
+		if float(w.farm_zones[cell].g) > 0.05:
+			break
+	_check("新作物：红薯会在地里生长", float(w.farm_zones[cell].g) > 0.0)

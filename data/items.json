@@ -196,6 +196,14 @@
     "shelf": 2.0,
     "desc": "热腾腾的鱼汤，喝完浑身发暖（两天内喝完）"
   },
+  "sweet_potato": {
+    "name": "红薯",
+    "stack": 40,
+    "cat": "food",
+    "nutrition": 45,
+    "shelf": 18.0,
+    "desc": "耐旱高产的红薯，生吃烤着吃都行，放半个月不坏"
+  },
   "rotten": {
     "name": "腐坏食物",
     "stack": 40,

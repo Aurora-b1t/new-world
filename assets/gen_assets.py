@@ -1248,6 +1248,24 @@ def _crop_new(stage, kind):
                 rect(d, x + 2, 12, x + 3, 18, C('#7d8a40'))
                 px(d, x, 6, C('#e8e0b0')); px(d, x, 7, C('#d8c890'))
             rect(d, 15, 4, 17, 9, C('#8a6b3a'))
+    elif kind == 'sweet_potato':
+        if stage == 0:
+            for x in (12, 17, 22):
+                rect(d, x, 24, x, 27, g0); px(d, x, 23, g1)
+        elif stage == 1:
+            for x in (10, 16, 22):
+                rect(d, x, 19, x + 1, 27, g0)
+                px(d, x - 1, 20, g1); px(d, x + 2, 21, g1)
+                px(d, x, 18, g2)
+        else:
+            # 成熟：藤叶 + 露出土面的橙红红薯
+            for x in (10, 16, 22):
+                rect(d, x, 14, x + 1, 27, g0)
+                px(d, x - 2, 16, g1); px(d, x + 3, 17, g1)
+                px(d, x, 12, g2)
+            d.ellipse([8, 24, 15, 29], fill=C('#c07840'))
+            d.ellipse([17, 25, 24, 30], fill=C('#d08a4a'))
+            px(d, 11, 26, C('#a05a2a')); px(d, 20, 27, C('#a05a2a'))
     else:  # cotton
         if stage == 0:
             for x in (11, 16, 21):
@@ -1268,6 +1286,7 @@ def _crop_new(stage, kind):
 for s in range(3):
     reg('crop_tobacco_%d' % s)(lambda img=None, s=s: _crop_new(s, 'tobacco'))
     reg('crop_cotton_%d' % s)(lambda img=None, s=s: _crop_new(s, 'cotton'))
+    reg('crop_sweet_potato_%d' % s)(lambda img=None, s=s: _crop_new(s, 'sweet_potato'))
 
 # ---------------------------------------------------------------- 四期素材：季节/畜牧/渔猎
 @reg('turkey')
@@ -1524,6 +1543,19 @@ def _(img=None):
     for dx, dy in ((13, 8), (18, 8), (15, 6), (16, 5), (12, 10), (19, 10)):
         px(d, dx, dy, WSPARK)
     px(d, 15, 12, WSPARK); px(d, 16, 13, WSPARK)
+    return img
+
+@reg('it_sweet_potato')
+def _(img=None):
+    img, d = new_img()
+    # 红薯：橙红块茎 + 芽眼
+    d.ellipse([7, 12, 25, 28], fill=C('#b06030'))
+    d.ellipse([9, 13, 23, 26], fill=C('#d08040'))
+    d.ellipse([11, 15, 20, 23], fill=C('#e09a58'))
+    px(d, 14, 17, C('#8a4a20')); px(d, 18, 20, C('#8a4a20'))
+    px(d, 12, 21, C('#8a4a20'))
+    # 蒂
+    rect(d, 15, 10, 17, 13, C('#6f8a3a'))
     return img
 
 @reg('it_corn_bread')

@@ -62,6 +62,7 @@ const DEF_ITEMS := {
 	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "shelf": 6.0, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
 	"corn_bread": {"name": "玉米饼", "stack": 20, "cat": "food", "nutrition": 55, "shelf": 4.0, "desc": "烤炉烘出的玉米饼，顶饱又耐放"},
 	"fish_soup": {"name": "鲜鱼汤", "stack": 20, "cat": "food", "nutrition": 70, "shelf": 2.0, "desc": "热腾腾的鱼汤，喝完浑身发暖（两天内喝完）"},
+	"sweet_potato": {"name": "红薯", "stack": 40, "cat": "food", "nutrition": 45, "shelf": 18.0, "desc": "耐旱高产的红薯，生吃烤着吃都行，放半个月不坏"},
 	"rotten": {"name": "腐坏食物", "stack": 40, "cat": "waste", "desc": "已经变质，不能再吃（可堆在倾倒区）"},
 	"relic": {"name": "古物", "stack": 10, "cat": "luxury", "desc": "失落遗迹里的羽蛇神像与金饰，商人愿意出高价"},
 	# ── 服装与护甲（Phase 2）：slot=body/head，armor 为各类伤害减免比例，dur 为耐久
@@ -98,6 +99,7 @@ const SPRITE_OF_ITEM := {
 	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
 	"fish": "it_fish", "egg": "it_egg", "rotten": "it_rotten",
 	"corn_bread": "it_corn_bread", "fish_soup": "it_fish_soup",
+	"sweet_potato": "it_sweet_potato",
 	"work_clothes": "it_work_clothes", "leather_coat": "it_leather_coat",
 	"leather_armor": "it_leather_armor", "iron_breastplate": "it_iron_breastplate",
 	"morion": "it_morion", "relic": "it_relic",
@@ -283,6 +285,7 @@ const DEF_CROPS := {
 	"cassava": {"name": "木薯", "days": 2.4, "yield_item": "cassava", "yield_n": 5, "work": 2.5},
 	"tobacco": {"name": "烟草", "days": 3.5, "yield_item": "tobacco", "yield_n": 6, "work": 3.0, "tech": "f_tobacco"},
 	"cotton": {"name": "棉花", "days": 3.0, "yield_item": "cloth", "yield_n": 4, "work": 2.5, "tech": "f_cotton"},
+	"sweet_potato": {"name": "红薯", "days": 2.2, "yield_item": "sweet_potato", "yield_n": 7, "work": 2.2},
 }
 
 # ---------------- 科技（研究台解锁树） ----------------

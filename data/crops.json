@@ -28,5 +28,12 @@
     "yield_n": 4,
     "work": 2.5,
     "tech": "f_cotton"
+  },
+  "sweet_potato": {
+    "name": "红薯",
+    "days": 2.2,
+    "yield_item": "sweet_potato",
+    "yield_n": 7,
+    "work": 2.2
   }
 }
