@@ -50,6 +50,13 @@ run_gate "UI 冒烟" -s tests/smoke_ui_test.gd
 run_gate "优先级 HUD 冒烟" -s tests/pri_hud_test.gd
 run_gate "UI 布局与交互回归" -s tests/ui_regress_test.gd
 
+# Phase 6：Mod 校验 CLI（生成模板 → 带跨表引用校验 → 清理），保证 Mod 工具本身可用
+MOD_GATE_DIR="user://__ci_mod_gate"
+"$GODOT" --headless --path . -s tools/mod_cli.gd -- clean "$MOD_GATE_DIR" >/dev/null 2>&1
+"$GODOT" --headless --path . -s tools/mod_cli.gd -- template "$MOD_GATE_DIR" >/dev/null 2>&1
+run_gate "Mod 校验 CLI（模板 + 跨表引用）" -s tools/mod_cli.gd -- validate "$MOD_GATE_DIR" --refs
+"$GODOT" --headless --path . -s tools/mod_cli.gd -- clean "$MOD_GATE_DIR" >/dev/null 2>&1
+
 if [[ "$WITH_STABILITY" -eq 1 ]]; then
     run_gate "多群系挂机稳定性" -s tests/stability_test.gd -- quick
 fi

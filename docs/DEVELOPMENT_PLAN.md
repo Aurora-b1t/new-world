@@ -391,3 +391,14 @@ flowchart LR
 **门禁实测（2026-12-07，Godot 4.7.2 headless）**：单测 277、UI 回归 75、主回归 268、存档兼容 375、资源校验 640、联机增量 31、稳定性 82、性能基准 4/4（**467.6 ms**），全部通过。
 
 **Phase 5 剩余（转入 v2.1.x）**：发版前跑一次 full 30 日挂机（`stability_test.gd -- full`）；随后进入 Phase 6（v2.2）美术覆盖与 Mod 生态。
+
+---
+
+## 7. Phase 6 执行记录（v2.2，进行中）
+
+| Phase 6 条目 | 状态 | 说明 |
+|---|---|---|
+| Mod 校验 CLI + 示例模板 + 文档 | ✅ | `scripts/data/mod_tools.gd` + `tools/mod_cli.gd`（validate/--refs/list/template/clean）+ `docs/MODDING.md`；`tools/run_tests.sh` 增加 Mod 门禁，单测 9 项 |
+| 可替换手绘像素与分层装备外观 | ⏳ 计划中 | 外部 PNG 覆盖目录 + 角色分层拼装 |
+| 帝国剧情线与季节灾害 | ⏳ 计划中 | 复用已落地的 `pending_choices` 分支事件系统 |
+| 公网联机（中继/NAT） | ⏳ 调研 | 需外部基础设施，暂不进入代码 |

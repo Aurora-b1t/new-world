@@ -50,6 +50,7 @@ func _initialize() -> void:
 	_test_prison()
 	_test_ruins_choice()
 	_test_pack_animals()
+	_test_mod_tools()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -1710,3 +1711,44 @@ func _test_pack_animals() -> void:
 	var r: Dictionary = C.start(w, "market", [int(w.colonists[0]), int(w.colonists[1])])
 	_check("驮畜：远征记录驮畜数量（扩充负重）",
 		bool(r.get("ok", false)) and int((w.caravans[0] as Dictionary).get("pack", 0)) == 2)
+# ---------------------------------------------------------------- Phase 6：Mod 校验工具
+func _test_mod_tools() -> void:
+	var MT = load("res://scripts/data/mod_tools.gd")
+	var tmp := "user://__mod_test_%d" % (Time.get_ticks_usec() % 1000000)
+	var errs: Array = MT.write_template(tmp)
+	_check("Mod：模板生成成功", errs.is_empty())
+	var rep: Dictionary = MT.validate_dir(tmp, {}, "2.1.0")
+	_check("Mod：模板通过结构校验", bool(rep.ok))
+	_check("Mod：模板识别出 2 个物品", int(rep.tables.get("items", 0)) == 2)
+	var D = load("res://scripts/data/defs.gd")
+	var base := {
+		"items": D.ITEMS, "weapons": D.WEAPONS, "buildings": D.BUILDINGS,
+		"recipes": D.RECIPES, "crops": D.CROPS, "research": D.RESEARCH,
+		"animals": D.ANIMALS, "biomes": D.BIOMES, "difficulties": D.DIFFICULTIES,
+	}
+	var rep2: Dictionary = MT.validate_dir(tmp, base, "2.1.0")
+	_check("Mod：带跨表引用的校验通过", bool(rep2.ok))
+	_check("Mod：能区分新增与覆盖条目", int(rep2.added) >= 1 and int(rep2.modified) >= 1)
+	# 坏 JSON：必须被拒绝
+	var fb := FileAccess.open("%s/data/bad.json" % tmp, FileAccess.WRITE)
+	fb.store_string("{ 这不是合法 JSON }")
+	fb.close()
+	var rep3: Dictionary = MT.validate_dir(tmp)
+	_check("Mod：坏 JSON 被拒绝", not bool(rep3.ok) and not (rep3.errors as Array).is_empty())
+	DirAccess.remove_absolute("%s/data/bad.json" % tmp)
+	# 缺必填字段：配方没有 bld/in/out/work
+	var fr := FileAccess.open("%s/data/recipes.json" % tmp, FileAccess.WRITE)
+	fr.store_string(JSON.stringify({"bad_recipe": {"name": "坏配方"}}))
+	fr.close()
+	var rep4: Dictionary = MT.validate_dir(tmp)
+	_check("Mod：配方缺必填字段被拒绝", not bool(rep4.ok))
+	# 跨表引用断裂：配方指向不存在的原料
+	fr = FileAccess.open("%s/data/recipes.json" % tmp, FileAccess.WRITE)
+	fr.store_string(JSON.stringify({"bad_ref": {"bld": "campfire", "in": {"no_such_item": 1},
+		"out": {"meal": 1}, "work": 1.0}}))
+	fr.close()
+	var rep5: Dictionary = MT.validate_dir(tmp, base, "2.1.0")
+	_check("Mod：跨表引用断裂被拒绝", not bool(rep5.ok))
+	# 清理
+	MT.remove_dir(tmp)
+	_check("Mod：测试目录已清理", not DirAccess.dir_exists_absolute(tmp))

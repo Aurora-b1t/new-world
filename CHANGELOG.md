@@ -2,6 +2,10 @@
 
 本项目遵循「阶段版本 + 修复分支」的交付节奏；详细审计与路线见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) 与 [docs/PROGRESS_REPORT.md](docs/PROGRESS_REPORT.md)。
 
+## 未发布（v2.2 开发中）
+
+- **Mod 生态（Phase 6）**：新增 `scripts/data/mod_tools.gd`（结构校验 + 跨表引用校验 + 模板生成 + 目录清理）与 `tools/mod_cli.gd` CLI（`validate` / `validate --refs` / `list` / `template` / `clean`）；基准表直接读未被叠加的 `res://data/*.json`，避免本机已装 Mod 影响校验结果；新增 `docs/MODDING.md` 完整制作指南（安装位置、9 张表字段、示例、校验与联机注意事项）；`tools/run_tests.sh` 增加「模板生成 → 带引用校验 → 清理」门禁；单测新增 9 项 Mod 工具回归。
+
 ## v2.1.0 — 2026-12-07（Phase 5：架构收债 / 性能达标 / 中后期深度）
 
 ### 性能（Phase 5 KPI 达成）

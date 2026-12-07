@@ -86,13 +86,21 @@
 - **世界大地图 + 遗迹分支叙事**：`world_map_window.gd` 渲染 5 个目的地节点、连线、在途 ▲ 与详情；抵达失落遗迹弹出三选一抉择（祭坛/谨慎/撤退），影响战利品、研究点与负伤，一天未选自动按稳妥结算；事件表随快照同步。
 - **驮畜负重**：成年驯化家鹿/野猪每头 +4 贸易货物容量、归途 +1 主战利品（最多 4 头）。
 
+## 四·五、Phase 6（v2.2）起步：Mod 生态
+
+- `scripts/data/mod_tools.gd`：Mod 目录校验（JSON 合法性、表名、必填字段、分表字段、跨表引用、新增/覆盖计数）、模板生成、目录清理、已装 Mod 列表；全部为纯函数，可在门禁里直接调用。
+- `tools/mod_cli.gd`：`validate`（结构）/`validate --refs`（含配方原料与产出、建筑科技与材料、科技前置、作物产出等跨表检查）/`list`/`template`/`clean` 五个子命令；退出码 0/1 可直接接 CI。
+- `docs/MODDING.md`：安装位置（Windows/Linux/macOS 的 `user://` 实际路径）、9 张表字段说明、两个可直接抄用的示例、校验流程、存档与联机注意事项。
+- `tools/run_tests.sh`：新增 Mod 门禁（生成模板 → 带引用校验 → 清理）。
+- 单测新增 9 项：模板生成/结构校验/条目统计/坏 JSON/缺字段/引用断裂/清理。
+
 ## 五、门禁实测（2026-12-07，本机 Godot 4.7.2 headless）
 
 | 门禁 | 脚本 | 结果 | 关键指标 |
 |---|---|---|---|
 | 静态与资源校验 | `tests/check_assets.gd` | ✅ 640 项 | 图集 144 键；专属图块唯一性；Autotile 16 态；外置 JSON 与 Mod 叠加 |
 | 存档兼容 | `tests/save_compat_test.gd` | ✅ 375 项 | v2 无损；真 v1 剥离；裸 v1；RNG/order_cell/远征往返 |
-| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **277 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
+| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **286 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
 | 主回归套件 | `tests/run_tests.gd` | ✅ 268 项 | 完整玩法链 + 存档/联机增量 |
 | 联机增量同步 | `tests/net_sync_test.gd` | ✅ 31 项 | 删除索引/ending_id/招降/优先级/bed_user/farm/腐坏 |
 | UI 回归 | `tests/ui_regress_test.gd` | ✅ **75 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |
