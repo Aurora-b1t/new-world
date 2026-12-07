@@ -1,10 +1,12 @@
 extends SceneTree
+
+const Defs := preload("res://scripts/data/defs.gd")
 ## P0/P1 UI 回归（真实主场景 + HUD，硬断言布局/层级/交互）：
 ##   - P0-04 顶中资源条与目标卡必须真正水平居中且完整在屏内
 ##   - P0-05 HUD 层级必须低于模态层（暂停/设置/存档/结算）
 ##   - P0-02 设置窗口 6 个滑杆拖动必须真正写回设置
 ##   - P0-03 右键菜单打开后不会被同一次点击立刻关掉，点面板外才关闭
-##   - P0-06 科技树 18 个节点矩形两两不相交，且每个节点可被点击命中
+##   - P0-06 科技树节点数与科技总数一致、矩形两两不相交，且每个节点可被点击命中
 ##   - P0-07 读取「自动存档」不能先把它覆盖销毁
 ##   - P1-18 ESC 层级退出（结算画面不弹暂停菜单）
 ##   - P1-19 Intro 跳过与可见性
@@ -142,7 +144,8 @@ func _initialize() -> void:
 	root.add_child(tc)
 	tc.setup(w)
 	await process_frame
-	_check(tc.nodes.size() == 18, "P0-06 科技树节点数应为 18，实为 %d" % tc.nodes.size())
+	_check(tc.nodes.size() == Defs.RESEARCH.size(),
+		"P0-06 科技树节点数应等于科技总数 %d，实为 %d" % [Defs.RESEARCH.size(), tc.nodes.size()])
 	var overlaps: Array = tc.rects_overlap()
 	_check(overlaps.is_empty(), "P0-06 科技树节点矩形重叠：%s" % str(overlaps))
 	var hit_ok := true
