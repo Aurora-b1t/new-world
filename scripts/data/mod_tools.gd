@@ -253,7 +253,7 @@ static func write_template(dir_path: String) -> Array:
 	var mid := dir_path.trim_suffix("/").get_file()
 	var meta := {
 		"id": mid, "name": "示例 Mod（%s）" % mid, "version": "1.0.0",
-		"game_version": "2.3.0",
+		"game_version": "2.4.0",
 		"description": "示例 Mod：新增一件物品并覆盖一件原版物品的说明，可改名后直接使用。",
 	}
 	_write_text("%s/mod.json" % dir_path, JSON.stringify(meta, "  ", false) + "\n")
