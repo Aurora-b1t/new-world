@@ -1,5 +1,7 @@
 # 更新日志
 
+> 交付状态：**v2.6.0 已收尾（2026-12-08）**，规划条目全部完成；总览见 [docs/DELIVERY_SUMMARY.md](docs/DELIVERY_SUMMARY.md)。
+
 本项目遵循「阶段版本 + 修复分支」的交付节奏；详细审计与路线见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) 与 [docs/PROGRESS_REPORT.md](docs/PROGRESS_REPORT.md)。
 
 ## v2.6.0 — 2026-12-08（氛围与态势）

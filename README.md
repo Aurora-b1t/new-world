@@ -1,8 +1,12 @@
 # 新世界：失落的远征
 
-一款以**西班牙殖民美洲时代**为背景的殖民地模拟游戏（RimWorld-like），使用 **Godot 4.7.2** 开发，支持**最多4人局域网共治联机**。
+一款以**西班牙殖民美洲时代**为背景的殖民地模拟游戏（RimWorld-like），使用 **Godot 4.7.2** 开发，支持**最多 4 人共治联机**（局域网直连 / UPnP 公网 / 专用服务器）。
 
 ![类型](https://img.shields.io/badge/%E7%B1%BB%E5%9E%8B-%E6%AE%96%E6%B0%91%E5%9C%B0%E6%A8%A1%E6%8B%9F-gold) ![引擎](https://img.shields.io/badge/%E5%BC%95%E6%93%8E-Godot%204.7.2-blue)
+
+> **交付状态：v2.6.0 已收尾（2026-12-08）**——规划中的 Sprint A/B/C、Phase 4/5/6 条目全部完成或给出结论，
+> 门禁 732 / 437 / 87 / 271 / 375 / 31 / 4 全部通过，30 日挂机 96 项通过。
+> 完整交付说明见 **[docs/DELIVERY_SUMMARY.md](docs/DELIVERY_SUMMARY.md)**。
 
 ## 背景故事
 
