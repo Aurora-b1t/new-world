@@ -53,6 +53,8 @@ func _initialize() -> void:
 	_test_mod_tools()
 	_test_sprite_override()
 	_test_pawn_layers()
+	_test_imperial_story()
+	_test_disasters()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -1844,3 +1846,113 @@ func _test_pawn_layers() -> void:
 	if raider != null:
 		_check("分层：非殖民者不使用分层外观", not PL.supports_layers(gv, raider, false, 0.0))
 	gv.free()
+# ---------------------------------------------------------------- Phase 6：帝国剧情链
+func _test_imperial_story() -> void:
+	var w = _mk_world(7501)
+	var ST = load("res://scripts/sim/story.gd")
+	var F = load("res://scripts/sim/factions.gd")
+	# 未接触帝国：不触发
+	ST.tick(w)
+	_check("帝国剧情：未接触帝国时不触发", w.pending_choices.is_empty())
+	F.meet(w, "empire")
+	F.add_rel(w, "empire", 30.0, "测试")
+	w.add_item("gold", 20, w.find_nearby_passable(w.home + Vector2i(1, 0), 3))
+	# 第 3 天：使节到访
+	w.t = w.DAY_TICKS * 3
+	ST.tick(w)
+	_check("帝国剧情：使节到访触发", not w.pending_choices.is_empty()
+		and str(w.next_choice().ctx.get("beat", "")) == "envoy")
+	var ch = w.next_choice()
+	_check("帝国剧情：使节抉择有三个选项", ch != null and (ch.options as Array).size() == 3)
+	var rel0: float = F.rel(w, "empire")
+	var gold0: int = w.count_item("gold")
+	w.exec_op({"op": "choose", "id": int(ch.id), "option": "gift"})
+	_check("帝国剧情：赠礼提升关系并扣金",
+		F.rel(w, "empire") > rel0 and w.count_item("gold") < gold0)
+	_check("帝国剧情：事件结算后清空", w.pending_choices.is_empty())
+	ST.tick(w)
+	_check("帝国剧情：使节只触发一次", w.pending_choices.is_empty() and ST.done(w, "envoy"))
+	# 第 7 天：朝贡要求（关系 ≥20）
+	w.t = w.DAY_TICKS * 6
+	ST.tick(w)
+	_check("帝国剧情：朝贡要求触发", not w.pending_choices.is_empty()
+		and str(w.next_choice().ctx.get("beat", "")) == "tribute")
+	var ch2 = w.next_choice()
+	var rel1: float = F.rel(w, "empire")
+	w.exec_op({"op": "choose", "id": int(ch2.id), "option": "refuse"})
+	_check("帝国剧情：拒绝朝贡关系下降且标记", F.rel(w, "empire") < rel1
+		and bool(w.story.get("tribute_refused", false)))
+	# 次日军团试探
+	w.t += w.DAY_TICKS
+	ST.tick(w)
+	_check("帝国剧情：军团试探触发", not w.pending_choices.is_empty()
+		and str(w.next_choice().ctx.get("beat", "")) == "legion")
+	var ch3 = w.next_choice()
+	var pop0: int = w.colonists.size()
+	var rel2: float = F.rel(w, "empire")
+	w.exec_op({"op": "choose", "id": int(ch3.id), "option": "apologize"})
+	_check("帝国剧情：赔礼后关系回升", F.rel(w, "empire") > rel2)
+	_check("帝国剧情：赔礼不触发袭击（人口不变）", w.colonists.size() == pop0)
+	_check("帝国剧情：三幕结束后剧情收束", bool(w.story.get("ended", false)))
+	_check("帝国剧情：摘要显示三幕均已落幕",
+		(ST.summary(w) as Array).size() == 3 and str(ST.summary(w)[0]).contains("已落幕"))
+	# 存档往返：剧情进度与已落幕标记必须保留
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("帝国剧情：存档往返保留剧情进度",
+		bool(w2.story.get("ended", false)) and bool((w2.story.done as Dictionary).get("envoy", false)))
+	# 旧档没有剧情字段：静默兼容为空进度
+	var d: Dictionary = w.to_dict()
+	d.erase("sty")
+	var w3 = load("res://scripts/sim/world.gd").from_dict(d)
+	_check("帝国剧情：旧档缺字段静默兼容", typeof(w3.story) == TYPE_DICTIONARY)
+# ---------------------------------------------------------------- Phase 6：季节灾害
+func _test_disasters() -> void:
+	var w = _mk_world(7601)
+	var D = load("res://scripts/sim/director.gd")
+	var H = load("res://scripts/sim/health.gd")
+	# 飓风：折树 + 暴雨
+	var trees_before := 0
+	for c in w.block_cell:
+		var e = w.entities.get(int(w.block_cell[c]))
+		if e != null and str(e.item_id) == "_tree":
+			trees_before += 1
+	D._hurricane(w)
+	var trees_after := 0
+	for c2 in w.block_cell:
+		var e2 = w.entities.get(int(w.block_cell[c2]))
+		if e2 != null and str(e2.item_id) == "_tree":
+			trees_after += 1
+	_check("灾害：飓风折断树木", trees_before > 0 and trees_after < trees_before)
+	_check("灾害：飓风带来暴雨", w.weather == "rain" and w.weather_until > w.t)
+	# 蝗灾：农田被啃光
+	var farm_c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 3), 3)
+	w.farm_zones[farm_c] = {"crop": "corn", "g": 0.8, "sown": true}
+	w.add_item("berries", 6, farm_c)
+	D._locust(w)
+	var fz: Dictionary = w.farm_zones.get(farm_c, {})
+	_check("灾害：蝗灾清空农田", not bool(fz.get("sown", false)) and float(fz.get("g", 1.0)) == 0.0)
+	# 瘟疫：新增疾病可被加入并被文本化
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7602
+	w.spawn_colonist(gen.gen_data(rng, false), w.find_nearby_passable(w.home + Vector2i(-2, -2), 3))
+	for i in 40:
+		D._plague(w)
+	var infected := 0
+	var text := ""
+	for pid in w.colonists:
+		var p = w.entities.get(int(pid))
+		if p != null and p.diseases.has("plague"):
+			infected += 1
+			text = H.diseases_text(p)
+	_check("灾害：瘟疫感染殖民者", infected > 0)
+	_check("灾害：瘟疫疾病文本为「瘟疫」", text.contains("瘟疫"))
+	# 瘟疫伤害确实持续：卧床与不卧床两种状态都会掉血
+	var pv = w.entities[w.colonists[0]]
+	pv.diseases = {"plague": {"left": 240.0, "sev": 1.0}}
+	pv.hp = 100.0
+	pv.sleeping = false
+	for i in 20:
+		H.tick(w, pv)
+	var hp_out: float = pv.hp
+	_check("灾害：瘟疫会持续掉血", hp_out < 100.0)

@@ -44,6 +44,7 @@ const DISEASE_NAMES := {
 	"food_poison": "食物中毒",
 	"malaria": "疟疾",
 	"fever": "热带热病",
+	"plague": "瘟疫",
 }
 
 # ---------------------------------------------------------------- 初始化
@@ -203,6 +204,10 @@ static func tick(w, p) -> bool:
 			else:
 				if str(name) == "food_poison":
 					p.hp = float(p.hp) - 0.06 * dt
+				elif str(name) == "plague":
+					# 瘟疫更凶：持续掉血更狠，但完全卧床时减半（便于隔离救治）
+					var sev: float = 0.06 if p.sleeping else 0.11
+					p.hp = float(p.hp) - sev * dt
 				else:
 					p.hp = float(p.hp) - 0.03 * dt
 				if p.hp <= 0.0:

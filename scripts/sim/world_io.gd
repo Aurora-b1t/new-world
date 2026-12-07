@@ -111,6 +111,7 @@ static func to_dict(w) -> Dictionary:
 		"pz": past, "aa": area, "shel": 1 if w.shelter else 0, "fs": fishes, "fcd": fcd, "fr": fired,
 		"td": tames, "sd": slaughters, "ba": w.breed_at,
 		"pb": prison_b, "cap": caps, "esc": escorts, "surg": surg,
+		"sty": w.story.duplicate(true),
 		"dir": w.director, "log": w.events_log.slice(maxi(0, w.events_log.size() - 40)),
 		"evseq": w.ev_seq, "over": w.over, "we": w.weather, "wu": w.weather_until,
 		"se": w.season, "su": w.season_until,
@@ -216,6 +217,9 @@ static func from_dict(d: Dictionary):
 		w.escort_orders[int(pair[0])] = int(pair[1])
 	for pair2 in d.get("surg", []):
 		w.surgery_orders[int(pair2[0])] = {"part": str(pair2[1])}
+	# Phase 6：帝国剧情链进度（旧档没有该字段 → 空进度，剧情会从头触发）
+	if d.has("sty") and typeof(d.sty) == TYPE_DICTIONARY:
+		w.story = (d.sty as Dictionary).duplicate(true)
 	for sp in d.get("ba", {}):
 		w.breed_at[str(sp)] = int(d.ba[sp])
 	for key in d.farm:

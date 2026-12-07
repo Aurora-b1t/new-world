@@ -29,6 +29,7 @@ const WorldCombat := preload("res://scripts/sim/world_combat.gd")
 const WorldPrison := preload("res://scripts/sim/world_prison.gd")
 const WorldEvents := preload("res://scripts/sim/world_events.gd")
 const WorldMedical := preload("res://scripts/sim/world_medical.gd")
+const Story := preload("res://scripts/sim/story.gd")
 
 const DAY_TICKS := 2400  # 240秒 @ 10tps = 1游戏日
 
@@ -2637,6 +2638,7 @@ func _slow_tick() -> void:
 	pt = _perf_now()
 	if t % DAY_TICKS == 0:
 		_tick_prison()
+		Story.tick(self)
 	_perf_mark("s_prison", pt)
 	pt = _perf_now()
 	_prune_buffers()
@@ -2900,6 +2902,10 @@ var prison_beds := {}      # bed_id -> true
 var captives := {}         # pawn_id -> true
 var escort_orders := {}    # prisoner_id -> bed_id
 var surgery_orders := {}
+
+## 帝国剧情链进度（Phase 6）：{done: {beat: true}, choice_beat, choice_id, choice_deadline,
+## tribute_paid, tribute_refused, ended}；随存档与增量同步。
+var story := {}
 
 # ---------------------------------------------------------------- 专题模块薄委托
 # 实现见 world_prison.gd / world_events.gd / world_medical.gd。

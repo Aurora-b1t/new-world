@@ -7,6 +7,7 @@ const Defs := preload("res://scripts/data/defs.gd")
 ## 外交窗口（Phase 3）：查看四大派系关系、赠礼提升好感、派信使请商队。
 
 const Factions := preload("res://scripts/sim/factions.gd")
+const Story := preload("res://scripts/sim/story.gd")
 
 var hud
 var rows_box: VBoxContainer
@@ -43,6 +44,17 @@ func _rebuild(w) -> void:
 		c.queue_free()
 	for id in Factions.IDS:
 		rows_box.add_child(_faction_row(w, str(id)))
+	# Phase 6：帝国剧情链摘要（使节/朝贡/军团三幕）
+	if Factions.met(w, "empire"):
+		var sp := PanelContainer.new()
+		sp.add_theme_stylebox_override("panel",
+			TU._panel_style(TU.COL_PANEL, TU.COL_BORDER, TU.R_BTN, 8))
+		var sv := TU.vbox(3)
+		sp.add_child(sv)
+		sv.add_child(TU.label("帝国剧情", 13, TU.COL_ACCENT))
+		for line in Story.summary(w):
+			sv.add_child(TU.label(str(line), 11, TU.COL_TEXT_DIM))
+		rows_box.add_child(sp)
 
 func _faction_row(w, id: String) -> Control:
 	var panel := PanelContainer.new()

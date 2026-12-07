@@ -400,5 +400,5 @@ flowchart LR
 |---|---|---|
 | Mod 校验 CLI + 示例模板 + 文档 | ✅ | `scripts/data/mod_tools.gd` + `tools/mod_cli.gd`（validate/--refs/list/template/clean）+ `docs/MODDING.md`；`tools/run_tests.sh` 增加 Mod 门禁，单测 9 项 |
 | 可替换手绘像素与分层装备外观 | ✅ | 外部 PNG 覆盖目录（`sprite_override.gd`，殖民者/动物/物品/建筑/特效/建造图标全部可替换）+ 角色分层拼装（`gen_assets.py` 新增 19 张分层素材、`pawn_look.gd` 图层解析、`entity_node.gd` body→clothes→head→hair→hat 叠放并支持逐层覆盖）；`docs/ART_OVERRIDE.md` 说明；门禁 659 项资源检查 + 10 项分层回归 |
-| 帝国剧情线与季节灾害 | ⏳ 计划中 | 复用已落地的 `pending_choices` 分支事件系统 |
+| 帝国剧情线与季节灾害 | ✅ | `story.gd` 三幕帝国主线（使节/朝贡/军团，复用分支抉择，含超时兜底与存档同步）+ 季节灾害（飓风/蝗灾/瘟疫，新疾病「瘟疫」）；单测新增 21 项 |
 | 公网联机（中继/NAT） | ⏳ 调研 | 需外部基础设施，暂不进入代码 |

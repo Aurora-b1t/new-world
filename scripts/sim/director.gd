@@ -8,6 +8,7 @@ const Defs := preload("res://scripts/data/defs.gd")
 ## 两层状态：季节（w.season，旱季/雨季/风暴季）之上叠加天气（w.weather，晴/雨）。
 
 const Factions := preload("res://scripts/sim/factions.gd")
+const Health := preload("res://scripts/sim/health.gd")
 
 const RAIDER_NAMES := ["库鲁阿", "塔波卡", "亚雅奇", "莫罗科", "纳伊拉", "特奥亚", "库瓦坎", "奇马尔",
 	"奥梅托奇", "赞特尔", "伊策利", "亚瓦特尔"]
@@ -52,6 +53,13 @@ static func tick(w) -> void:
 			_wildfire(w)
 		if w.season == "storm" and w.rng.randf() < 0.012:
 			_storm_fall(w)
+		# Phase 6：季节灾害（低概率、可重复，但不会连续刷屏）
+		if w.season == "storm" and w.rng.randf() < 0.0035:
+			_hurricane(w)
+		if w.season == "dry" and w.rng.randf() < 0.0035:
+			_locust(w)
+		if w.day() >= 5 and w.colonists.size() >= 4 and w.rng.randf() < 0.0012:
+			_plague(w)
 	if w.t >= int(d.get("event_at", int(w.DAY_TICKS * 1.0))):
 		minor_event(w)
 		d.event_at = w.t + int(w.DAY_TICKS * w.rng.randf_range(1.4, 2.6))
@@ -296,3 +304,84 @@ static func _jaguar(w) -> void:
 		return
 	w.spawn_animal("jaguar", c)
 	w.push_event("一头美洲豹在营地附近出没！", "danger")
+
+# ---------------------------------------------------------------- Phase 6：季节灾害
+## 飓风（风暴季）：连根拔起树木、掀翻屋顶、野外的人被飞木砸伤，并伴随暴雨
+static func _hurricane(w) -> void:
+	var trees: Array = []
+	for c in w.block_cell:
+		var e = w.entities.get(int(w.block_cell[c]))
+		if e != null and str(e.item_id) == "_tree":
+			trees.append(e)
+	var fallen := 0
+	for i in mini(18, trees.size()):
+		var idx: int = w.rng.randi_range(0, trees.size() - 1)
+		var tr = trees[idx]
+		if tr != null and w.entities.has(int(tr.id)):
+			w.remove_entity(tr)
+			fallen += 1
+	# 屋顶与工事受损
+	var damaged := 0
+	for b in w.bld_list:
+		if b.state == "ok" and w.rng.randf() < 0.18:
+			b.hp = maxf(1.0, float(b.hp) - w.rng.randf_range(10.0, 30.0))
+			w.mark_dirty(int(b.id))
+			damaged += 1
+	# 野外的人被飞木砸伤（躲在屋里就安全）
+	for pid in w.colonists:
+		var p = w.entities.get(int(pid))
+		if p == null or p.dead:
+			continue
+		if Health.is_sheltered(w, p):
+			continue
+		if w.rng.randf() < 0.5:
+			Health.apply_hit(w, p, w.rng.randf_range(6.0, 18.0), "blunt", w.rng)
+			w.apply_mood_buff(p, "被飓风砸伤", -4.0, 0.5)
+	w.weather = "rain"
+	w.weather_until = int(w.t) + int(w.DAY_TICKS * 0.8)
+	w.push_event("飓风过境：%d 棵树被连根拔起，%d 处建筑受损，野外的人被飞木砸伤！"
+		% [fallen, damaged], "danger")
+
+## 蝗灾（旱季）：啃食农田，糟蹋地上的浆果/玉米/木薯
+static func _locust(w) -> void:
+	var farm_cells: Array = w.farm_zones.keys()
+	var eaten := 0
+	for i in mini(24, farm_cells.size()):
+		if farm_cells.is_empty():
+			break
+		var c = farm_cells[w.rng.randi_range(0, farm_cells.size() - 1)]
+		var z: Dictionary = w.farm_zones.get(c, {})
+		if bool(z.get("sown", false)):
+			z["g"] = 0.0
+			z["sown"] = false
+			eaten += 1
+	var lost := 0
+	for gid in w.ground_item_ids.keys():
+		var e = w.entities.get(int(gid))
+		if e == null:
+			continue
+		if str(e.item_id) in ["berries", "corn", "cassava"] and w.rng.randf() < 0.5:
+			lost += int(e.count)
+			w.remove_entity(e)
+	w.push_event("蝗灾肆虐：%d 块农田被啃食，地上 %d 份粮食被糟蹋！" % [eaten, lost], "danger")
+
+## 瘟疫（人口 ≥4、第 5 天起）：随机 1-2 名殖民者染病；卧床休息可减半恶化
+static func _plague(w) -> void:
+	var cand: Array = []
+	for pid in w.colonists:
+		var p = w.entities.get(int(pid))
+		if p != null and not p.dead and not p.diseases.has("plague"):
+			cand.append(p)
+	if cand.is_empty():
+		return
+	var n: int = mini(cand.size(), w.rng.randi_range(1, 2))
+	var infected: Array = []
+	for i in n:
+		var p2 = cand[w.rng.randi_range(0, cand.size() - 1)]
+		if p2 == null or infected.has(int(p2.id)):
+			continue
+		infected.append(int(p2.id))
+		Health.add_disease(p2, "plague", 3.0)
+		w.apply_mood_buff(p2, "染上瘟疫", -6.0, 1.0)
+	w.push_event("瘟疫在营地里蔓延——%d 人高烧不退（药剂与卧床休息可缓解）。"
+		% infected.size(), "danger")

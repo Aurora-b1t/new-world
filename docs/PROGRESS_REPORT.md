@@ -91,6 +91,12 @@
 - `scripts/data/mod_tools.gd`：Mod 目录校验（JSON 合法性、表名、必填字段、分表字段、跨表引用、新增/覆盖计数）、模板生成、目录清理、已装 Mod 列表；全部为纯函数，可在门禁里直接调用。
 - `tools/mod_cli.gd`：`validate`（结构）/`validate --refs`（含配方原料与产出、建筑科技与材料、科技前置、作物产出等跨表检查）/`list`/`template`/`clean` 五个子命令；退出码 0/1 可直接接 CI。
 - `docs/MODDING.md`：安装位置（Windows/Linux/macOS 的 `user://` 实际路径）、9 张表字段说明、两个可直接抄用的示例、校验流程、存档与联机注意事项。
+
+### 4.5.4 帝国剧情链与季节灾害
+
+- `scripts/sim/story.gd`：三幕主线（使节到访 / 朝贡要求 / 军团试探），复用 `pending_choices` 分支抉择系统；`w.story` 记录已落幕节拍、朝贡态度与收束标记，随存档与增量同步；超时按稳妥方案自动结算；外交窗口显示剧情摘要。
+- 灾害（Director）：风暴季飓风（折树/损建筑/野外负伤/暴雨）、旱季蝗灾（清空农田与地面粮食）、人口≥4 后随机瘟疫；`Health` 新增「瘟疫」疾病（卧床减半恶化）。
+- 单测新增 21 项（帝国剧情 15 + 灾害 6）。
 - `tools/run_tests.sh`：新增 Mod 门禁（生成模板 → 带引用校验 → 清理）。
 - 单测新增 9 项：模板生成/结构校验/条目统计/坏 JSON/缺字段/引用断裂/清理。
 
@@ -114,7 +120,7 @@
 |---|---|---|---|
 | 静态与资源校验 | `tests/check_assets.gd` | ✅ **659 项**（含覆盖目录与 19 个分层素材） | 图集 144 键；专属图块唯一性；Autotile 16 态；外置 JSON 与 Mod 叠加 |
 | 存档兼容 | `tests/save_compat_test.gd` | ✅ 375 项 | v2 无损；真 v1 剥离；裸 v1；RNG/order_cell/远征往返 |
-| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **303 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
+| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **324 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
 | 主回归套件 | `tests/run_tests.gd` | ✅ 268 项 | 完整玩法链 + 存档/联机增量 |
 | 联机增量同步 | `tests/net_sync_test.gd` | ✅ 31 项 | 删除索引/ending_id/招降/优先级/bed_user/farm/腐坏 |
 | UI 回归 | `tests/ui_regress_test.gd` | ✅ **75 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |

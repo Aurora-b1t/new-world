@@ -68,6 +68,7 @@ static func delta_dict(w, since_ev: int) -> Dictionary:
 		"pb": w.prison_beds.keys(), "cap": w.captives.keys(),
 		"esc": w.escort_orders.duplicate(), "surg": w.surgery_orders.duplicate(true),
 		"ch": w.pending_choices.duplicate(true),
+		"sty": w.story.duplicate(true),
 		"ev": w.events_since(since_ev), "fx": w.net_fx.duplicate(true),
 		"home": [w.home.x, w.home.y],
 		"rprog": w.research_prog.duplicate(), "rdone": w.research_done.duplicate(),
@@ -238,6 +239,8 @@ static func apply_delta(w, d: Dictionary) -> void:
 	# 分支叙事事件：客户端也能看到同一个抉择弹窗（选择仍由主机裁决）
 	if d.has("ch") and typeof(d.ch) == TYPE_ARRAY:
 		w.pending_choices = (d.ch as Array).duplicate(true)
+	if d.has("sty") and typeof(d.sty) == TYPE_DICTIONARY:
+		w.story = (d.sty as Dictionary).duplicate(true)
 	w.farm_zones.clear()
 	for key in d.farm:
 		var parts: PackedStringArray = key.split(",")

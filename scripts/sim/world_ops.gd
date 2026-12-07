@@ -13,6 +13,7 @@ const Health := preload("res://scripts/sim/health.gd")
 const Factions := preload("res://scripts/sim/factions.gd")
 const Director := preload("res://scripts/sim/director.gd")
 const Caravan := preload("res://scripts/sim/caravan.gd")
+const Story := preload("res://scripts/sim/story.gd")
 
 ## 是否存在已建成的外科手术台
 static func _has_surgery_table(w) -> bool:
@@ -199,6 +200,8 @@ static func exec_op(w, cmd: Dictionary) -> void:
 							break
 					if cvp != null:
 						Caravan.resolve_ruins_choice(w, cvp, key)
+				elif str(ch.kind) == "imperial":
+					Story.resolve_choice(w, str(ch.ctx.get("beat", "")), key)
 				w.drop_choice(int(ch.id))
 		"recruit":
 			# 招降倒地的袭击者/牢里的俘虏：由附近社交/博学最好的殖民者劝说
