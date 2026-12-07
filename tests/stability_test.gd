@@ -72,6 +72,29 @@ func _run_case(biome: String, diff: int, days: int, map_size: Vector2i) -> void:
 	if base_cell != Vector2i(-1, -1):
 		w.spawn_building("campfire", w.home, true)
 		w.spawn_building("bed", base_cell, true)
+	# full（30 日 soak）关闭袭击：无人操作的殖民地无法补充兵员，而袭击规模随天数成长，
+	# 会在 5–12 天把人口清零并提前结束，反而测不到季节轮转/繁殖/腐败/历史/内存等长局系统。
+	# 战斗与袭击路径由 run_tests / net_test 的专项用例覆盖；quick profile 仍保留袭击。
+	if days >= 30:
+		load("res://scripts/sim/director.gd").disable_raids(w)
+		# full soak 的目标是长局系统性稳定，而不是「无人操作也能打赢饥荒」：
+		# 补一份口粮 + 灶台/第二张床 + 一小片木薯田，让殖民地在前 30 天有真实的
+		# 生产-消耗-腐败循环，而不是开局第 3 天就饿死。
+		w.add_item("meal", 60, w.find_nearby_passable(w.home + Vector2i(1, 1), 3))
+		var stove_cell: Vector2i = w.find_nearby_passable(w.home + Vector2i(-3, 1), 3)
+		if stove_cell != Vector2i(-1, -1):
+			w.spawn_building("stove", stove_cell, true)
+		var bed2: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 2), 3)
+		if bed2 != Vector2i(-1, -1):
+			w.spawn_building("bed", bed2, true)
+		for dx in 4:
+			for dy in 4:
+				var fc: Vector2i = w.home + Vector2i(5 + dx, 3 + dy)
+				if w.farm_zones.has(fc) or not w.terrain_passable(fc) or w.block_cell.has(fc):
+					continue
+				if w.bld_at(fc) != null:
+					continue
+				w.farm_zones[fc] = {"crop": "cassava", "g": 0.0, "sown": false}
 	w.record_history()
 
 	var tag := "%s/d%d" % [biome, diff]
@@ -104,7 +127,7 @@ func _run_case(biome: String, diff: int, days: int, map_size: Vector2i) -> void:
 						deadlock_reported = true
 						_check(false, "%s 出现悬空 carrying_pawn（%d，t=%d）" % [tag, int(p.carrying_pawn), w.t])
 						break
-		if w.over:
+		if w.over and days < 30:
 			break
 	var days_survived: int = w.day()
 	_check(w.entities.size() < 20000, "%s 实体数量失控（%d）" % [tag, w.entities.size()])
@@ -113,6 +136,9 @@ func _run_case(biome: String, diff: int, days: int, map_size: Vector2i) -> void:
 	_check(w.events_log.size() <= 200, "%s 事件日志无界（%d）" % [tag, w.events_log.size()])
 	_check(w.indexed_count == w.entities.size(), "%s 结束时索引仍不一致（indexed=%d entities=%d）" % [
 		tag, w.indexed_count, w.entities.size()])
+	# 30 日 soak 必须真的跑满 30 天（即使中途殖民地陷落也继续推进世界，验证长局系统不炸）
+	if days >= 30:
+		_check(w.t >= total_ticks, "%s 30 日 soak 未跑满（t=%d，期望 %d）" % [tag, w.t, total_ticks])
 	# 存档往返后仍可继续跑（长局存档兼容）
 	var w2 = W.from_dict(w.to_dict())
 	_check(w2 != null and w2.entities.size() == w.entities.size(), "%s 长局存档往返失败" % tag)

@@ -1,6 +1,6 @@
-# 开发进度总结报告（v2.1.0）
+# 开发进度总结报告（v2.2.0）
 
-> 生成日期：2026-12-07（v2.1.0 Phase 5 更新） · 分支 `main` · 项目版本 `2.1.0`
+> 生成日期：2026-12-07（v2.2.0 Phase 6 更新） · 分支 `main` · 项目版本 `2.2.0`
 > 对应规划文档：[DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)（v2.0 审计版）
 
 ## 一、总体结论
@@ -24,6 +24,7 @@
 | Sprint A | v2.0.0-rc1 | ✅ | P0 清零 + 真门禁（详见第三节） |
 | Sprint B | v2.0.0-rc2 | ✅ | P1 闭环 + 30 日挂机稳定性 |
 | Sprint C | v2.0.0 | ✅ | Phase 4 剩余 8 项 + 正式发版材料 |
+| Phase 6 | v2.2.0 | ✅ | 外部像素覆盖 + 角色分层拼装、Mod 校验 CLI/模板/文档、帝国剧情三幕、季节灾害、情感羁绊与纪念碑、公网联机调研 |
 | Phase 5 | v2.1.0 | ✅ | 架构收债（pawn_ai/world 拆分）、1000 tick < 800ms、外科手术任务化、牢房囚床、世界大地图 + 遗迹分支抉择、驮畜负重；温湿度与衣物已先行落地 |
 
 ## 三、Sprint A/B/C 交付明细
@@ -121,6 +122,18 @@
 - `entity_node.gd`：body→clothes→head→hair→hat 叠放（+ 手持武器），统一处理朝向翻转、倒地旋转、训练摆动与睡眠透明度；素材缺失或非殖民者自动回退旧整身精灵；每层都走 `sprite_frame()`，因此可被外部 PNG 覆盖。
 - 门禁：`check_assets` 增加 19 项分层素材检查（659 项）；单测新增 10 项分层映射回归（303 项）。
 
+## 四·六、Phase 6（v2.2.0）交付明细
+
+| 条目 | 交付 | 回归 |
+|---|---|---|
+| 可替换手绘像素 | `scripts/render/sprite_override.gd` 扫描 `user://assets/override/` 与 `res://assets/override/`；`game_view.sprite_frame/draw_sprite` 统一解析并自动缩放；殖民者/动物/物品/建筑/特效/建造图标全部接入；`docs/ART_OVERRIDE.md` | 7 项 |
+| 角色分层拼装 | `gen_assets.py` 新增 19 张分层素材（图集 164 键）；`pawn_look.gd` 解析 body/clothes/head/hair/hat 五层；`entity_node` 叠放并逐层支持外部覆盖，缺素材回退整身 | 10 项 |
+| Mod 生态 | `scripts/data/mod_tools.gd` + `tools/mod_cli.gd`（validate/--refs/list/template/clean）+ `docs/MODDING.md`；`run_tests.sh` 增加 Mod 门禁 | 9 项 |
+| 帝国剧情链 | `scripts/sim/story.gd` 三幕（使节/朝贡/军团），分支抉择 + 超时兜底 + 存档/增量同步；外交窗口摘要 | 15 项 |
+| 季节灾害 | 飓风 / 蝗灾 / 瘟疫（新疾病，卧床减半恶化） | 6 项 |
+| 情感羁绊与纪念碑 | 伴侣 / 师徒（心情、效率、成长加成与离世情绪）+ 纪念碑建筑（落成与悼念） | 11 项 |
+| 公网联机调研 | `docs/RESEARCH_PUBLIC_NET.md`：四方案对比与「端口转发 → 自建中继 → 平台大厅」路线 | — |
+
 ## 五、门禁实测（2026-12-07，本机 Godot 4.7.2 headless）
 
 | 门禁 | 脚本 | 结果 | 关键指标 |
@@ -133,10 +146,10 @@
 | UI 回归 | `tests/ui_regress_test.gd` | ✅ **75 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |
 | UI 冒烟 | `tests/smoke_ui_test.gd` | ✅ 退出码 0 | 科技树 18 节点、视觉差异、零 ObjectDB 泄漏 |
 | 优先级 HUD | `tests/pri_hud_test.gd` | ✅ PASS | 工作矩阵渲染与交互 |
-| 性能基准 | `tests/bench_perf.gd` | ✅ 4/4 | 1000 tick **467.6 ms**（硬门禁 < 800 ms）；增量均值 3.4 KB；全量 419 KB |
+| 性能基准 | `tests/bench_perf.gd` | ✅ 4/4 | 1000 tick **521.3 ms**（硬门禁 < 800 ms）；增量均值 3.6 KB；全量 420.8 KB |
 | 性能剖析 | `tests/perf_profile.gd` | ✅（工具） | tick/慢 tick/AI/查询分阶段耗时，用于回归对比 |
 | 双进程联机 | `tests/net_test.gd` | ✅ PASS | 挂真实 HUD；远端标记/光标/删除同步；断线处理 |
-| 挂机稳定性 | `tests/stability_test.gd` | ✅ PASS | 4 群系 × 3 难度；quick 3 天 / full 30 天；实体索引一致、无悬空 `carrying_pawn`、任务表与缓存有界、长局存档往返 |
+| 挂机稳定性 | `tests/stability_test.gd` | ✅ **83（quick）/ 95（full）** | 4 群系 × 3 难度；quick 3 天（含袭击 61.8s）；full 30 天（关闭袭击 + 60 口粮/灶台/第二张床/4×4 木薯田，**12 组合全部跑满 31 天**，终局人口 3–9，1230.9s）；实体索引一致、无悬空 `carrying_pawn`、任务表与缓存有界、长局存档往返 |
 
 ## 六、代码与结构规模
 
@@ -164,10 +177,10 @@ bash tools/build_release.sh
 godot --headless --path . -s tools/export_defs.gd
 ```
 
-## 八、后续路线（v2.2 / 后续）
+## 八、后续路线（v2.3 / 后续）
 
-1. **Phase 5 收尾（v2.1.x）**：`hud.gd`（1,520 行）继续拆为 `hud_info_card.gd` / `hud_bottom_bar.gd` / `hud_popups.gd`；`world.gd`（3,159 行）继续拆出牢房/抉择/医疗等专题模块；发版前跑一次完整 30 日挂机（`stability_test.gd -- full`）。
-2. **Phase 6（v2.2）生态与表现**：可替换手绘像素与分层装备外观、帝国剧情线扩充、公网联机中继/NAT 探索、Mod 校验 CLI 与模板。
+1. **v2.3 联机与深度**：按 `docs/RESEARCH_PUBLIC_NET.md` 落地「自建中继」原型（房间鉴权、经中继延迟可观测、快照分片），并继续补齐牢房/囚床的 UI、医师手术动画等表现细节。
+2. **持续内容**：更多季节灾害与随机事件、Mod 示例包、公网联机稳定性验收；`world.gd`（2,959 行）可继续按「生成/战斗/牢房/医疗」之外的专题收债。
 
 ## 九、已知限制
 

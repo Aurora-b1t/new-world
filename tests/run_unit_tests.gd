@@ -1722,7 +1722,7 @@ func _test_mod_tools() -> void:
 	var tmp := "user://__mod_test_%d" % (Time.get_ticks_usec() % 1000000)
 	var errs: Array = MT.write_template(tmp)
 	_check("Mod：模板生成成功", errs.is_empty())
-	var rep: Dictionary = MT.validate_dir(tmp, {}, "2.1.0")
+	var rep: Dictionary = MT.validate_dir(tmp, {}, "2.2.0")
 	_check("Mod：模板通过结构校验", bool(rep.ok))
 	_check("Mod：模板识别出 2 个物品", int(rep.tables.get("items", 0)) == 2)
 	var D = load("res://scripts/data/defs.gd")
@@ -1731,7 +1731,7 @@ func _test_mod_tools() -> void:
 		"recipes": D.RECIPES, "crops": D.CROPS, "research": D.RESEARCH,
 		"animals": D.ANIMALS, "biomes": D.BIOMES, "difficulties": D.DIFFICULTIES,
 	}
-	var rep2: Dictionary = MT.validate_dir(tmp, base, "2.1.0")
+	var rep2: Dictionary = MT.validate_dir(tmp, base, "2.2.0")
 	_check("Mod：带跨表引用的校验通过", bool(rep2.ok))
 	_check("Mod：能区分新增与覆盖条目", int(rep2.added) >= 1 and int(rep2.modified) >= 1)
 	# 坏 JSON：必须被拒绝
@@ -1752,7 +1752,7 @@ func _test_mod_tools() -> void:
 	fr.store_string(JSON.stringify({"bad_ref": {"bld": "campfire", "in": {"no_such_item": 1},
 		"out": {"meal": 1}, "work": 1.0}}))
 	fr.close()
-	var rep5: Dictionary = MT.validate_dir(tmp, base, "2.1.0")
+	var rep5: Dictionary = MT.validate_dir(tmp, base, "2.2.0")
 	_check("Mod：跨表引用断裂被拒绝", not bool(rep5.ok))
 	# 清理
 	MT.remove_dir(tmp)

@@ -69,6 +69,17 @@ static func tick(w) -> void:
 		w.apply_mood_all("击退了袭击", 8.0, 1.0)
 	d.last_raid = alive
 
+## 压力测试 / 长局 soak：关闭袭击但保留其余事件与季节（导演状态初始化完整，避免缺键访问）
+static func disable_raids(w) -> void:
+	if typeof(w.director) != TYPE_DICTIONARY:
+		w.director = {}
+	var d: Dictionary = w.director
+	d["raid_at"] = 1 << 30
+	if not d.has("last_raid"):
+		d["last_raid"] = 0
+	if not d.has("event_at"):
+		d["event_at"] = int(w.t) + int(w.DAY_TICKS)
+
 static func _advance_season(w) -> void:
 	var i: int = Defs.SEASON_ORDER.find(w.season)
 	if i < 0:
