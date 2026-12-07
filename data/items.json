@@ -180,6 +180,22 @@
     "shelf": 6.0,
     "desc": "火鸡下的蛋，可以直接吃也能入炖菜"
   },
+  "corn_bread": {
+    "name": "玉米饼",
+    "stack": 20,
+    "cat": "food",
+    "nutrition": 55,
+    "shelf": 4.0,
+    "desc": "烤炉烘出的玉米饼，顶饱又耐放"
+  },
+  "fish_soup": {
+    "name": "鲜鱼汤",
+    "stack": 20,
+    "cat": "food",
+    "nutrition": 70,
+    "shelf": 2.0,
+    "desc": "热腾腾的鱼汤，喝完浑身发暖（两天内喝完）"
+  },
   "rotten": {
     "name": "腐坏食物",
     "stack": 40,

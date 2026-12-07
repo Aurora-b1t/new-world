@@ -11,6 +11,39 @@
     },
     "work": 5.0
   },
+  "bake_bread": {
+    "bld": "bake_oven",
+    "name": "烤玉米饼",
+    "in": {
+      "corn": 3
+    },
+    "out": {
+      "corn_bread": 2
+    },
+    "mood": [
+      "吃到玉米饼",
+      3.0,
+      0.75
+    ],
+    "work": 4.0
+  },
+  "fish_soup": {
+    "bld": "bake_oven",
+    "name": "煮鱼汤",
+    "in": {
+      "fish": 2,
+      "cassava": 1
+    },
+    "out": {
+      "fish_soup": 2
+    },
+    "mood": [
+      "喝到热鱼汤",
+      4.0,
+      0.5
+    ],
+    "work": 4.5
+  },
   "tan": {
     "bld": "tannery",
     "name": "鞣皮",

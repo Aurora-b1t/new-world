@@ -61,6 +61,7 @@ func _initialize() -> void:
 	_test_dedicated_config()
 	_test_join_history()
 	_test_new_minor_events()
+	_test_v24_recipes()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2210,3 +2211,38 @@ func _test_new_minor_events() -> void:
 	D._deserter(w)
 	_check("事件：人口上限时逃兵改为补给",
 		w.colonists.size() == pop9 and w.count_item("meal") + w.count_item("wood") > food0)
+# ---------------------------------------------------------------- v2.4：烤炉与两种主食
+func _test_v24_recipes() -> void:
+	var w = _mk_world(8001)
+	var D = load("res://scripts/data/defs.gd")
+	_check("新食谱：玉米饼已定义",
+		D.ITEMS.has("corn_bread") and int(D.ITEMS["corn_bread"].nutrition) == 55)
+	_check("新食谱：鲜鱼汤已定义",
+		D.ITEMS.has("fish_soup") and int(D.ITEMS["fish_soup"].nutrition) == 70)
+	_check("新食谱：烤炉已定义并可加工",
+		D.BUILDINGS.has("bake_oven") and bool(D.BUILDINGS["bake_oven"].get("craft", false)))
+	var oven = w.spawn_building("bake_oven", w.find_nearby_passable(w.home + Vector2i(2, 3), 3), true)
+	_check("新食谱：烤炉可建造", oven != null and oven.state == "ok")
+	var rl: Array = w.recipes_for_bld("bake_oven")
+	_check("新食谱：烤炉配方列表包含两种主食",
+		rl.has("bake_bread") and rl.has("fish_soup"))
+	# 烤玉米饼：3 玉米 → 2 饼，并给全队心情
+	oven.inv["corn"] = 6
+	w.finish_craft(oven, "bake_bread")
+	_check("新食谱：烤饼产出 2 个", int(oven.inv.get("corn_bread", 0)) == 2)
+	var p0 = w.entities[w.colonists[0]]
+	var bread_mood := false
+	for b in p0.mood_buffs:
+		if str(b.txt) == "吃到玉米饼":
+			bread_mood = true
+	_check("新食谱：烤饼写入心情增益", bread_mood)
+	# 煮鱼汤：2 鱼 + 1 木薯 → 2 汤
+	oven.inv["fish"] = 2
+	oven.inv["cassava"] = 1
+	w.finish_craft(oven, "fish_soup")
+	_check("新食谱：鱼汤产出 2 个", int(oven.inv.get("fish_soup", 0)) == 2)
+	var soup_mood := false
+	for b2 in p0.mood_buffs:
+		if str(b2.txt) == "喝到热鱼汤":
+			soup_mood = true
+	_check("新食谱：鱼汤写入心情增益", soup_mood)

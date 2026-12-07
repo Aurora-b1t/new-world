@@ -1526,6 +1526,54 @@ def _(img=None):
     px(d, 15, 12, WSPARK); px(d, 16, 13, WSPARK)
     return img
 
+@reg('it_corn_bread')
+def _(img=None):
+    img, d = new_img()
+    # 玉米饼：金黄圆饼 + 焦痕
+    d.ellipse([6, 14, 26, 28], fill=C('#9a6a2c'))
+    d.ellipse([8, 12, 24, 24], fill=C('#d8a04a'))
+    d.ellipse([10, 14, 22, 22], fill=C('#e8c060'))
+    for x, y in ((12, 18), (16, 16), (20, 18), (14, 20), (18, 21)):
+        px(d, x, y, C('#a06a28'))
+    px(d, 15, 15, C('#f0d488'))
+    return img
+
+@reg('it_fish_soup')
+def _(img=None):
+    img, d = new_img()
+    # 碗 + 汤 + 鱼肉与蒸汽
+    d.ellipse([5, 16, 27, 29], fill=C('#8a6b47'))
+    d.ellipse([7, 15, 25, 25], fill=C('#c8a470'))
+    d.ellipse([8, 16, 24, 23], fill=C('#d8c060'))
+    d.ellipse([9, 17, 23, 21], fill=C('#e8d888'))
+    # 鱼肉块
+    d.ellipse([11, 17, 19, 21], fill=C('#8fb4c0'))
+    d.polygon([(17, 17), (22, 15), (22, 22)], fill=C('#6f9aa8'))
+    # 葱花
+    px(d, 10, 18, C('#6da04a')); px(d, 20, 20, C('#6da04a')); px(d, 13, 20, C('#6da04a'))
+    # 蒸汽
+    px(d, 12, 12, CA('#ffffff', 120)); px(d, 15, 10, CA('#ffffff', 120)); px(d, 19, 12, CA('#ffffff', 120))
+    return img
+
+@reg('b_bake_oven')
+def _(img=None):
+    img, d = new_img()
+    # 石砌圆顶烤炉 + 炉口火光
+    rect(d, 5, 22, 27, 29, STONE_D)
+    rect(d, 6, 21, 26, 25, STONE)
+    d.ellipse([7, 8, 25, 24], fill=STONE)
+    d.ellipse([9, 10, 23, 22], fill=STONE_L)
+    # 砖缝
+    for y in (13, 17, 21):
+        px(d, 10, y, STONE_D); px(d, 16, y, STONE_D); px(d, 21, y, STONE_D)
+    # 炉口
+    d.ellipse([12, 19, 20, 27], fill=C('#2a1a10'))
+    d.ellipse([13, 21, 19, 26], fill=C('#d86a2a'))
+    px(d, 15, 23, C('#f0c04a')); px(d, 17, 24, C('#f0c04a'))
+    # 烟
+    px(d, 15, 5, CA('#c8c8bc', 120)); px(d, 17, 3, CA('#c8c8bc', 90))
+    return img
+
 @reg('b_monument')
 def _(img=None):
     img, d = new_img()

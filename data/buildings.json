@@ -53,6 +53,18 @@
     "light": 1,
     "work": 2.5
   },
+  "bake_oven": {
+    "name": "烤炉",
+    "cost": {
+      "stone": 8,
+      "wood": 4
+    },
+    "hp": 90,
+    "passable": false,
+    "sight": false,
+    "craft": true,
+    "work": 6.0
+  },
   "stove": {
     "name": "灶台",
     "cost": {

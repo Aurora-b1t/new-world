@@ -60,6 +60,8 @@ const DEF_ITEMS := {
 	"crossbow": {"name": "弩", "stack": 5, "cat": "weapon", "weapon": "crossbow", "desc": "中距远程武器，精准可靠"},
 	"fish": {"name": "生鱼", "stack": 40, "cat": "food", "nutrition": 30, "shelf": 1.5, "desc": "池塘捕来的鱼，一天半就会坏，炖煮后更香"},
 	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "shelf": 6.0, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
+	"corn_bread": {"name": "玉米饼", "stack": 20, "cat": "food", "nutrition": 55, "shelf": 4.0, "desc": "烤炉烘出的玉米饼，顶饱又耐放"},
+	"fish_soup": {"name": "鲜鱼汤", "stack": 20, "cat": "food", "nutrition": 70, "shelf": 2.0, "desc": "热腾腾的鱼汤，喝完浑身发暖（两天内喝完）"},
 	"rotten": {"name": "腐坏食物", "stack": 40, "cat": "waste", "desc": "已经变质，不能再吃（可堆在倾倒区）"},
 	"relic": {"name": "古物", "stack": 10, "cat": "luxury", "desc": "失落遗迹里的羽蛇神像与金饰，商人愿意出高价"},
 	# ── 服装与护甲（Phase 2）：slot=body/head，armor 为各类伤害减免比例，dur 为耐久
@@ -95,6 +97,7 @@ const SPRITE_OF_ITEM := {
 	"smoked_meat": "it_smoked_meat", "leather": "it_leather", "cloth": "it_cloth",
 	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
 	"fish": "it_fish", "egg": "it_egg", "rotten": "it_rotten",
+	"corn_bread": "it_corn_bread", "fish_soup": "it_fish_soup",
 	"work_clothes": "it_work_clothes", "leather_coat": "it_leather_coat",
 	"leather_armor": "it_leather_armor", "iron_breastplate": "it_iron_breastplate",
 	"morion": "it_morion", "relic": "it_relic",
@@ -130,6 +133,7 @@ const DEF_BUILDINGS := {
 	"door_wood": {"name": "木门", "cost": {"wood": 4}, "hp": 110, "passable": false, "sight": true, "door": true, "work": 4.0},
 	"bed": {"name": "床铺", "cost": {"wood": 6}, "hp": 60, "passable": true, "sight": false, "bed": true, "work": 3.5},
 	"campfire": {"name": "篝火", "cost": {"wood": 4}, "hp": 40, "passable": true, "sight": false, "cook": 1.0, "light": 1, "work": 2.5},
+	"bake_oven": {"name": "烤炉", "cost": {"stone": 8, "wood": 4}, "hp": 90, "passable": false, "sight": false, "craft": true, "work": 6.0},
 	"stove": {"name": "灶台", "cost": {"wood": 8, "stone": 4}, "hp": 80, "passable": false, "sight": false, "cook": 1.6, "light": 1, "work": 6.0},
 	"torch": {"name": "火把", "cost": {"wood": 2}, "hp": 30, "passable": true, "sight": false, "light": 1, "work": 1.2},
 	"table": {"name": "餐桌", "cost": {"wood": 5}, "hp": 50, "passable": true, "sight": false, "dine": true, "seats": 2, "work": 3.0},
@@ -164,7 +168,7 @@ const DEF_BUILDINGS := {
 	"monument": {"name": "纪念碑", "cost": {"stone": 12, "gold": 2}, "hp": 220, "passable": false, "sight": false, "monument": true, "work": 8.0},
 	"beacon": {"name": "帝国信标", "cost": {"wood": 20, "stone": 15, "gold": 12, "cloth": 5}, "hp": 260, "passable": false, "sight": false, "light": 3, "beacon": true, "work": 14.0, "tech": "x_camp"},
 }
-const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "sandbags", "stakes", "arrow_slit", "caltrops", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon", "monument", "flower_bed", "totem", "fountain"]
+const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "sandbags", "stakes", "arrow_slit", "caltrops", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon", "monument", "flower_bed", "totem", "fountain", "bake_oven"]
 
 const SPRITE_OF_BUILDING := {
 	"wall_wood": "b_wall_wood", "wall_stone": "b_wall_stone", "door_wood": "b_door",
@@ -179,11 +183,16 @@ const SPRITE_OF_BUILDING := {
 	"caltrops": "b_caltrops",
 	"dice_table": "b_dice", "lute": "b_lute", "monument": "b_monument",
 	"flower_bed": "b_flower_bed", "totem": "b_totem", "fountain": "b_fountain",
+	"bake_oven": "b_bake_oven",
 }
 
 # 配方：带 craft 键的建筑可执行的加工（殖民者备齐原料→送到建筑→施工产出）
 const DEF_RECIPES := {
 	"smoke": {"bld": "smoker", "name": "熏肉", "in": {"raw_meat": 3, "wood": 1}, "out": {"smoked_meat": 2}, "work": 5.0},
+	"bake_bread": {"bld": "bake_oven", "name": "烤玉米饼", "in": {"corn": 3}, "out": {"corn_bread": 2},
+		"mood": ["吃到玉米饼", 3.0, 0.75], "work": 4.0},
+	"fish_soup": {"bld": "bake_oven", "name": "煮鱼汤", "in": {"fish": 2, "cassava": 1}, "out": {"fish_soup": 2},
+		"mood": ["喝到热鱼汤", 4.0, 0.5], "work": 4.5},
 	"tan": {"bld": "tannery", "name": "鞣皮", "in": {"hide": 2}, "out": {"leather": 1}, "work": 3.0},
 	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {"work_clothes": 1},
 		"mood": ["穿上新衣", 6.0, 1.0], "work": 5.0},
