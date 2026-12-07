@@ -64,6 +64,7 @@ func _initialize() -> void:
 	_test_v24_recipes()
 	_test_prison_interactions()
 	_test_server_query()
+	_test_mod_sample()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2317,3 +2318,79 @@ func _test_server_query() -> void:
 	_check("查询：空 IP 直接失败", SQ.state == "failed" and SQ.message.contains("IP"))
 	SQ.reset()
 	_check("查询：重置回空闲", SQ.state == "idle" and SQ.result.is_empty())
+
+# ---------------------------------------------------------------- v2.5：随包示例 Mod
+func _base_tables_for_mod() -> Dictionary:
+	var out: Dictionary = {}
+	for tname in ["items", "weapons", "buildings", "recipes", "crops", "research",
+			"animals", "biomes", "difficulties"]:
+		var f := FileAccess.open("res://data/%s.json" % tname, FileAccess.READ)
+		if f == null:
+			continue
+		var parsed = JSON.parse_string(f.get_as_text())
+		f.close()
+		if typeof(parsed) == TYPE_DICTIONARY:
+			out[tname] = parsed
+	return out
+
+func _copy_tree(src: String, dst: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dst)
+	var d := DirAccess.open(src)
+	if d == null:
+		return
+	d.list_dir_begin()
+	var e := d.get_next()
+	while e != "":
+		var s := "%s/%s" % [src, e]
+		var q := "%s/%s" % [dst, e]
+		if d.current_is_dir():
+			_copy_tree(s, q)
+		else:
+			var txt := FileAccess.get_file_as_string(s)
+			var f := FileAccess.open(q, FileAccess.WRITE)
+			if f != null:
+				f.store_string(txt)
+				f.close()
+		e = d.get_next()
+	d.list_dir_end()
+
+func _remove_tree(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		return
+	d.list_dir_begin()
+	var e := d.get_next()
+	while e != "":
+		var s := "%s/%s" % [path, e]
+		if d.current_is_dir():
+			_remove_tree(s)
+		else:
+			DirAccess.remove_absolute(s)
+		e = d.get_next()
+	d.list_dir_end()
+	DirAccess.remove_absolute(path)
+
+func _test_mod_sample() -> void:
+	var MT = load("res://scripts/data/mod_tools.gd")
+	var base := _base_tables_for_mod()
+	var rep: Dictionary = MT.validate_dir("res://samples/mod_sample", base, "2.4.0")
+	_check("示例 Mod：结构校验通过", bool(rep.ok) and (rep.errors as Array).is_empty())
+	_check("示例 Mod：新增 4 条、覆盖 2 条",
+		int(rep.added) == 4 and int(rep.modified) == 2)
+	# 安装到 user://mods 后运行期应生效
+	var dst := "user://mods/__sample_probe"
+	_remove_tree(dst)
+	_copy_tree("res://samples/mod_sample", dst)
+	var D = load("res://scripts/data/defs.gd")
+	D.load_data()
+	_check("示例 Mod：安装后物品生效",
+		D.ITEMS.has("honey") and D.ITEMS.has("honey_cake"))
+	_check("示例 Mod：安装后配方生效", D.RECIPES.has("honey_cake"))
+	_check("示例 Mod：安装后科技生效", D.RESEARCH.has("s_honey"))
+	_check("示例 Mod：覆盖项生效", int(D.ITEMS["smoked_meat"].nutrition) == 65)
+	_check("示例 Mod：登记到 mods_loaded", D.mods_loaded.has("__sample_probe"))
+	_check("示例 Mod：加载后无数据错误", (D.data_errors as Array).is_empty())
+	# 卸载后恢复默认
+	_remove_tree(dst)
+	D.load_data()
+	_check("示例 Mod：卸载后恢复默认", not D.ITEMS.has("honey") and not D.RESEARCH.has("s_honey"))

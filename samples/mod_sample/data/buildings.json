@@ -1,0 +1,6 @@
+{
+  "flower_bed": {
+    "cost": { "wood": 2, "berries": 2 },
+    "hp": 40
+  }
+}

@@ -88,6 +88,22 @@ func _initialize() -> void:
 		_check(false, "覆盖图加载失败：%s" % str(ov_err))
 	for ov_key in SO.keys():
 		_check(atlas.has(str(ov_key)), "覆盖图的键 %s 不在图集（拼写错误或旧键）" % str(ov_key))
+	# 随包示例 Mod：必须通过结构 + 跨表校验（新增 4 条、覆盖 2 条）
+	var MT_SAMPLE = load("res://scripts/data/mod_tools.gd")
+	var base_sample: Dictionary = {}
+	for tname_s in ["items", "weapons", "buildings", "recipes", "crops", "research",
+			"animals", "biomes", "difficulties"]:
+		var fs := FileAccess.open("res://data/%s.json" % tname_s, FileAccess.READ)
+		if fs != null:
+			var parsed_s = JSON.parse_string(fs.get_as_text())
+			fs.close()
+			if typeof(parsed_s) == TYPE_DICTIONARY:
+				base_sample[tname_s] = parsed_s
+	var rep_sample: Dictionary = MT_SAMPLE.validate_dir("res://samples/mod_sample", base_sample, "2.4.0")
+	_check(bool(rep_sample.ok) and (rep_sample.errors as Array).is_empty(),
+		"示例 Mod 校验通过（errors=%s）" % str(rep_sample.errors))
+	_check(int(rep_sample.added) == 4 and int(rep_sample.modified) == 2, "示例 Mod 新增/覆盖计数")
+
 	print("CHECK_ASSETS_OVERRIDE 覆盖图 %d 张（res:// 与 user://）" % SO.count())
 	# Phase 6：整张图集替换（含地形/地板）——尺寸必须与内置一致，否则会整体拒绝
 	if SO.has_full_atlas():

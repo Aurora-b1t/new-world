@@ -1,0 +1,21 @@
+{
+  "honey": {
+    "name": "蜂蜜",
+    "stack": 20,
+    "cat": "food",
+    "nutrition": 25,
+    "shelf": 30.0,
+    "desc": "雨林蜂巢里采到的蜂蜜：耐存放，能直接吃，也能入菜"
+  },
+  "honey_cake": {
+    "name": "蜂蜜糕",
+    "stack": 20,
+    "cat": "food",
+    "nutrition": 60,
+    "shelf": 3.0,
+    "desc": "烤炉烘出的甜点，补肚子又补心情（三天内吃完）"
+  },
+  "smoked_meat": {
+    "nutrition": 65
+  }
+}

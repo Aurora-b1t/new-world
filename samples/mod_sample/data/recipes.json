@@ -1,0 +1,10 @@
+{
+  "honey_cake": {
+    "bld": "bake_oven",
+    "name": "烤蜂蜜糕",
+    "in": { "honey": 2, "corn": 1 },
+    "out": { "honey_cake": 2 },
+    "mood": ["吃到蜂蜜糕", 5.0, 0.75],
+    "work": 3.5
+  }
+}

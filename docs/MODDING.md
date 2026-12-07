@@ -117,6 +117,19 @@ mods/
 
 ---
 
+## 二·五、随包示例（照抄就能跑）
+
+仓库自带 [`samples/mod_sample/`](../samples/mod_sample/README.md)：一个可运行的最小扩展包，
+包含 `mod.json`、物品/配方/科技新增与两处内置条目覆盖（新增 4 条、覆盖 2 条）。复制到
+`user://mods/` 即可生效：
+
+```bash
+# 校验（结构 + 跨表引用 + 差异统计）
+godot --headless --path . -s tools/mod_cli.gd -- validate samples/mod_sample --refs
+```
+
+它在 CI 中由 `check_assets` 做结构/跨表校验，`tests/run_unit_tests.gd` 还会执行
+「安装 → 生效 → 卸载 → 恢复默认」的完整链路，可与自己的 Mod 对照排查。
 ## 三、校验与发布
 
 ### 1. 生成模板
