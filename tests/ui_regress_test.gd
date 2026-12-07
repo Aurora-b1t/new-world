@@ -298,6 +298,25 @@ func _initialize() -> void:
 		_check(wm.lines.size() == 5, "大地图：应有 5 条连线（实际 %d）" % wm.lines.size())
 		_check(wm.terrain_rect != null and wm.terrain_rect.texture != null,
 			"大地图：应有地形底图")
+		# v2.6：动态态势（袭击 + 帝国来信）
+		_check(wm.alert_l != null, "大地图：应有态势提示")
+		var wr = s.world
+		var genr = load("res://scripts/sim/pawn_gen.gd")
+		var rr = genr.gen_raider(wr.rng, wr,
+			wr.find_nearby_passable(wr.home + Vector2i(6, 0), 3), 0)
+		wr.adopt_entity(rr)
+		wr.tick()  # 刷新 tick_pawns 缓存，count_faction 才能看到新实体
+		var cid9: int = wr.push_choice("imperial", "帝国来信", "测试用帝国抉择。",
+			[{"key": "a", "text": "A"}])
+		wm.refresh()
+		await process_frame
+		_check(wm.alert_l.text.contains("袭击"), "大地图：袭击态势应显示")
+		_check(wm.alert_l.text.contains("帝国"), "大地图：帝国来信应显示")
+		wr.drop_choice(cid9)
+		wr.remove_entity(rr)
+		wm.refresh()
+		await process_frame
+		_check(not wm.alert_l.text.contains("帝国"), "大地图：抉择结算后态势应消失")
 		var mr: Rect2 = wm.panel.get_global_rect()
 		_check(mr.position.x >= -1.0 and mr.end.x <= vp.x + 1.0
 			and mr.position.y >= -1.0 and mr.end.y <= vp.y + 1.0,

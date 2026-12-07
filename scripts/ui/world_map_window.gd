@@ -28,6 +28,7 @@ var lines := {}
 var markers := {}
 var terrain_rect: TextureRect
 var terrain_tex: ImageTexture
+var alert_l: Label
 var _built := false
 
 func _ready() -> void:
@@ -55,6 +56,10 @@ func _ready() -> void:
 	terrain_rect.modulate = Color(1.0, 0.97, 0.86, 0.62)
 	terrain_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_area.add_child(terrain_rect)
+	alert_l = TU.label("", 12, TU.COL_WARN)
+	alert_l.position = Vector2(10, 8)
+	alert_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_area.add_child(alert_l)
 	content.add_child(map_area)
 	_build_map()
 	detail_l = TU.label("", 12, TU.COL_TEXT_DIM)
@@ -136,6 +141,7 @@ func refresh() -> void:
 			ln.default_color = Color(0.95, 0.80, 0.35, 0.9) if str(id) == sel \
 				else (Color(0.85, 0.55, 0.30, 0.8) if busy else Color(0.55, 0.62, 0.42, 0.55))
 	_update_markers(w)
+	_update_alerts(w)
 	var dsel: Dictionary = Caravan.DESTS.get(sel, {})
 	var faction: String = str(dsel.get("faction", ""))
 	var extra := ""
@@ -148,6 +154,38 @@ func refresh() -> void:
 		str(dsel.get("name", sel)), str(dsel.get("desc", "")), int(dsel.get("days", 2)),
 		int(float(dsel.get("risk", 0.0)) * 100.0), "、".join(loot_parts), extra,
 		"　驮畜随行：%d 头（负重 +%d）" % [pack, pack * 4] if pack > 0 else ""]
+
+## 动态态势（v2.6）：袭击 / 帝国来信 / 遗迹抉择 / 在途远征，直接标在地图顶部并高亮相关节点
+func _update_alerts(w) -> void:
+	if alert_l == null:
+		return
+	var parts: Array = []
+	var raiders: int = w.count_faction(1)
+	if raiders > 0:
+		parts.append("⚠ 袭击中 ×%d" % raiders)
+	var empire_pending := false
+	var ruins_pending := false
+	for ch in w.pending_choices:
+		var kind := str(ch.get("kind", ""))
+		if kind == "imperial":
+			empire_pending = true
+		elif kind == "ruins":
+			ruins_pending = true
+	if empire_pending:
+		parts.append("帝国来信待抉择")
+	if ruins_pending:
+		parts.append("遗迹探索待抉择")
+	if not w.caravans.is_empty():
+		parts.append("远征队 ×%d" % w.caravans.size())
+	alert_l.text = " ｜ ".join(parts)
+	alert_l.visible = not parts.is_empty()
+	# 高亮相关目的地节点（在 refresh 已设置的状态色上叠加强调）
+	var emp: Button = node_btns.get("empire")
+	if emp != null and empire_pending:
+		emp.modulate = Color(1.0, 0.85, 0.40)
+	var rui: Button = node_btns.get("ruins")
+	if rui != null and ruins_pending:
+		rui.modulate = Color(1.0, 0.85, 0.40)
 
 ## 把殖民地的真实地形采样成小图（羊皮纸色），让世界地图有地理底图
 func _redraw_terrain(w) -> void:
