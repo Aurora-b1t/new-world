@@ -104,6 +104,13 @@ static func _mood_tick(w, p) -> void:
 		target -= 5.0
 	if Social._best_friend_near(w, p):
 		target += 3.0
+	# 房间氛围（v2.6）：封闭房间的装饰+地板+夜间照明，最高 +3；每 4 秒评估一次
+	if int(p.get_meta("rq_until", 0)) <= int(w.t):
+		p.set_meta("rq", w.room_quality(p.cell))
+		p.set_meta("rq_until", int(w.t) + 40)
+	var rq: int = int(p.get_meta("rq", 0))
+	if rq > 0:
+		target += float(rq)
 	# 装饰氛围（v2.3）：花坛/图腾柱/石喷泉提升心情目标（最多 +3）
 	var deco: int = w.decor_near(p.pos, 6.0)
 	if deco > 0:

@@ -1768,6 +1768,9 @@ const ORTHO := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)
 func room_at(c: Vector2i, max_cells: int = 64) -> Dictionary:
 	return WorldRooms.room_at(self, c, max_cells)
 
+func room_quality(c: Vector2i) -> int:
+	return WorldRooms.room_quality(self, c)
+
 func apply_mood_buff(p, txt: String, val: float, days: float) -> void:
 	if p == null or p.etype != "pawn" or p.faction != 0:
 		return

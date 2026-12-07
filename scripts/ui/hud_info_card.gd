@@ -186,6 +186,11 @@ func _info_pawn(p) -> void:
 					Session.request_command({"op": "surgery", "pawn": pid_s, "part": part_s}),
 					Vector2(124, 26)))
 		hud_ref.info_box.add_child(srow)
+	# 房间氛围（v2.6）：装饰 + 地板 + 夜间照明
+	if is_col and Session.world != null:
+		var rq: int = Session.world.room_quality(p.cell)
+		if rq > 0:
+			hud_ref.info_box.add_child(TU.label("房间氛围 +%d（装饰/地板/照明）" % rq, 12, TU.COL_PURPLE))
 	# 情感羁绊（Phase 6）：伴侣 / 师父 / 徒弟
 	if is_col and Session.world != null:
 		var bonds: Array = Social.bonds_text(Session.world, p)

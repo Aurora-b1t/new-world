@@ -66,6 +66,7 @@ func _initialize() -> void:
 	_test_server_query()
 	_test_mod_sample()
 	_test_v25_crop()
+	_test_room_quality()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2424,3 +2425,58 @@ func _test_v25_crop() -> void:
 		if float(w.farm_zones[cell].g) > 0.05:
 			break
 	_check("新作物：红薯会在地里生长", float(w.farm_zones[cell].g) > 0.0)
+# ---------------------------------------------------------------- v2.6：房间氛围
+func _test_room_quality() -> void:
+	var w = _mk_world(8301)
+	# 找一块 5x5 全空地块，用石墙围出 3x3 内室（内室不能有树/巨石/既有建筑）
+	var inner := Vector2i(-1, -1)
+	for oy in range(-12, 13):
+		for ox in range(-12, 13):
+			var base: Vector2i = w.home + Vector2i(ox, oy)
+			var ok := true
+			for dx in range(-2, 3):
+				for dy in range(-2, 3):
+					var cc: Vector2i = base + Vector2i(dx, dy)
+					if not w.in_bounds(cc) or not w.terrain_passable(cc) or w.block_cell.has(cc) \
+							or w.bld_cell.has(cc) or w.farm_zones.has(cc) or w.stock_zones.has(cc):
+						ok = false
+						break
+				if not ok:
+					break
+			if ok:
+				inner = base
+				break
+		if inner != Vector2i(-1, -1):
+			break
+	_check("房间氛围：找到测试空地", inner != Vector2i(-1, -1))
+	_check("房间氛围：露天为 0", w.room_quality(inner) == 0)
+	# 5x5 外墙，内室 3x3（不能在 3x3 里再放墙：那会把内室压缩成 1 格）
+	for dx in range(-2, 3):
+		for dy in range(-2, 3):
+			if absi(dx) == 2 or absi(dy) == 2:
+				w.spawn_building("wall_stone", inner + Vector2i(dx, dy), true)
+	# 白天评估，避免夜间灯光变量
+	w.t = int(w.DAY_TICKS * 0.5)
+	_check("房间氛围：封闭但无装饰为 0", w.room_quality(inner) == 0)
+	# 2 件装饰 → 1
+	w.spawn_building("flower_bed", inner, true)
+	w.spawn_building("flower_bed", inner + Vector2i(0, 1), true)
+	_check("房间氛围：2 件装饰 → 1", w.room_quality(inner) == 1)
+	# 铺满地板 → 2
+	for dx2 in range(-1, 2):
+		for dy2 in range(-1, 2):
+			w.spawn_building("floor_wood", inner + Vector2i(dx2, dy2), true)
+	_check("房间氛围：地板覆盖 → 2", w.room_quality(inner) == 2)
+	# 装饰达到 5 件 → 3
+	w.spawn_building("flower_bed", inner + Vector2i(1, 0), true)
+	w.spawn_building("flower_bed", inner + Vector2i(-1, 0), true)
+	w.spawn_building("flower_bed", inner + Vector2i(0, -1), true)
+	_check("房间氛围：5 件装饰 + 地板 → 3", w.room_quality(inner) == 3)
+	# 心情 tick 不因缓存/氛围崩溃
+	var p0 = w.entities[w.colonists[0]]
+	p0.cell = inner
+	p0.mood = 50.0
+	var NeedsAI = load("res://scripts/sim/ai/pawn_needs.gd")
+	for i in 3:
+		NeedsAI._mood_tick(w, p0)
+	_check("房间氛围：心情评估可安全运行", p0.mood >= 0.0)

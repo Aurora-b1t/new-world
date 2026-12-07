@@ -67,6 +67,50 @@ static func floor_ratio(w, c: Vector2i, max_cells := 24) -> float:
 		return 0.0
 	return float(floored) / float(total)
 
+## 房间氛围（v2.6）：封闭房间内的装饰 + 地板覆盖 + 夜间照明，返回 0..3。
+## 2 件装饰 +1、5 件装饰再 +1、地板覆盖 ≥50% +1、夜间有灯且已有氛围再 +1（上限 3）。
+static func room_quality(w, c: Vector2i) -> int:
+	var room: Dictionary = room_at(w, c)
+	if not bool(room.get("enclosed", false)):
+		return 0
+	var total: int = int(room.get("cells", 0))
+	if total <= 0:
+		return 0
+	var seen := {}
+	var queue: Array = [c]
+	seen[c] = true
+	var decor := 0
+	var floors := 0
+	while not queue.is_empty() and seen.size() <= 64:
+		var cur: Vector2i = queue.pop_front()
+		var b = w.bld_at(cur)
+		if b != null and b.state == "ok" and not bool(Defs.BUILDINGS[b.def_id].get("floor", false)):
+			decor += int(Defs.BUILDINGS.get(b.def_id, {}).get("decor", 0))
+		if w.has_floor_at(cur):
+			floors += 1
+		for d in w.ORTHO:
+			var n: Vector2i = cur + d
+			if not w.in_bounds(n) or seen.has(n):
+				continue
+			if not w.terrain_passable(n) or w.block_cell.has(n):
+				continue
+			var b2 = w.bld_at(n)
+			if b2 != null and b2.state == "ok" \
+					and not bool(Defs.BUILDINGS[b2.def_id].get("passable", false)):
+				continue
+			seen[n] = true
+			queue.append(n)
+	var q := 0
+	if decor >= 2:
+		q += 1
+	if decor >= 5:
+		q += 1
+	if total > 0 and float(floors) / float(total) >= 0.5:
+		q += 1
+	if q > 0 and w.is_night() and w.has_light_near(c, 4):
+		q += 1
+	return mini(q, 3)
+
 ## 阴凉储藏室：整间封闭房间的任意一面墙是石制 → 食物腐败速度减半
 ## （P2：原先只检查紧邻 4 格，3×3 以上的石屋中心永远不算地窖）
 static func is_cellar(w, c: Vector2i) -> bool:
