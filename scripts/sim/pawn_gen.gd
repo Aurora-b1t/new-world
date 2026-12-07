@@ -211,6 +211,9 @@ static func from_dict(d: Dictionary):
 	if d.has("rl"):
 		for pid in d.rl:
 			p.rels[int(pid)] = float(d.rl[pid])
+	p.partner = int(d.get("pt", 0))
+	p.mentor_id = int(d.get("mn", 0))
+	p.apprentice_id = int(d.get("ap", 0))
 	p.weapon = d.get("wp", "")
 	if d.has("ca"):
 		p.carried = d.ca

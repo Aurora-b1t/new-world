@@ -1473,6 +1473,23 @@ def _(img=None):
     px(d, 8, 8, C('#2a2a2a')); px(d, 24, 7, C('#2a2a2a'))   # 苍蝇
     return img
 
+@reg('b_monument')
+def _(img=None):
+    img, d = new_img()
+    # 基座
+    rect(d, 6, 25, 25, 29, STONE_D)
+    rect(d, 8, 23, 23, 25, STONE)
+    # 碑身（方尖碑）
+    d.polygon([(11, 23), (13, 6), (18, 6), (20, 23)], fill=STONE)
+    d.polygon([(13, 23), (14, 8), (17, 8), (18, 23)], fill=STONE_L)
+    # 顶
+    d.polygon([(13, 6), (15.5, 2), (18, 6)], fill=STONE_L)
+    px(d, 15, 2, C('#c8c8bc'))
+    # 刻字
+    px(d, 15, 11, C('#4a4a44')); px(d, 15, 13, C('#4a4a44')); px(d, 15, 15, C('#4a4a44'))
+    px(d, 14, 18, C('#4a4a44')); px(d, 16, 18, C('#4a4a44'))
+    return img
+
 @reg('it_relic')
 def _(img=None):
     img, d = new_img()

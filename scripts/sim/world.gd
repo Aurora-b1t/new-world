@@ -30,6 +30,7 @@ const WorldPrison := preload("res://scripts/sim/world_prison.gd")
 const WorldEvents := preload("res://scripts/sim/world_events.gd")
 const WorldMedical := preload("res://scripts/sim/world_medical.gd")
 const Story := preload("res://scripts/sim/story.gd")
+const SocialAI := preload("res://scripts/sim/ai/pawn_social.gd")
 
 const DAY_TICKS := 2400  # 240秒 @ 10tps = 1游戏日
 
@@ -1830,7 +1831,12 @@ func finish_work(p, sk: String) -> void:
 	if not Defs.SKILL_NAMES.has(sk):
 		return
 	var key := "wk_" + sk
-	var n: int = int(p.get_meta(key, 0)) + 1
+	# Phase 6：有师父指点时技能成长计数 +1（更快升级）
+	var gain := 1
+	if int(p.mentor_id) != 0 and entities.has(int(p.mentor_id)) \
+			and not bool(entities[int(p.mentor_id)].dead):
+		gain = 2
+	var n: int = int(p.get_meta(key, 0)) + gain
 	p.set_meta(key, n)
 	if n % 12 != 0:
 		return
@@ -1965,6 +1971,13 @@ func despawn_raider(p) -> void:
 	WorldCombat.despawn_raider(self, p)
 
 # ---------------------------------------------------------------- 任务接口（pawn_ai 调用）
+## 是否已建成纪念碑（Phase 6）：有碑时有人离世会全队悼念
+func has_monument() -> bool:
+	for b in bld_list:
+		if b.state == "ok" and bool(Defs.BUILDINGS.get(b.def_id, {}).get("monument", false)):
+			return true
+	return false
+
 func finish_construct(b) -> void:
 	b.state = "ok"
 	b.hp = float(Defs.BUILDINGS[b.def_id].hp)
@@ -1979,6 +1992,10 @@ func finish_construct(b) -> void:
 		_regions_mark_dirty()
 		if bld_cell.get(b.cell, 0) != int(b.id):
 			bld_cell[b.cell] = b.id
+	# Phase 6：纪念碑落成——全队追思，之后有人离世也会到碑前悼念
+	if bool(Defs.BUILDINGS[b.def_id].get("monument", false)):
+		apply_mood_all("纪念碑落成", 4.0, 1.0)
+		push_event("殖民地在营地中央立起了一座纪念碑——纪念所有长眠于新大陆的人。", "info")
 	# 建成的床铺发布认领（每床对应一人）
 	if bool(Defs.BUILDINGS[b.def_id].get("bed", false)) and int(b.bed_owner) == 0:
 		var taker = null
@@ -2639,6 +2656,7 @@ func _slow_tick() -> void:
 	if t % DAY_TICKS == 0:
 		_tick_prison()
 		Story.tick(self)
+		SocialAI.tick_daily(self)
 	_perf_mark("s_prison", pt)
 	pt = _perf_now()
 	_prune_buffers()

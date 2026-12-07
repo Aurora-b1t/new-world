@@ -134,6 +134,27 @@ static func on_pawn_death(w, p, _attacker = null) -> void:
 		w.push_event("%s 陨落了。" % p.display_name(), "danger")
 		if w.governor == p:
 			w.governor = null
+		# Phase 6：情感羁绊断链——伴侣痛失爱人、师徒关系解除
+		if int(p.partner) != 0:
+			var pt2 = w.entities.get(int(p.partner))
+			if pt2 != null and not pt2.dead:
+				pt2.partner = 0
+				w.apply_mood_buff(pt2, "痛失伴侣", -10.0, 2.0)
+				w.push_event("%s 痛失伴侣 %s，久久无法释怀。" % [pt2.display_name(), p.display_name()],
+					"danger", false)
+		if int(p.mentor_id) != 0:
+			var mn = w.entities.get(int(p.mentor_id))
+			if mn != null and int(mn.apprentice_id) == int(p.id):
+				mn.apprentice_id = 0
+				w.apply_mood_buff(mn, "痛失爱徒", -4.0, 1.2)
+		if int(p.apprentice_id) != 0:
+			var ap = w.entities.get(int(p.apprentice_id))
+			if ap != null and int(ap.mentor_id) == int(p.id):
+				ap.mentor_id = 0
+				w.apply_mood_buff(ap, "良师已逝", -5.0, 1.2)
+		# 纪念碑：有纪念碑时全队到碑前悼念
+		if w.has_monument():
+			w.apply_mood_all("在纪念碑前悼念", 6.0, 0.8)
 		# 逝者的交情：挚友悲痛，宿敌如释重负；同时清除对他人的记忆
 		for cid in w.colonists:
 			var q = w.entities.get(cid)

@@ -286,6 +286,10 @@ static func _work_rate(w, p) -> float:
 	if w.governor != null and w.governor != p and not w.governor.dead \
 			and w.governor.pos.distance_to(p.pos) <= 6.0:
 		m *= 1.10
+	# Phase 6：有师父指点的徒弟效率 +5%
+	if int(p.mentor_id) != 0 and w.entities.has(int(p.mentor_id)) \
+			and not bool(w.entities[int(p.mentor_id)].dead):
+		m *= 1.05
 	return m
 
 static func _progress(w, p) -> bool:

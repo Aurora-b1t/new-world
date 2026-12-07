@@ -104,6 +104,13 @@ static func _mood_tick(w, p) -> void:
 		target -= 5.0
 	if Social._best_friend_near(w, p):
 		target += 3.0
+	# 情感羁绊（Phase 6）：伴侣相伴、师徒情谊
+	if int(p.partner) != 0:
+		var pt_bond = w.entities.get(int(p.partner))
+		if pt_bond != null and not pt_bond.dead:
+			target += 4.0
+	if int(p.mentor_id) != 0 or int(p.apprentice_id) != 0:
+		target += 2.0
 	# 营地附近有未安葬的尸体：持续不安
 	if w.unburied_corpse_near_home():
 		target -= 6.0

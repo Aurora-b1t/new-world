@@ -22,6 +22,9 @@ var sleep := 100.0
 var social := 70.0        # 社交需求 0..100（交谈/共餐/围火恢复）
 var fun := 70.0           # 娱乐需求 0..100（消遣活动恢复）
 var rels := {}            # 其他殖民者 id -> 好感度 0..100（初始 50）
+var partner := 0          # 配偶 pawn id（0=未婚，Phase 6 情感关系）
+var mentor_id := 0        # 师父 pawn id（0=无）
+var apprentice_id := 0    # 徒弟 pawn id（0=无）
 var weapon := ""            # item id，""=徒手
 var carried := []           # [] 或 [item_id, count]
 var path: Array = []        # Array[Vector2i]
@@ -196,6 +199,9 @@ func net_dict(full := true) -> Dictionary:
 		d["sch"] = SCHED_STR(schedule)
 		d["fid"] = faction_id
 		d["offers"] = trade_offers.duplicate(true)
+		d["pt"] = partner
+		d["mn"] = mentor_id
+		d["ap"] = apprentice_id
 	# 健康：部位生命按百分比压缩、伤口与疾病紧凑数组（体积很小）
 	d["bparts"] = health_parts_net()
 	d["inj"] = injuries_net()
@@ -259,6 +265,7 @@ func to_dict() -> Dictionary:
 		"body": body_item, "head": head_item, "gdur": gear_dur.duplicate(),
 		"pros": prosthetics.duplicate(), "role": ai_role,
 		"fid": faction_id, "offers": trade_offers.duplicate(true),
+		"pt": partner, "mn": mentor_id, "ap": apprentice_id,
 	}
 
 ## 网络同步：部位生命百分比 [0..100] × 6

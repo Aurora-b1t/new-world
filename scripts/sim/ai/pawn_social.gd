@@ -251,3 +251,105 @@ static func _table_social(w, p, tbl) -> void:
 		if p.rel_tier(q.id) == "best":
 			w.apply_mood_buff(p, "与挚友共餐", 4.0, 0.5)
 			w.apply_mood_buff(q, "与挚友共餐", 4.0, 0.5)
+
+# ---------------------------------------------------------------- Phase 6：情感羁绊
+## 每日结算：清理悬空指向 → 尝试结为伴侣 → 尝试收徒/拜师。
+## 结果写入 pawn.partner / mentor_id / apprentice_id，随存档与全量同步。
+static func tick_daily(w) -> void:
+	ensure_links(w)
+	_try_partners(w)
+	_try_mentors(w)
+
+## 死亡/离场后清理双向指向，避免出现「伴侣/师父指向已不存在的实体」
+static func ensure_links(w) -> void:
+	for pid in w.colonists:
+		var p = w.entities.get(int(pid))
+		if p == null or p.dead:
+			continue
+		if int(p.partner) != 0:
+			var q = w.entities.get(int(p.partner))
+			if q == null or q.dead or int(q.partner) != int(p.id):
+				p.partner = 0
+		if int(p.mentor_id) != 0:
+			var m = w.entities.get(int(p.mentor_id))
+			if m == null or m.dead or int(m.apprentice_id) != int(p.id):
+				p.mentor_id = 0
+		if int(p.apprentice_id) != 0:
+			var a = w.entities.get(int(p.apprentice_id))
+			if a == null or a.dead or int(a.mentor_id) != int(p.id):
+				p.apprentice_id = 0
+
+## 结为伴侣：双方未婚、好感 ≥85、心情 ≥55，每日 6% 概率（每次最多成一对）
+static func _try_partners(w) -> void:
+	var cols: Array = []
+	for pid in w.colonists:
+		var p = w.entities.get(int(pid))
+		if p != null and not p.dead and not p.downed:
+			cols.append(p)
+	for i in cols.size():
+		for j in range(i + 1, cols.size()):
+			var a = cols[i]
+			var b = cols[j]
+			if int(a.partner) != 0 or int(b.partner) != 0:
+				continue
+			if float(a.rel_of(int(b.id))) < 85.0:
+				continue
+			if float(a.mood) < 55.0 or float(b.mood) < 55.0:
+				continue
+			if w.rng.randf() >= 0.06:
+				continue
+			a.partner = int(b.id)
+			b.partner = int(a.id)
+			w.apply_mood_buff(a, "喜结连理", 10.0, 2.0)
+			w.apply_mood_buff(b, "喜结连理", 10.0, 2.0)
+			w.apply_mood_all("同喜", 2.0, 0.5)
+			w.push_event("%s 与 %s 在篝火前结为伴侣。" % [a.display_name(), b.display_name()], "info")
+			w.mark_full_sync(int(a.id))
+			w.mark_full_sync(int(b.id))
+			return
+
+## 收徒：徒弟某项技能 ≤2、师父同项 ≥7、彼此好感 ≥50；每日每人 8% 概率
+static func _try_mentors(w) -> void:
+	var types := ["construct", "plants", "cook", "craft", "medical", "shooting", "melee"]
+	for pid in w.colonists:
+		var a = w.entities.get(int(pid))
+		if a == null or a.dead or int(a.apprentice_id) != 0:
+			continue
+		for sk in types:
+			if int(a.skill(str(sk))) > 2:
+				continue
+			for id2 in w.colonists:
+				if int(id2) == int(a.id):
+					continue
+				var m = w.entities.get(int(id2))
+				if m == null or m.dead or int(m.apprentice_id) != 0:
+					continue
+				if int(m.skill(str(sk))) < 7:
+					continue
+				if float(a.rel_of(int(m.id))) < 50.0:
+					continue
+				if w.rng.randf() >= 0.08:
+					continue
+				a.mentor_id = int(m.id)
+				m.apprentice_id = int(a.id)
+				w.apply_mood_buff(a, "拜师学艺", 6.0, 1.5)
+				w.apply_mood_buff(m, "收徒传艺", 6.0, 1.5)
+				w.push_event("%s 拜 %s 为师，学习%s。" % [a.display_name(), m.display_name(),
+					str(Defs.SKILL_NAMES.get(str(sk), str(sk)))], "info", false)
+				w.mark_full_sync(int(a.id))
+				w.mark_full_sync(int(m.id))
+				return
+
+## 关系摘要（UI 用）：["伴侣：X", "师父：Y", "徒弟：Z"]
+static func bonds_text(w, p) -> Array:
+	var out: Array = []
+	var q = w.entities.get(int(p.partner)) if int(p.partner) != 0 else null
+	if q != null and not q.dead:
+		out.append("伴侣：" + str(q.pname))
+	var m = w.entities.get(int(p.mentor_id)) if int(p.mentor_id) != 0 else null
+	if m != null and not m.dead:
+		out.append("师父：" + str(m.pname))
+	var a = w.entities.get(int(p.apprentice_id)) if int(p.apprentice_id) != 0 else null
+	if a != null and not a.dead:
+		out.append("徒弟：" + str(a.pname))
+	return out

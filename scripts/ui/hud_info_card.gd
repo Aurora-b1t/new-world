@@ -6,6 +6,7 @@ extends RefCounted
 const Defs := preload("res://scripts/data/defs.gd")
 const TU := preload("res://scripts/ui/theme_util.gd")
 const Health := preload("res://scripts/sim/health.gd")
+const Social := preload("res://scripts/sim/ai/pawn_social.gd")
 
 var hud_ref = null
 
@@ -185,7 +186,11 @@ func _info_pawn(p) -> void:
 					Session.request_command({"op": "surgery", "pawn": pid_s, "part": part_s}),
 					Vector2(124, 26)))
 		hud_ref.info_box.add_child(srow)
-	# 交情：挚友与不和（仅殖民者）
+	# 情感羁绊（Phase 6）：伴侣 / 师父 / 徒弟
+	if is_col and Session.world != null:
+		var bonds: Array = Social.bonds_text(Session.world, p)
+		if not bonds.is_empty():
+			hud_ref.info_box.add_child(TU.label("、".join(bonds), 12, TU.COL_OK))	# 交情：挚友与不和（仅殖民者）
 	var best_f: Array = []
 	var rivals: Array = []
 	for rpid in p.rels:

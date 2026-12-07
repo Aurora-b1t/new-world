@@ -332,6 +332,18 @@
     "work": 10.0,
     "tech": "m_surgery"
   },
+  "monument": {
+    "name": "纪念碑",
+    "cost": {
+      "stone": 12,
+      "gold": 2
+    },
+    "hp": 220,
+    "passable": false,
+    "sight": false,
+    "monument": true,
+    "work": 8.0
+  },
   "beacon": {
     "name": "帝国信标",
     "cost": {

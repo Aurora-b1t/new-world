@@ -55,6 +55,7 @@ func _initialize() -> void:
 	_test_pawn_layers()
 	_test_imperial_story()
 	_test_disasters()
+	_test_relationships()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -1956,3 +1957,88 @@ func _test_disasters() -> void:
 		H.tick(w, pv)
 	var hp_out: float = pv.hp
 	_check("灾害：瘟疫会持续掉血", hp_out < 100.0)
+# ---------------------------------------------------------------- Phase 6：情感羁绊与纪念碑
+func _test_relationships() -> void:
+	var w = _mk_world(7701)
+	var Social = load("res://scripts/sim/ai/pawn_social.gd")
+	var AI = load("res://scripts/sim/pawn_ai.gd")
+	var a = w.entities[w.colonists[0]]
+	var b = w.entities[w.colonists[1]]
+	# 伴侣：高好感 + 高心情
+	a.rels[int(b.id)] = 92.0
+	b.rels[int(a.id)] = 92.0
+	a.mood = 80.0
+	b.mood = 80.0
+	var paired := false
+	for i in 200:
+		Social._try_partners(w)
+		if int(a.partner) != 0:
+			paired = true
+			break
+	_check("羁绊：高好感殖民者可结为伴侣",
+		paired and int(a.partner) == int(b.id) and int(b.partner) == int(a.id))
+	var wedding := false
+	for buff in a.mood_buffs:
+		if str(buff.txt) == "喜结连理":
+			wedding = true
+	_check("羁绊：结为伴侣写入心情增益", wedding)
+	# 伴侣离世：关系断链 + 痛失伴侣
+	w.on_pawn_death(a, null)
+	var grief := false
+	for buff2 in b.mood_buffs:
+		if str(buff2.txt) == "痛失伴侣":
+			grief = true
+	_check("羁绊：伴侣离世后关系断链", int(b.partner) == 0)
+	_check("羁绊：伴侣离世触发「痛失伴侣」", grief)
+	# 师徒：只让 d2 具备拜师条件（b 的同类技能 >2，不参与配对）
+	var d2 = w.entities[w.colonists[1]]
+	b.skills["construct"] = 9
+	d2.skills["construct"] = 1
+	d2.rels[int(b.id)] = 60.0
+	var mentored := false
+	for i2 in 400:
+		Social._try_mentors(w)
+		if int(d2.mentor_id) != 0:
+			mentored = true
+			break
+	_check("羁绊：可建立师徒关系", mentored and int(d2.mentor_id) == int(b.id)
+		and int(b.apprentice_id) == int(d2.id))
+	# 师徒加成：徒弟工作速率 +5%、技能成长计数 +1
+	d2.job = {"type": "construct"}
+	var rate_with: float = AI._work_rate(w, d2)
+	d2.mentor_id = 0
+	var rate_without: float = AI._work_rate(w, d2)
+	_check("羁绊：徒弟工作速率获得师父加成", rate_with > rate_without)
+	# 纪念碑：建成后全队追思，之后有人离世全队悼念
+	var mon = w.spawn_building("monument", w.find_nearby_passable(w.home + Vector2i(4, 2), 3), false)
+	_check("纪念碑：可建造蓝图", mon != null and mon.state == "bp")
+	w.finish_construct(mon)
+	var memorial := false
+	for buff3 in b.mood_buffs:
+		if str(buff3.txt) == "纪念碑落成":
+			memorial = true
+	_check("纪念碑：建成后全队追思", memorial and w.has_monument())
+	w.on_pawn_death(d2, null)
+	var mourn := false
+	for buff4 in b.mood_buffs:
+		if str(buff4.txt) == "在纪念碑前悼念":
+			mourn = true
+	_check("纪念碑：有人离世时全队悼念", mourn)
+	# 存档往返：伴侣/师徒字段保留
+	var w2 = _mk_world(7702)
+	var p1 = w2.entities[w2.colonists[0]]
+	var p2 = w2.entities[w2.colonists[1]]
+	p1.partner = int(p2.id)
+	p2.partner = int(p1.id)
+	p1.apprentice_id = int(p2.id)
+	p2.mentor_id = int(p1.id)
+	var w3 = load("res://scripts/sim/world.gd").from_dict(w2.to_dict())
+	var q1 = w3.entities.get(int(p1.id))
+	var q2 = w3.entities.get(int(p2.id))
+	_check("羁绊：存档往返保留伴侣与师徒",
+		q1 != null and q2 != null and int(q1.partner) == int(p2.id)
+		and int(q2.mentor_id) == int(p1.id))
+	# 悬空指向清理
+	w3.on_pawn_death(q1, null)
+	Social.ensure_links(w3)
+	_check("羁绊：死亡后师徒指向被清理", int(q2.mentor_id) == 0)

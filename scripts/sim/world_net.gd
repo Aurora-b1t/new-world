@@ -347,6 +347,11 @@ static func _apply_net_fields(w, e, ed: Dictionary) -> void:
 				e.schedule = PawnC.SCHED_PARSE(str(ed.sch), PawnGen.standard_schedule())
 			if ed.has("fid"):
 				e.faction_id = str(ed.fid)
+			# Phase 6：情感关系（伴侣/师徒）随全量包同步
+			if ed.has("pt"):
+				e.partner = int(ed.pt)
+				e.mentor_id = int(ed.get("mn", e.mentor_id))
+				e.apprentice_id = int(ed.get("ap", e.apprentice_id))
 			if ed.has("offers") and typeof(ed.offers) == TYPE_ARRAY:
 				e.trade_offers = (ed.offers as Array).duplicate(true)
 			# 健康系统：部位百分比 / 伤口 / 疾病（客户端信息卡与状态显示）
