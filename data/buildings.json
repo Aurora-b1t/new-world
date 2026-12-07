@@ -345,6 +345,29 @@
     "work": 10.0,
     "tech": "m_surgery"
   },
+  "rug": {
+    "name": "编织地毯",
+    "cost": {
+      "cloth": 2
+    },
+    "hp": 20,
+    "passable": true,
+    "sight": false,
+    "decor": 1,
+    "work": 1.0
+  },
+  "banner": {
+    "name": "部落旗帜",
+    "cost": {
+      "cloth": 1,
+      "wood": 1
+    },
+    "hp": 30,
+    "passable": false,
+    "sight": false,
+    "decor": 2,
+    "work": 2.0
+  },
   "flower_bed": {
     "name": "花坛",
     "cost": {

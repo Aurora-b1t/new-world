@@ -1733,7 +1733,7 @@ func _test_mod_tools() -> void:
 	var tmp := "user://__mod_test_%d" % (Time.get_ticks_usec() % 1000000)
 	var errs: Array = MT.write_template(tmp)
 	_check("Mod：模板生成成功", errs.is_empty())
-	var rep: Dictionary = MT.validate_dir(tmp, {}, "2.5.0")
+	var rep: Dictionary = MT.validate_dir(tmp, {}, "2.6.0")
 	_check("Mod：模板通过结构校验", bool(rep.ok))
 	_check("Mod：模板识别出 2 个物品", int(rep.tables.get("items", 0)) == 2)
 	var D = load("res://scripts/data/defs.gd")
@@ -1742,7 +1742,7 @@ func _test_mod_tools() -> void:
 		"recipes": D.RECIPES, "crops": D.CROPS, "research": D.RESEARCH,
 		"animals": D.ANIMALS, "biomes": D.BIOMES, "difficulties": D.DIFFICULTIES,
 	}
-	var rep2: Dictionary = MT.validate_dir(tmp, base, "2.5.0")
+	var rep2: Dictionary = MT.validate_dir(tmp, base, "2.6.0")
 	_check("Mod：带跨表引用的校验通过", bool(rep2.ok))
 	_check("Mod：能区分新增与覆盖条目", int(rep2.added) >= 1 and int(rep2.modified) >= 1)
 	# 坏 JSON：必须被拒绝
@@ -1763,7 +1763,7 @@ func _test_mod_tools() -> void:
 	fr.store_string(JSON.stringify({"bad_ref": {"bld": "campfire", "in": {"no_such_item": 1},
 		"out": {"meal": 1}, "work": 1.0}}))
 	fr.close()
-	var rep5: Dictionary = MT.validate_dir(tmp, base, "2.5.0")
+	var rep5: Dictionary = MT.validate_dir(tmp, base, "2.6.0")
 	_check("Mod：跨表引用断裂被拒绝", not bool(rep5.ok))
 	# 清理
 	MT.remove_dir(tmp)
@@ -2122,6 +2122,15 @@ func _test_decor() -> void:
 			f3 != null and w.decor_near(Vector2(f3.cell), 6.0) == 3)
 	# 多件叠加但有上限（decor_near 上限 6）
 	_check("装饰：氛围有上限", w.decor_near(Vector2(w.home), 20.0) <= 6)
+	# v2.6：地毯与旗帜（装饰体系扩展）
+	for bid2 in ["rug", "banner"]:
+		_check("装饰：%s 已定义" % bid2,
+			D.BUILDINGS.has(bid2) and D.SPRITE_OF_BUILDING.has(bid2)
+			and D.BUILD_MENU.has(bid2))
+	_check("装饰：地毯/旗帜装饰值", int(D.BUILDINGS["rug"].decor) == 1
+		and int(D.BUILDINGS["banner"].decor) == 2)
+	var rugg = w.spawn_building("rug", w.find_nearby_passable(w.home + Vector2i(1, 1), 3), true)
+	_check("装饰：地毯可建造并提供氛围", rugg != null and w.decor_near(Vector2(rugg.cell), 6.0) >= 1)
 	_check("装饰：建成的装饰建筑计入 bld_list",
 		w.count_built("flower_bed") == 1 and w.count_built("totem") == 1)
 
@@ -2384,7 +2393,7 @@ func _remove_tree(path: String) -> void:
 func _test_mod_sample() -> void:
 	var MT = load("res://scripts/data/mod_tools.gd")
 	var base := _base_tables_for_mod()
-	var rep: Dictionary = MT.validate_dir("res://samples/mod_sample", base, "2.5.0")
+	var rep: Dictionary = MT.validate_dir("res://samples/mod_sample", base, "2.6.0")
 	_check("示例 Mod：结构校验通过", bool(rep.ok) and (rep.errors as Array).is_empty())
 	_check("示例 Mod：新增 4 条、覆盖 2 条",
 		int(rep.added) == 4 and int(rep.modified) == 2)

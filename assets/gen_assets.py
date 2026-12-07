@@ -1587,6 +1587,33 @@ def _(img=None):
     px(d, 12, 12, CA('#ffffff', 120)); px(d, 15, 10, CA('#ffffff', 120)); px(d, 19, 12, CA('#ffffff', 120))
     return img
 
+@reg('b_rug')
+def _(img=None):
+    img, d = new_img()
+    # 编织地毯：椭圆彩条 + 流苏
+    d.ellipse([3, 12, 28, 29], fill=C('#8a4a5a'))
+    d.ellipse([5, 14, 26, 27], fill=C('#c07a4a'))
+    d.ellipse([7, 16, 24, 25], fill=C('#d8b060'))
+    for i, col in enumerate([C('#a85060'), C('#4a7a8a'), C('#a85060')]):
+        y = 17 + i * 3
+        d.line([(8, y), (23, y)], fill=col)
+    for x in range(5, 27, 3):
+        px(d, x, 29, C('#e8d8a0')); px(d, x + 1, 30, C('#e8d8a0'))
+    return img
+
+@reg('b_banner')
+def _(img=None):
+    img, d = new_img()
+    # 木杆 + 布幡（部落纹样）
+    rect(d, 6, 4, 8, 29, WOOD_D)
+    rect(d, 7, 5, 8, 28, WOOD)
+    d.polygon([(9, 6), (26, 9), (26, 21), (9, 24)], fill=C('#a8483a'))
+    d.polygon([(10, 8), (24, 10), (24, 19), (10, 22)], fill=C('#c8684a'))
+    # 纹样
+    d.polygon([(15, 11), (19, 15), (15, 19), (11, 15)], fill=C('#e8d8a0'))
+    px(d, 15, 13, C('#5a3a2a')); px(d, 15, 16, C('#5a3a2a'))
+    return img
+
 @reg('b_bake_oven')
 def _(img=None):
     img, d = new_img()

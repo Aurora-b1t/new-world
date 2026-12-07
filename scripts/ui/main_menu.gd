@@ -10,7 +10,7 @@ const TU := preload("res://scripts/ui/theme_util.gd")
 const SettingsWindow := preload("res://scripts/ui/settings_window.gd")
 const SavesWindow := preload("res://scripts/ui/saves_window.gd")
 
-const VERSION := "2.5.0"
+const VERSION := "2.6.0"
 const PublicNet := preload("res://scripts/net/public_net.gd")
 const JoinHistory := preload("res://scripts/net/join_history.gd")
 const ServerQuery := preload("res://scripts/net/server_query.gd")
