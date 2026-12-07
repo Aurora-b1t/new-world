@@ -466,7 +466,7 @@ flowchart LR
 - 交付：随机事件扩展（温泉/陨石/逃兵）、烘烤技艺 + 烤炉 + 两种主食、俘虏审讯/赎金/新主食喂食、
   世界大地图地形底图、新系统顾问引导、专用服务器状态查询（UDP + CLI + 主菜单按钮）。
 - 门禁：资源 711、单测 410、UI 83、主回归 271、存档 375、联机 31、性能 4/4；
-  full 30 日挂机 95 项（v2.3 后复跑 1071.5s；v2.4 未改 tick 主循环，发版前可再跑）。
+  full 30 日挂机 **96 项 / 1012.9s**（v2.4 后复跑，12 组合全部跑满 31 天、终局人口 3–9）。
 - 发布材料：`CHANGELOG.md`（v2.4.0 段）、`docs/PROGRESS_REPORT.md`、`docs/DEDICATED_SERVER.md`（含状态查询）、
   `docs/ART_OVERRIDE.md`、`docs/RESEARCH_PUBLIC_NET.md`、`docs/MODDING.md`。
 
