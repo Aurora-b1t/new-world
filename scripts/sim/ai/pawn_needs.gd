@@ -104,6 +104,10 @@ static func _mood_tick(w, p) -> void:
 		target -= 5.0
 	if Social._best_friend_near(w, p):
 		target += 3.0
+	# 装饰氛围（v2.3）：花坛/图腾柱/石喷泉提升心情目标（最多 +3）
+	var deco: int = w.decor_near(p.pos, 6.0)
+	if deco > 0:
+		target += minf(3.0, float(deco))
 	# 情感羁绊（Phase 6）：伴侣相伴、师徒情谊
 	if int(p.partner) != 0:
 		var pt_bond = w.entities.get(int(p.partner))

@@ -4,6 +4,7 @@ extends Node
 
 const TU := preload("res://scripts/ui/theme_util.gd")
 const MainMenu := preload("res://scripts/ui/main_menu.gd")
+const PublicNet := preload("res://scripts/net/public_net.gd")
 const Intro := preload("res://scripts/ui/intro.gd")
 const CharSelect := preload("res://scripts/ui/char_select.gd")
 const GameView := preload("res://scripts/render/game_view.gd")
@@ -506,6 +507,16 @@ func _build_esc_menu() -> Control:
 	var info := TU.label(info_txt, 12, TU.COL_TEXT_DIM)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
+	# v2.3：主机在暂停菜单直接看到公网地址（发给朋友即可直连）
+	if Net.active and Net.is_server:
+		if PublicNet.state == "mapped":
+			var addr_l := TU.label("公网地址：%s（已 UPnP 映射）" % PublicNet.public_address(), 12, TU.COL_OK)
+			addr_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			box.add_child(addr_l)
+		elif PublicNet.state == "probing":
+			var probing_l := TU.label("正在尝试 UPnP 公网端口映射……", 12, TU.COL_WARN)
+			probing_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			box.add_child(probing_l)
 	# 主机房管理（Sprint C）：暂停/变速权限锁定 + 踢人
 	if Net.active and Net.is_server:
 		var mgmt := TU.hbox(6)

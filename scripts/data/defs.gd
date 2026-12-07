@@ -158,10 +158,13 @@ const DEF_BUILDINGS := {
 	"dice_table": {"name": "骰子桌", "cost": {"wood": 6}, "hp": 60, "passable": true, "sight": false, "entertain": "dice", "work": 3.5},
 	"lute": {"name": "琴乐架", "cost": {"wood": 3}, "hp": 50, "passable": true, "sight": false, "entertain": "lute", "work": 2.5},
 	"surgery_table": {"name": "外科手术台", "cost": {"wood": 12, "stone": 6, "cloth": 2}, "hp": 110, "passable": false, "sight": false, "surgery": true, "work": 10.0, "tech": "m_surgery"},
+	"flower_bed": {"name": "花坛", "cost": {"wood": 2, "berries": 1}, "hp": 30, "passable": true, "sight": false, "decor": 1, "work": 1.5},
+	"totem": {"name": "图腾柱", "cost": {"wood": 8, "hide": 2}, "hp": 60, "passable": false, "sight": false, "decor": 2, "work": 4.0},
+	"fountain": {"name": "石喷泉", "cost": {"stone": 10}, "hp": 100, "passable": false, "sight": false, "decor": 3, "work": 6.0},
 	"monument": {"name": "纪念碑", "cost": {"stone": 12, "gold": 2}, "hp": 220, "passable": false, "sight": false, "monument": true, "work": 8.0},
 	"beacon": {"name": "帝国信标", "cost": {"wood": 20, "stone": 15, "gold": 12, "cloth": 5}, "hp": 260, "passable": false, "sight": false, "light": 3, "beacon": true, "work": 14.0, "tech": "x_camp"},
 }
-const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "sandbags", "stakes", "arrow_slit", "caltrops", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon", "monument"]
+const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "sandbags", "stakes", "arrow_slit", "caltrops", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon", "monument", "flower_bed", "totem", "fountain"]
 
 const SPRITE_OF_BUILDING := {
 	"wall_wood": "b_wall_wood", "wall_stone": "b_wall_stone", "door_wood": "b_door",
@@ -175,6 +178,7 @@ const SPRITE_OF_BUILDING := {
 	"sandbags": "b_sandbags", "stakes": "b_stakes", "arrow_slit": "b_arrow_slit",
 	"caltrops": "b_caltrops",
 	"dice_table": "b_dice", "lute": "b_lute", "monument": "b_monument",
+	"flower_bed": "b_flower_bed", "totem": "b_totem", "fountain": "b_fountain",
 }
 
 # 配方：带 craft 键的建筑可执行的加工（殖民者备齐原料→送到建筑→施工产出）

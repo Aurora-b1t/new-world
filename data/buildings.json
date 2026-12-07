@@ -332,6 +332,41 @@
     "work": 10.0,
     "tech": "m_surgery"
   },
+  "flower_bed": {
+    "name": "花坛",
+    "cost": {
+      "wood": 2,
+      "berries": 1
+    },
+    "hp": 30,
+    "passable": true,
+    "sight": false,
+    "decor": 1,
+    "work": 1.5
+  },
+  "totem": {
+    "name": "图腾柱",
+    "cost": {
+      "wood": 8,
+      "hide": 2
+    },
+    "hp": 60,
+    "passable": false,
+    "sight": false,
+    "decor": 2,
+    "work": 4.0
+  },
+  "fountain": {
+    "name": "石喷泉",
+    "cost": {
+      "stone": 10
+    },
+    "hp": 100,
+    "passable": false,
+    "sight": false,
+    "decor": 3,
+    "work": 6.0
+  },
   "monument": {
     "name": "纪念碑",
     "cost": {

@@ -1473,6 +1473,59 @@ def _(img=None):
     px(d, 8, 8, C('#2a2a2a')); px(d, 24, 7, C('#2a2a2a'))   # 苍蝇
     return img
 
+@reg('b_flower_bed')
+def _(img=None):
+    img, d = new_img()
+    # 木花池 + 三色花
+    rect(d, 5, 20, 26, 27, WOOD_D)
+    rect(d, 6, 19, 25, 24, WOOD)
+    rect(d, 7, 20, 24, 23, DIRT_D)
+    for i, col in enumerate([C('#d84a6a'), C('#e8c84a'), C('#8a5ad8'), C('#e8e8f0')]):
+        fx = 9 + i * 4
+        d.line([(fx, 21), (fx, 16)], fill=C('#3f6b2a'))
+        px(d, fx, 15, col)
+        px(d, fx - 1, 16, col)
+        px(d, fx + 1, 16, col)
+        px(d, fx, 17, col)
+    rect(d, 4, 27, 27, 28, C('#6f4c28'))
+    return img
+
+@reg('b_totem')
+def _(img=None):
+    img, d = new_img()
+    # 图腾柱：木身 + 彩绘脸
+    rect(d, 12, 6, 19, 27, WOOD)
+    rect(d, 12, 6, 19, 8, OCHRE)
+    # 羽冠
+    d.polygon([(10, 6), (13, 1), (16, 6)], fill=C('#c04a4a'))
+    d.polygon([(16, 6), (19, 1), (22, 6)], fill=C('#4a8ac0'))
+    # 脸
+    px(d, 14, 11, C('#2a2a1a')); px(d, 17, 11, C('#2a2a1a'))
+    rect(d, 14, 14, 17, 15, C('#2a2a1a'))
+    rect(d, 13, 17, 18, 18, C('#8a3030'))
+    # 翅膀与底座
+    d.polygon([(12, 20), (7, 17), (11, 23)], fill=C('#d8b23c'))
+    d.polygon([(19, 20), (24, 17), (20, 23)], fill=C('#d8b23c'))
+    rect(d, 10, 27, 21, 29, C('#6f4c28'))
+    return img
+
+@reg('b_fountain')
+def _(img=None):
+    img, d = new_img()
+    # 石砌水池
+    d.ellipse([4, 16, 27, 29], fill=STONE)
+    d.ellipse([6, 18, 25, 27], fill=STONE_D)
+    d.ellipse([7, 19, 24, 26], fill=WATER)
+    d.ellipse([9, 20, 22, 24], fill=WATER_L)
+    # 中央喷口
+    rect(d, 14, 10, 17, 20, STONE_L)
+    rect(d, 13, 9, 18, 11, STONE)
+    # 水花
+    for dx, dy in ((13, 8), (18, 8), (15, 6), (16, 5), (12, 10), (19, 10)):
+        px(d, dx, dy, WSPARK)
+    px(d, 15, 12, WSPARK); px(d, 16, 13, WSPARK)
+    return img
+
 @reg('b_monument')
 def _(img=None):
     img, d = new_img()

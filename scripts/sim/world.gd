@@ -1971,6 +1971,19 @@ func despawn_raider(p) -> void:
 	WorldCombat.despawn_raider(self, p)
 
 # ---------------------------------------------------------------- 任务接口（pawn_ai 调用）
+## 装饰氛围（v2.3）：半径 r 内已建成装饰建筑的 decor 值之和（上限 6，避免堆叠无收益）
+func decor_near(pos: Vector2, r: float = 6.0) -> int:
+	var total := 0
+	for b in bld_list:
+		if b.state != "ok":
+			continue
+		var dv: int = int(Defs.BUILDINGS.get(b.def_id, {}).get("decor", 0))
+		if dv <= 0:
+			continue
+		if Vector2(b.cell).distance_to(pos) <= r:
+			total += dv
+	return mini(total, 6)
+
 ## 是否已建成纪念碑（Phase 6）：有碑时有人离世会全队悼念
 func has_monument() -> bool:
 	for b in bld_list:

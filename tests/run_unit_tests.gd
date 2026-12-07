@@ -57,6 +57,7 @@ func _initialize() -> void:
 	_test_disasters()
 	_test_relationships()
 	_test_public_net()
+	_test_decor()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2087,3 +2088,30 @@ func _test_public_net() -> void:
 	PN.reset_for_test()
 	_check("公网：重置回空闲", PN.state == "idle" and PN.public_address() == ""
 		and PN.status_text() == "")
+
+# ---------------------------------------------------------------- v2.3：装饰建筑与氛围
+func _test_decor() -> void:
+	var w = _mk_world(7801)
+	var D = load("res://scripts/data/defs.gd")
+	for bid in ["flower_bed", "totem", "fountain"]:
+		_check("装饰：%s 已定义且映射图块" % bid,
+			D.BUILDINGS.has(bid) and D.SPRITE_OF_BUILDING.has(bid))
+		_check("装饰：%s 在建造菜单" % bid, D.BUILD_MENU.has(bid))
+	_check("装饰：初始氛围为 0", w.decor_near(Vector2(w.home), 20.0) == 0)
+	var fb = w.spawn_building("flower_bed", w.find_nearby_passable(w.home + Vector2i(2, 2), 3), true)
+	_check("装饰：花坛提供 1 点氛围", fb != null and w.decor_near(Vector2(fb.cell), 6.0) == 1)
+	var tot = w.spawn_building("totem", w.find_nearby_passable(w.home + Vector2i(-2, 2), 3), true)
+	# 附近还有花坛（+1），因此图腾柱处的累计氛围 >= 2
+	_check("装饰：图腾柱叠加氛围", tot != null and w.decor_near(Vector2(tot.cell), 6.0) >= 2)
+	var fnt = w.spawn_building("fountain", w.find_nearby_passable(w.home + Vector2i(0, -2), 3), true)
+	_check("装饰：石喷泉叠加氛围", fnt != null and w.decor_near(Vector2(fnt.cell), 6.0) >= 3)
+	# 远处孤立的喷泉应精确为 3 点
+	var far: Vector2i = w.find_nearby_passable(w.home + Vector2i(10, 0), 3)
+	if far != Vector2i(-1, -1):
+		var f3 = w.spawn_building("fountain", far, true)
+		_check("装饰：孤立石喷泉提供 3 点氛围",
+			f3 != null and w.decor_near(Vector2(f3.cell), 6.0) == 3)
+	# 多件叠加但有上限（decor_near 上限 6）
+	_check("装饰：氛围有上限", w.decor_near(Vector2(w.home), 20.0) <= 6)
+	_check("装饰：建成的装饰建筑计入 bld_list",
+		w.count_built("flower_bed") == 1 and w.count_built("totem") == 1)
