@@ -22,6 +22,7 @@ var autosave_enabled := true
 var autosave_days := 1             # 每 N 天自动存档
 var ui_no_anim := false            # 减少界面动效
 var ui_show_fps := false
+var recent_servers: Array = []   # 最近加入的联机地址（"ip:port"，v2.3）
 
 # ---------------------------------------------------------------- 键位（Sprint C）
 ## 可自定义快捷键：action -> Key
@@ -121,6 +122,14 @@ func load_settings() -> void:
 	autosave_days = clampi(int(d.get("autosave_days", autosave_days)), 1, 5)
 	ui_no_anim = bool(d.get("ui_no_anim", ui_no_anim))
 	ui_show_fps = bool(d.get("show_fps", ui_show_fps))
+	# 最近加入的服务器（字符串数组，最多 6 条；旧档没有该字段则为空）
+	recent_servers = []
+	if typeof(d.get("recent_servers", null)) == TYPE_ARRAY:
+		for it in d.recent_servers:
+			var s := str(it).strip_edges()
+			if s != "" and not recent_servers.has(s):
+				recent_servers.append(s)
+	recent_servers = recent_servers.slice(0, 6)
 	# 键位（缺字段时保持默认）
 	if typeof(d.get("keys", null)) == TYPE_DICTIONARY:
 		for a in KEY_ACTIONS:
@@ -143,8 +152,26 @@ func save_settings() -> void:
 		"autosave": autosave_enabled, "autosave_days": autosave_days,
 		"ui_no_anim": ui_no_anim, "show_fps": ui_show_fps,
 		"keys": keys.duplicate(),
+		"recent_servers": recent_servers.duplicate(),
 	}, "  "))
 	f.close()
+
+# ---------------------------------------------------------------- 联机地址簿（v2.3）
+func add_recent_server(ip: String, port: int) -> void:
+	var JH := load("res://scripts/net/join_history.gd")
+	var entry: String = JH.normalize(ip, port)
+	recent_servers = JH.push(recent_servers, entry)
+	save_settings()
+	changed.emit("recent_servers")
+
+func remove_recent_server(entry: String) -> void:
+	var JH := load("res://scripts/net/join_history.gd")
+	recent_servers = JH.remove(recent_servers, entry)
+	save_settings()
+	changed.emit("recent_servers")
+
+func recent_server_list() -> Array:
+	return recent_servers.duplicate()
 
 # ---------------------------------------------------------------- 应用
 func set_fullscreen(on: bool) -> void:

@@ -324,6 +324,7 @@ func _initialize() -> void:
 		"公网：主菜单应有 UPnP 选项与状态行")
 	_check(mm0.upnp_copy != null and mm0.upnp_copy.disabled,
 		"公网：未映射时复制按钮应禁用")
+	_check(mm0.recent_box != null, "地址簿：加入面板应有「最近加入」行")
 	# ---------- Phase 6：人物管理窗口的牢房与俘虏区 ----------
 	var cw = main.hud.colonist_window
 	cw.toggle()

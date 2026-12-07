@@ -142,6 +142,7 @@
 | 牢房与俘虏管理 UI | 人物管理窗口新增牢房区：在押/空闲囚床统计、逐名俘虏劝降/放走、空态引导 | 3 项 |
 | 公网联机（UPnP） | `public_net.gd` 后台线程探测网关/添加 UDP 映射/读取公网地址；主机面板勾选项、状态提示、复制公网地址；离开房间自动删映射；失败给出手动转发建议 | 6+2 项 |
 | 专用服务器（无头联机） | `tools/dedicated_server.gd`：开房 + 新开局/读专用档 + 自动存档 + 定时退出 + 可选 UPnP；`tests/dedicated_client.gd` 冒烟客户端；`docs/DEDICATED_SERVER.md` 部署指南；CI `--with-net` 增加专用服务器门禁。**本机实测**：客户端加入 `authority=false pop=4 entities=4162`；自动存档 5 次（约 360KB）；重启同槽位 `DEDICATED_OK 读档=true`；两次运行 stderr 均为 0 字节 | 9 项 |
+| 联机地址簿与人数上限 | 加入面板「最近加入」：成功加入自动记录、去重置顶、一键填入/清除、支持粘贴 ip:port；`--max-clients 1-3` 调整专用服人数；调研文档补充透明中继的引擎约束结论 | 10 项 |
 | 装饰建筑与氛围 | 花坛/图腾柱/石喷泉（1/2/3 点氛围，半径 6、上限 6，心情最多 +3）；建造菜单、专属图块与数据表同步 | 8 项 |
 
 ## 五、门禁实测（2026-12-07，本机 Godot 4.7.2 headless）
@@ -153,7 +154,7 @@
 | 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **354 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
 | 主回归套件 | `tests/run_tests.gd` | ✅ 268 项 | 完整玩法链 + 存档/联机增量 |
 | 联机增量同步 | `tests/net_sync_test.gd` | ✅ 31 项 | 删除索引/ending_id/招降/优先级/bed_user/farm/腐坏 |
-| UI 回归 | `tests/ui_regress_test.gd` | ✅ **80 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |
+| UI 回归 | `tests/ui_regress_test.gd` | ✅ **81 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |
 | UI 冒烟 | `tests/smoke_ui_test.gd` | ✅ 退出码 0 | 科技树 18 节点、视觉差异、零 ObjectDB 泄漏 |
 | 优先级 HUD | `tests/pri_hud_test.gd` | ✅ PASS | 工作矩阵渲染与交互 |
 | 性能基准 | `tests/bench_perf.gd` | ✅ 4/4 | 1000 tick **521.3 ms**（硬门禁 < 800 ms）；增量均值 3.6 KB；全量 420.8 KB |

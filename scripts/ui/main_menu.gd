@@ -12,6 +12,7 @@ const SavesWindow := preload("res://scripts/ui/saves_window.gd")
 
 const VERSION := "2.2.0"
 const PublicNet := preload("res://scripts/net/public_net.gd")
+const JoinHistory := preload("res://scripts/net/join_history.gd")
 
 var host_panel: PanelContainer
 var join_panel: PanelContainer
@@ -20,6 +21,7 @@ var host_status: Label
 var upnp_check: CheckButton
 var upnp_status: Label
 var upnp_copy: Button
+var recent_box: HBoxContainer
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var join_port_edit: LineEdit
@@ -188,6 +190,12 @@ func _ready() -> void:
 	jb.add_child(lan_hint)
 	join_status = TU.label("", 12, TU.COL_TEXT_DIM)
 	jb.add_child(join_status)
+	# v2.3：最近加入的服务器（地址簿）
+	var row_recent := TU.hbox(6)
+	jb.add_child(row_recent)
+	row_recent.add_child(TU.label("最近加入：", 12, TU.COL_TEXT_DIM))
+	recent_box = TU.hbox(6)
+	row_recent.add_child(recent_box)
 	jb.add_child(TU.primary_btn("连  接", func() -> void: _do_join(), Vector2(0, 38)))
 	join_panel.visible = false
 	# 弹窗（延迟实例化，均铺满在本层之上）
@@ -268,8 +276,36 @@ func _toggle_join() -> void:
 		# 打开加入面板即开始监听局域网广播（Sprint C）
 		Net.start_scanning()
 		_refresh_lan_rooms()
+		_refresh_recent_servers()
 	else:
 		Net.stop_scanning()
+
+## 刷新「最近加入」地址簿（最多 5 个，点击填入 IP/端口）
+func _refresh_recent_servers() -> void:
+	if recent_box == null:
+		return
+	for c in recent_box.get_children():
+		recent_box.remove_child(c)
+		c.queue_free()
+	var list: Array = AppSettings.recent_server_list()
+	if list.is_empty():
+		recent_box.add_child(TU.label("（暂无，成功加入一次后自动记录）", 11, TU.COL_TEXT_DIM))
+		return
+	for i in mini(5, list.size()):
+		var entry := str(list[i])
+		var btn := TU.btn(JoinHistory.display(entry), func() -> void:
+			var p: Dictionary = JoinHistory.split_entry(entry)
+			if ip_edit != null:
+				ip_edit.text = str(p.ip)
+			if join_port_edit != null:
+				join_port_edit.text = str(int(p.port))
+			join_status.text = "已填入 %s，点「连接」加入。" % entry,
+			Vector2(150, 24))
+		recent_box.add_child(btn)
+	recent_box.add_child(TU.btn("清除", func() -> void:
+		AppSettings.recent_servers = []
+		AppSettings.save_settings()
+		_refresh_recent_servers(), Vector2(52, 24)))
 
 ## 刷新局域网房间列表：点击即填入 IP/端口
 func _refresh_lan_rooms() -> void:
@@ -345,13 +381,23 @@ func _do_host() -> void:
 	start_intro.emit()
 
 func _do_join() -> void:
-	var ip := ip_edit.text.strip_edges()
+	var raw_ip := ip_edit.text.strip_edges()
+	if raw_ip == "":
+		join_status.text = "请填写主机 IP（或从「最近加入」里选一个）。"
+		join_status.add_theme_color_override("font_color", TU.COL_DANGER)
+		return
 	var port := int(join_port_edit.text) if join_port_edit.text.is_valid_int() else Net.DEFAULT_PORT
-	join_status.text = "连接中……"
-	Net.join_game(ip, port, name_edit.text, join_pass_edit.text if join_pass_edit != null else "")
+	var norm: String = JoinHistory.normalize(raw_ip, port)
+	var p := JoinHistory.split_entry(norm)
+	join_status.text = "连接中…… %s:%d" % [str(p.ip), int(p.port)]
+	Net.join_game(str(p.ip), int(p.port), name_edit.text,
+		join_pass_edit.text if join_pass_edit != null else "")
 
 func _on_join_ok() -> void:
 	join_status.text = ""
+	# v2.3：成功加入一次即记入地址簿，下次一键填入
+	if str(Net.last_ip) != "":
+		AppSettings.add_recent_server(str(Net.last_ip), int(Net.last_port))
 
 func _on_join_fail(reason: String) -> void:
 	join_status.text = reason

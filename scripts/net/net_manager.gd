@@ -111,10 +111,12 @@ func player_names() -> Array:
 		out.append(str(v))
 	return out
 
-func host_game(port: int, p_room_name := "", p_password := "", auto_upnp := false) -> Error:
+func host_game(port: int, p_room_name := "", p_password := "", auto_upnp := false,
+		p_max_clients := MAX_CLIENTS) -> Error:
 	leave(false)
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, MAX_CLIENTS)
+	# 4 人共治设计：最多 3 名副总督；允许调低（例如双人服务器）
+	var err := peer.create_server(port, clampi(int(p_max_clients), 1, MAX_CLIENTS))
 	if err != OK:
 		return err
 	multiplayer.multiplayer_peer = peer

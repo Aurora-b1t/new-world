@@ -18,6 +18,7 @@ extends SceneTree
 ##   --speed <0-3>      服务器初始游戏速度（0=暂停，默认 1）
 ##   --autosave <秒>    自动存档间隔（0=关闭，默认 120）
 ##   --upnp             尝试 UPnP 自动端口映射（有公网路由器时）
+##   --max-clients <1-3> 允许加入的副总督数量（默认 3）
 ##   --exit-after <秒>  运行指定秒数后存档退出（CI/自检用）
 ##
 ## 说明：
@@ -40,6 +41,7 @@ static func parse_args(args: Array) -> Dictionary:
 		"port": 7777, "room": "专用服务器", "password": "", "slot": "dedicated",
 		"fresh": false, "seed": 20261207, "biome": "rainforest", "difficulty": 1,
 		"speed": 1, "autosave": 120.0, "upnp": false, "exit_after": 0.0,
+		"max_clients": 3,
 	}
 	var i := 0
 	while i < args.size():
@@ -77,6 +79,9 @@ static func parse_args(args: Array) -> Dictionary:
 			"--exit-after":
 				out.exit_after = float(v)
 				i += 2
+			"--max-clients":
+				out.max_clients = int(v)
+				i += 2
 			"--fresh":
 				out.fresh = true
 				i += 1
@@ -99,6 +104,9 @@ static func validate(cfg: Dictionary) -> String:
 		return "自动存档间隔不能为负"
 	if float(cfg.get("exit_after", 0.0)) < 0.0:
 		return "退出延时不能为负"
+	var mc := int(cfg.get("max_clients", 3))
+	if mc < 1 or mc > 3:
+		return "客户端上限需在 1..3（4 人共治设计）：%d" % mc
 	return ""
 
 func _initialize() -> void:
@@ -116,7 +124,8 @@ func _initialize() -> void:
 		quit(1)
 		return
 	# 1) 先开房：这样 start_new/load_game 会广播快照，客户端可从主菜单加入
-	var err: int = _net.host_game(int(_cfg.port), str(_cfg.room), str(_cfg.password), bool(_cfg.upnp))
+	var err: int = _net.host_game(int(_cfg.port), str(_cfg.room), str(_cfg.password),
+		bool(_cfg.upnp), int(_cfg.max_clients))
 	if err != OK:
 		print("DEDICATED_FAIL 无法监听 UDP %d（错误码 %d，端口被占用？）" % [int(_cfg.port), err])
 		quit(1)
@@ -138,9 +147,9 @@ func _initialize() -> void:
 	_status_timer = _make_timer(60.0, _print_status)
 	if float(_cfg.exit_after) > 0.0:
 		_exit_timer = _make_timer(float(_cfg.exit_after), _graceful_exit)
-	print("DEDICATED_OK 端口=%d 房间=「%s」 存档槽=%s 读档=%s 群系=%s 难度=%d" % [
+	print("DEDICATED_OK 端口=%d 房间=「%s」 存档槽=%s 读档=%s 群系=%s 难度=%d 玩家上限=%d" % [
 		int(_cfg.port), str(_cfg.room), slot, str(loaded), str(_session.world.biome),
-		int(_session.world.difficulty)])
+		int(_session.world.difficulty), int(_cfg.max_clients)])
 	print("DEDICATED_READY 客户端在主菜单输入 <本机IP> 与端口 %d 即可加入" % int(_cfg.port))
 
 func _make_timer(secs: float, cb: Callable) -> Timer:

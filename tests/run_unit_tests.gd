@@ -59,6 +59,7 @@ func _initialize() -> void:
 	_test_public_net()
 	_test_decor()
 	_test_dedicated_config()
+	_test_join_history()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2137,3 +2138,44 @@ func _test_dedicated_config() -> void:
 		DS.validate({"port": 7777, "slot": "a/b"}).contains("槽"))
 	_check("专用服：负自动存档间隔被拒绝",
 		DS.validate({"port": 7777, "slot": "x", "autosave": -1.0}).contains("自动存档"))
+# ---------------------------------------------------------------- v2.3：联机地址簿
+func _test_join_history() -> void:
+	var JH = load("res://scripts/net/join_history.gd")
+	_check("地址簿：默认端口回退", JH.normalize("  1.2.3.4  ", 0) == "1.2.3.4:7777")
+	_check("地址簿：非法端口回退", JH.normalize("1.2.3.4", 70000) == "1.2.3.4:7777")
+	_check("地址簿：支持粘贴 ip:port", JH.normalize("5.6.7.8:8123", 7777) == "5.6.7.8:8123")
+	_check("地址簿：空 IP 回退本机", JH.normalize("", 0) == "127.0.0.1:7777")
+	var p: Dictionary = JH.split_entry("9.9.9.9:7000")
+	_check("地址簿：拆分地址", str(p.ip) == "9.9.9.9" and int(p.port) == 7000)
+	var p2: Dictionary = JH.split_entry("9.9.9.9")
+	_check("地址簿：拆分仅 IP", str(p2.ip) == "9.9.9.9" and int(p2.port) == JH.DEFAULT_PORT)
+	var lst: Array = JH.push([], "a:1")
+	lst = JH.push(lst, "b:2")
+	lst = JH.push(lst, "a:1")
+	_check("地址簿：最近使用置顶且去重",
+		lst.size() == 2 and str(lst[0]) == "a:1" and str(lst[1]) == "b:2")
+	for i in 10:
+		lst = JH.push(lst, "x%d:1" % i)
+	_check("地址簿：长度有上限", lst.size() == JH.MAX_RECENT)
+	_check("地址簿：移除条目", not JH.remove(lst, "x9:1").has("x9:1"))
+	# AppSettings 持久化接口（内存层）；先备份 settings.json，测完恢复，避免污染本机设置
+	var settings_path := "user://settings.json"
+	var settings_backup := ""
+	if FileAccess.file_exists(settings_path):
+		settings_backup = FileAccess.get_file_as_string(settings_path)
+	var AS = load("res://scripts/game/settings.gd").new()
+	AS.add_recent_server("1.2.3.4", 7777)
+	AS.add_recent_server("5.6.7.8", 8123)
+	_check("地址簿：AppSettings 记录顺序",
+		AS.recent_server_list().size() == 2
+		and str(AS.recent_server_list()[0]) == "5.6.7.8:8123")
+	AS.remove_recent_server("5.6.7.8:8123")
+	_check("地址簿：AppSettings 移除", AS.recent_server_list().size() == 1)
+	AS.free()
+	if settings_backup != "":
+		var sf := FileAccess.open(settings_path, FileAccess.WRITE)
+		if sf != null:
+			sf.store_string(settings_backup)
+			sf.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(settings_path))
