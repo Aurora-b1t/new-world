@@ -26,6 +26,9 @@ const WorldOps := preload("res://scripts/sim/world_ops.gd")
 const WorldRooms := preload("res://scripts/sim/world_rooms.gd")
 const WorldGen := preload("res://scripts/sim/world_gen.gd")
 const WorldCombat := preload("res://scripts/sim/world_combat.gd")
+const WorldPrison := preload("res://scripts/sim/world_prison.gd")
+const WorldEvents := preload("res://scripts/sim/world_events.gd")
+const WorldMedical := preload("res://scripts/sim/world_medical.gd")
 
 const DAY_TICKS := 2400  # 240秒 @ 10tps = 1游戏日
 
@@ -1897,273 +1900,6 @@ func remove_items(item_id: String, n: int) -> bool:
 				n -= take2
 	return true
 
-## kind: "none" 徒手 / "herbs" 草药 / "medicine" 熬制药剂（疗效递增）
-## 科技定位：m_apoth 解锁药剂熬制（允许包扎用药剂）；m_surgery 让药剂疗效 +30%、
-## 卧床静养翻倍，并在后续版本解锁外科手术台。
-func finish_tend(doctor, target, kind: String) -> void:
-	var heal: float = {"none": 13.0, "herbs": 28.0, "medicine": 44.0}.get(kind, 13.0)
-	if kind == "medicine" and tech_done("m_surgery"):
-		heal *= 1.3
-	if kind == "medicine" and not tech_done("m_apoth"):
-		# 未研究药剂学：没有熬制手段，药剂的疗效不可能兑现
-		heal = 28.0
-		kind = "herbs"
-	target.hp = minf(target.max_hp, float(target.hp) + heal)
-	target.tended_until = t + int(DAY_TICKS * 0.4)
-	apply_mood_buff(target, "得到救治", 6.0, 0.4)
-	apply_mood_buff(doctor, "救死扶伤", 4.0, 0.3)
-	# 健康系统：包扎最严重的未包扎伤口 + 处理感染（医疗水平=博学技能）
-	var quality: int = {"none": 1, "herbs": 2, "medicine": 3}.get(kind, 1)
-	var med_skill: int = int(doctor.skill("intellect"))
-	var band_res: Dictionary = Health.bandage(target, quality, med_skill)
-	if bool(band_res.get("ok", false)):
-		push_event("%s 为 %s %s。" % [doctor.display_name(), target.display_name(),
-			str(band_res.get("txt", ""))], "info", false)
-	Health.treat_infection(target, quality)
-	if kind == "medicine":
-		push_event("%s 用熬制的药剂精心医治了 %s。" % [doctor.display_name(), target.display_name()], "info", false)
-	elif kind == "herbs":
-		push_event("%s 用草药精心医治了 %s。" % [doctor.display_name(), target.display_name()], "info", false)
-	else:
-		push_event("%s 医治了 %s。" % [doctor.display_name(), target.display_name()], "info", false)
-
-# ---------------------------------------------------------------- 外科手术（Phase 5 任务化）
-## 术后任务队列：patient_id -> {"part": String}。
-## 旧版 exec_op("surgery") 是「点一下就装好」的瞬时结算；现在只登记排队，
-## 由医师在「外科手术台」上带材料施工（工单类型 surgery，见 job_board.gd）。
-var surgery_orders := {}
-
-## 义肢材料（与旧版即时手术一致：腿用木头、臂用铁、其它用布）
-func surgery_cost(part: String) -> Dictionary:
-	if str(part).contains("leg"):
-		return {"wood": 2}
-	if str(part).contains("arm"):
-		return {"iron": 2}
-	return {"cloth": 1}
-
-## 第一张可用的外科手术台（没有返回 null）
-func find_surgery_table():
-	for b in bld_list:
-		if b.state == "ok" and bool(Defs.BUILDINGS.get(b.def_id, {}).get("surgery", false)):
-			return b
-	return null
-
-func has_surgery_table() -> bool:
-	return find_surgery_table() != null
-
-## 登记一台外科手术（同一伤员只保留一个部位）
-func queue_surgery(patient_id: int, part: String) -> void:
-	surgery_orders[int(patient_id)] = {"part": str(part)}
-	push_event("已排定外科手术：医师会携带材料到手术台执行。", "info", false)
-
-## 该伤员待手术的部位（没有待办返回空串）
-func surgery_order_part(patient_id: int) -> String:
-	if not surgery_orders.has(int(patient_id)):
-		return ""
-	return str(surgery_orders[int(patient_id)].get("part", ""))
-
-## 扣除手术材料：优先消耗医师随身携带的那一份，不足时从仓库支取
-func consume_surgery_cost(doctor, part: String) -> bool:
-	var cost: Dictionary = surgery_cost(part)
-	for k in cost:
-		var need: int = int(cost[k])
-		if doctor != null and not doctor.carried.is_empty() \
-				and str(doctor.carried[0]) == str(k):
-			if int(doctor.carried[1]) < need:
-				return false
-			doctor.carried[1] = int(doctor.carried[1]) - need
-			if int(doctor.carried[1]) <= 0:
-				doctor.carried = []
-			continue
-		if count_item(str(k)) < need:
-			return false
-		remove_items(str(k), need)
-	return true
-
-## 手术完工结算：扣材料 + 安装义肢 + 心情与事件（材料不足返回 false，订单保留）
-func finish_surgery(doctor, patient, part: String) -> bool:
-	if patient == null or patient.dead or patient.prosthetics.has(part):
-		return false
-	if not consume_surgery_cost(doctor, part):
-		return false
-	if not Health.install_prosthetic(patient, part):
-		return false
-	apply_mood_buff(patient, "装上义肢", 4.0, 0.6)
-	apply_mood_buff(doctor, "妙手回春", 3.0, 0.4)
-	push_event("%s 的%s装上了%s。" % [patient.display_name(),
-		Health.PART_NAMES[part], Health.prosthetic_name(str(patient.prosthetics[part]))], "info")
-	surgery_orders.erase(int(patient.id))
-	return true
-
-# ---------------------------------------------------------------- 监狱与俘虏（Phase 5）
-## 真实牢房：玩家把封闭房间里的床标记为囚床，殖民者把倒地俘虏押进去，
-## 之后每日喂食与劝降（成功即归化），也可随时放走。
-var prison_beds := {}      # bed_id -> true
-var captives := {}         # pawn_id -> true
-var escort_orders := {}    # prisoner_id -> bed_id
-
-func is_prison_bed(bed_id: int) -> bool:
-	return prison_beds.has(int(bed_id))
-
-## 一张空地囚床（已建成、未占用、仍是囚床）
-func find_free_prison_bed():
-	for bid in prison_beds:
-		var b = entities.get(int(bid))
-		if b == null or b.state != "ok":
-			continue
-		if bool(Defs.BUILDINGS.get(b.def_id, {}).get("bed", false)) \
-				and (int(b.bed_user) == 0 or not entities.has(int(b.bed_user))):
-			return b
-	return null
-
-## 该床是否在封闭牢房里：从床格向四周泛洪，把「墙 / 门 / 树石 / 水」都当作边界。
-## 门算边界但不算露天——它是看守的入口（否则没人能进去押送/送饭）。
-## 泛洪摸到地图边缘或超过 64 格即视为不封闭。
-func prison_room_ok(cell_v: Vector2i) -> bool:
-	if not in_bounds(cell_v) or not terrain_passable(cell_v):
-		return false
-	var seen := {cell_v: true}
-	var queue: Array = [cell_v]
-	while not queue.is_empty():
-		if seen.size() > 64:
-			return false
-		var cur: Vector2i = queue.pop_front()
-		for d in ORTHO:
-			var n: Vector2i = cur + d
-			if not in_bounds(n):
-				return false  # 摸到地图边缘 = 露天
-			if seen.has(n):
-				continue
-			if not terrain_passable(n) or block_cell.has(n):
-				continue
-			var b = bld_at(n)
-			if b != null and b.state == "ok":
-				var def: Dictionary = Defs.BUILDINGS.get(b.def_id, {})
-				if bool(def.get("door", false)):
-					continue  # 门：牢房边界（看守入口）
-				if not bool(def.get("passable", false)):
-					continue
-			seen[n] = true
-			queue.append(n)
-	return true
-
-## 把人从囚床上放下来（释放/归化/死亡时调用）
-func clear_prison_bed(pawn_id: int) -> void:
-	for bid in prison_beds:
-		var b = entities.get(int(bid))
-		if b == null:
-			continue
-		if int(b.bed_user) == int(pawn_id):
-			b.bed_user = 0
-	for cid in captives.keys():
-		if int(cid) == int(pawn_id):
-			captives.erase(cid)
-
-## 俘虏归顺：转为殖民者（招降指令与监狱每日劝降共用一套结算）
-func convert_prisoner(pr, helper = null) -> void:
-	if pr == null or pr.dead:
-		return
-	pr.faction = 0
-	pr.downed = false
-	pr.hp = maxf(float(pr.hp), 45.0)
-	pr.title = "归化者"
-	pr.ai_role = ""
-	pr.governor = false
-	# P1-11：招降后必须清掉「离场」状态，否则新殖民者永远不可点选/不可指挥
-	pr.leaving = false
-	pr.order_cell = Vector2i(-1, -1)
-	pr.priorities = {}
-	for work in Defs.WORKS:
-		pr.priorities[str(work)] = 2
-	pr.schedule = PawnGen.standard_schedule()
-	pr.rels = {}
-	for cid2 in colonists:
-		pr.rels[int(cid2)] = 50.0
-	pr.mood = 60.0
-	clear_prison_bed(int(pr.id))
-	escort_orders.erase(int(pr.id))
-	colonists.append(int(pr.id))
-	# 招降后必须整包同步：客户端只认 fc=0 + 全量字段才能把人加进名单
-	mark_full_sync(int(pr.id))
-	Factions.on_prisoner_recruited(self, str(pr.faction_id))
-	apply_mood_all("收编新血", 6.0, 0.6)
-	apply_mood_buff(pr, "重获新生", 10.0, 1.0)
-	var who: String = str(helper.display_name()) if helper != null else "看守卫"
-	push_event("%s 说服了袭击者「%s」归顺殖民地！" % [who, str(pr.pname)], "info")
-
-## 每游戏日一次的监狱结算：喂食 + 每日劝降 + 越狱检查
-func _tick_prison() -> void:
-	if captives.is_empty():
-		return
-	var best_social: int = 0
-	for cid in colonists:
-		var c = entities.get(int(cid))
-		if c != null and not c.dead and not c.downed:
-			best_social = maxi(best_social, int(c.skill("intellect")))
-	var food_ok: bool = meals_count() > 0
-	for pid in captives.keys():
-		var pr = entities.get(int(pid))
-		if pr == null or pr.dead or int(pr.faction) != 1:
-			clear_prison_bed(int(pid))
-			continue
-		# ① 喂食：有炖菜就从仓库取一份；没有则挨饿掉血
-		if food_ok and remove_items("meal", 1):
-			pr.hp = minf(pr.max_hp, float(pr.hp) + 8.0)
-			pr.hunger = minf(100.0, float(pr.hunger) + 60.0)
-		else:
-			pr.hunger = maxf(0.0, float(pr.hunger) - 40.0)
-			push_event("牢里的俘虏饿得发慌……", "warn", false)
-		# ② 每日劝降：看守的博学（说服）越高越容易成功
-		var chance: float = clampf(0.06 + 0.03 * float(best_social), 0.06, 0.40)
-		if rng.randf() < chance:
-			convert_prisoner(pr)
-			continue
-		# ③ 牢房被拆开/改成露天 → 有概率越狱
-		if not prison_room_ok(pr.cell) and rng.randf() < 0.35:
-			var bed = entities.get(int(pr.bed_id)) if int(pr.bed_id) != 0 else null
-			if bed != null:
-				bed.bed_user = 0
-			pr.bed_id = 0
-			captives.erase(int(pid))
-			pr.downed = false
-			pr.leaving = true
-			pr.order_cell = nearest_edge_cell(pr.cell)
-			push_event("牢房不封闭，俘虏「%s」越狱逃走了！" % str(pr.pname), "danger")
-
-# ---------------------------------------------------------------- 分支叙事事件（Phase 5）
-## 待玩家抉择的事件（遗迹探索等）：UI 弹出选项，玩家选择后由 world_ops 的 choose 指令结算。
-## 无玩家操作时由事件自身设置截止时间兜底（例如远征队会自动选择稳妥方案）。
-var pending_choices: Array = []
-var next_choice_id := 1
-
-func push_choice(kind: String, title: String, text: String, options: Array, ctx: Dictionary = {}) -> int:
-	var cid := next_choice_id
-	next_choice_id += 1
-	pending_choices.append({
-		"id": cid, "kind": kind, "title": title, "text": text,
-		"options": options.duplicate(true), "ctx": ctx.duplicate(true),
-	})
-	push_event(text, "warn")
-	return cid
-
-func find_choice(cid: int):
-	for c in pending_choices:
-		if int(c.id) == int(cid):
-			return c
-	return null
-
-func drop_choice(cid: int) -> void:
-	for i in range(pending_choices.size() - 1, -1, -1):
-		if int(pending_choices[i].id) == int(cid):
-			pending_choices.remove_at(i)
-
-## 当前最旧的一条待决事件（UI 逐条弹出）
-func next_choice():
-	if pending_choices.is_empty():
-		return null
-	return pending_choices[0]
-
-
 ## 流浪者离场（实现见 world_combat.gd）
 func despawn_wanderer(p) -> void:
 	WorldCombat.despawn_wanderer(self, p)
@@ -3157,3 +2893,67 @@ func _apply_net_fields(e, ed: Dictionary) -> void:
 	NetDelta._apply_net_fields(self, e, ed)
 func _sync_indexes_add(e) -> void:
 	NetDelta._sync_indexes_add(self, e)
+
+var pending_choices: Array = []
+var next_choice_id := 1
+var prison_beds := {}      # bed_id -> true
+var captives := {}         # pawn_id -> true
+var escort_orders := {}    # prisoner_id -> bed_id
+var surgery_orders := {}
+
+# ---------------------------------------------------------------- 专题模块薄委托
+# 实现见 world_prison.gd / world_events.gd / world_medical.gd。
+
+func _tick_prison() -> void:
+	WorldPrison._tick_prison(self)
+
+func clear_prison_bed(pawn_id: int) -> void:
+	WorldPrison.clear_prison_bed(self, pawn_id)
+
+func convert_prisoner(pr, helper = null) -> void:
+	WorldPrison.convert_prisoner(self, pr, helper)
+
+func find_free_prison_bed():
+	return WorldPrison.find_free_prison_bed(self)
+
+func is_prison_bed(bed_id: int) -> bool:
+	return WorldPrison.is_prison_bed(self, bed_id)
+
+func prison_room_ok(cell_v: Vector2i) -> bool:
+	return WorldPrison.prison_room_ok(self, cell_v)
+
+func drop_choice(cid: int) -> void:
+	WorldEvents.drop_choice(self, cid)
+
+func find_choice(cid: int):
+	return WorldEvents.find_choice(self, cid)
+
+func next_choice():
+	return WorldEvents.next_choice(self)
+
+func push_choice(kind: String, title: String, text: String, options: Array, ctx: Dictionary = {}) -> int:
+	return WorldEvents.push_choice(self, kind, title, text, options, ctx)
+
+func consume_surgery_cost(doctor, part: String) -> bool:
+	return WorldMedical.consume_surgery_cost(self, doctor, part)
+
+func find_surgery_table():
+	return WorldMedical.find_surgery_table(self)
+
+func finish_surgery(doctor, patient, part: String) -> bool:
+	return WorldMedical.finish_surgery(self, doctor, patient, part)
+
+func finish_tend(doctor, target, kind: String) -> void:
+	WorldMedical.finish_tend(self, doctor, target, kind)
+
+func has_surgery_table() -> bool:
+	return WorldMedical.has_surgery_table(self)
+
+func queue_surgery(patient_id: int, part: String) -> void:
+	WorldMedical.queue_surgery(self, patient_id, part)
+
+func surgery_cost(part: String) -> Dictionary:
+	return WorldMedical.surgery_cost(self, part)
+
+func surgery_order_part(patient_id: int) -> String:
+	return WorldMedical.surgery_order_part(self, patient_id)

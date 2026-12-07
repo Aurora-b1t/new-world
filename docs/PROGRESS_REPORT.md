@@ -64,6 +64,7 @@
 - `pawn_ai.gd`（2,562 行）拆为 `scripts/sim/ai/` 9 个模块，全部 **< 500 行**：路由/需求/移动/战斗/社交/生产/制作/照料/医疗/敌对；对外 `PawnAI.*` API 与测试调用零改动。
 - `world.gd` 拆出 `world_gen.gd`（地图与群系生成）与 `world_combat.gd`（命中/伤害/陷阱/死亡），world.gd 保留同名薄委托。
 - `hud.gd`（1,520 行）拆为 `hud_info_card.gd` / `hud_bottom_bar.gd` / `hud_popups.gd` 三个控制器（474 / 407 / 299 行），HUD 本体 502 行只保留入口、字段与同名薄委托。
+- `world.gd` 继续按专题拆出 `world_prison.gd`（133 行）、`world_events.gd`（30 行）、`world_medical.gd`（99 行），world.gd 降到 2,959 行。
 - 拆分方式：静态函数模块 + 跨模块 `preload`（GDScript 允许循环 preload，已验证），避免把静态 AI 改造成实例对象带来的行为漂移。
 
 ### 4.2 性能（1000 tick < 800 ms）
