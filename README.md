@@ -239,7 +239,7 @@ python3 assets/gen_assets.py   # 需要 Pillow
 - **Sprint B（P1 闭环）**：感染-免疫竞赛与受伤不再自动回血、灶台/跨工作台工单死锁与双倍计数、储物区过滤重搬运、远征口粮按天数缩放/返还货物/总督恢复、敌对派系退出袭击池、自然商人概率、动物冻僵与刷点、任务扫描去重与 nav_fails 连坐、床位/征召/俘虏/商人持久化、指令字段校验、客户端删除索引与 ending_id/招降/优先级/bed_user 同步、暂停结算与副总督禁止读档、地板双绘与陷阱 Y-Sort、快捷键冲突与 ESC 层级、Intro 跳过、底栏溢出与读档重建 HUD、音频双重衰减与切歌竞态。
 - **Sprint C（Phase 4 收尾）**：12 种专属像素图块 + 木墙/石墙 16 态 Autotile、1280×720～2560×1080 自适应断言、键位自定义（10 个动作/冲突检测/一键恢复）、小地图拖动跳转与世界空间标记脉冲圈、主机房管理（房间名/密码/踢人/暂停与变速锁定）、局域网 UDP 房间发现、RTT 与丢包率分级图标、`res://data/*.json` 数据外置 + `user://mods/<id>/data/*.json` 深合并叠加与 schema 校验。
 
-### v2.3（开发中）
+### v2.3.0（本轮完成：联机与表现力）
 
 - **公网联机（UPnP）**：主机面板可勾选「自动公网映射（UPnP）」，后台探测路由器并映射 UDP 端口，显示/复制公网地址；离开房间自动删除映射，失败时给出手动端口转发指引。
 - **整张图集覆盖**：覆盖目录放一张 512×352 的 `atlas.png` 即可整体替换图集（连地形/地板 TileMap 一起生效）。
@@ -266,7 +266,7 @@ python3 assets/gen_assets.py   # 需要 Pillow
 - **真实牢房与囚床**：封闭房间里的床可设为囚床，殖民者押送倒地俘虏入牢，每日喂食与劝降（成功归化），牢房不封闭会越狱，可随时放走；状态随存档与联机增量同步。
 - **世界大地图与遗迹分支叙事**：新增 [world_map_window.gd](scripts/ui/world_map_window.gd)（5 个目的地节点 + 连线 + 在途 ▲ + 详情跳转）；失落遗迹抵达时弹出三选一抉择（祭坛/谨慎/撤退，影响战利品、研究点与负伤，超时自动稳妥结算）；**驮畜负重**（成年驯化家鹿/野猪每头 +4 货物容量与归途 +1 主战利品）。
 
-**当前门禁规模**：`check_assets` **665 项** · `save_compat_test` 375 项 · `run_unit_tests` **335 项** · `run_tests` 268 项 · `net_sync_test` 31 项 · `ui_regress_test` 75 项 · `bench_perf` 4 项 · `smoke_ui`/`pri_hud` 冒烟 · 双进程 `net_test` · `stability_test`（quick 83 项 / full 95 项，12 组合 × 30 日全部跑满）。
+**当前门禁规模**：`check_assets` **682 项** · `save_compat_test` 375 项 · `run_unit_tests` **379 项** · `run_tests` 268 项 · `net_sync_test` 31 项 · `ui_regress_test` **81 项** · `bench_perf` 4 项 · `smoke_ui`/`pri_hud` 冒烟 · 双进程 `net_test` + 专用服务器冒烟 · `stability_test`（quick 83 项 / full 95 项，12 组合 × 30 日全部跑满）。
 **性能**：144×144 地图 1000 tick **521.3 ms**（硬门禁 < 800 ms）。
 
 完整交付清单、测试证据与后续（v2.1.x/v2.2）路线见 [开发进度总结报告](docs/PROGRESS_REPORT.md)。

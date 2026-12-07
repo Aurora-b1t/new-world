@@ -2,7 +2,10 @@
 
 本项目遵循「阶段版本 + 修复分支」的交付节奏；详细审计与路线见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) 与 [docs/PROGRESS_REPORT.md](docs/PROGRESS_REPORT.md)。
 
-## 未发布（v2.3 开发中）
+## v2.3.0 — 2026-12-08（联机与表现力）
+
+> 本轮完成 v2.3 计划：整张图集覆盖（含地形/地板）、牢房与俘虏管理 UI、公网联机（UPnP 自动映射）、
+> 装饰建筑与氛围、无头专用服务器（自动存档/读档）、联机地址簿与人数上限；并给出透明中继的引擎约束结论。
 
 - **公网联机（UPnP 自动端口映射）**：新主机面板增加「自动公网映射（UPnP）」勾选、进度/结果提示与「复制公网地址」按钮；`PublicNet` 在后台线程发现网关、添加 UDP 映射并读取公网地址，主机离开时自动删除映射；失败时给出「手动转发 UDP 端口」的排查建议，不影响局域网联机。
 - **专用服务器（无头联机）**：新增 `tools/dedicated_server.gd` —— 无头进程直接开房、开新局或读专用存档、按 10 TPS 权威推进、自动存档（默认 120s）与定时退出；参数覆盖端口/房间/密码/群系/难度/速度/UPnP；新增 `tests/dedicated_client.gd` 冒烟客户端与 `docs/DEDICATED_SERVER.md`（VPS/systemd/端口转发/排查）；`tools/run_tests.sh --with-net` 增加「专用服务器 + 客户端加入」门禁；单测新增 9 项参数解析。

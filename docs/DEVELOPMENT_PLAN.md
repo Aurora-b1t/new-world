@@ -426,3 +426,21 @@ flowchart LR
 | 专用服务器（无头联机） | ✅ | `tools/dedicated_server.gd`（开房/新局或读档/自动存档/定时退出/可选 UPnP）+ 冒烟客户端 + `docs/DEDICATED_SERVER.md` + CI 门禁 |
 | 联机地址簿与人数上限 | ✅ | 最近加入（去重置顶/一键填入/清除/粘贴 ip:port）；专用服 `--max-clients 1-3` |
 | 公网联机自建中继 | ⛔ 结论：需引擎级 UDP 转发 | 纯 GDScript 无法让主机在 ENet 端口上向中继出站；以「UPnP + 专用服务器」覆盖公网场景（见 RESEARCH_PUBLIC_NET §三·五） |
+
+---
+
+## 10. 版本收口（v2.3.0）
+
+- 版本号：`project.godot` 与主菜单统一为 `2.3.0`；Mod 模板 `game_version` 同步 `2.3.0`。
+- 交付：整张图集覆盖（地形/地板）、牢房与俘虏管理 UI、UPnP 公网联机与公网地址展示、装饰建筑与氛围、
+  无头专用服务器（自动存档/读档）、联机地址簿与 `--max-clients`、透明中继的引擎约束结论。
+- 门禁：资源 682、单测 379、UI 81、主回归 268、存档 375、联机 31、性能 4/4（1000 tick 521.3 ms）、
+  full 30 日挂机 95 项 / 1071.5s（12 组合全部跑满，终局人口 3–9）。
+- 发布材料：`CHANGELOG.md`（v2.3.0 段）、`docs/PROGRESS_REPORT.md`、`docs/DEDICATED_SERVER.md`、
+  `docs/ART_OVERRIDE.md`、`docs/RESEARCH_PUBLIC_NET.md`。
+
+## 11. v2.4 展望
+
+1. 内容：新食谱/科技/随机事件、更多装饰类别与房间氛围组合。
+2. 表现：医师手术动画、俘虏押送/越狱的更多交互、世界地图地形化。
+3. 联机运维：专用服务器远程状态查询/只读面板、Mod 示例包、公网长局验收。

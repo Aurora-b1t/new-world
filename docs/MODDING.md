@@ -1,6 +1,6 @@
 # 《新世界：失落的远征》Mod 制作与校验指南
 
-> 适用版本：v2.2.0 及以后 · 对应工具：`tools/mod_cli.gd` · 数据目录：`res://data/*.json`
+> 适用版本：v2.3.0 及以后 · 对应工具：`tools/mod_cli.gd` · 数据目录：`res://data/*.json`
 
 游戏把 9 张核心数据表外置为 JSON，并在启动时读取：
 
@@ -44,7 +44,7 @@ mods/
   "id": "my_first_mod",
   "name": "我的第一个 Mod",
   "version": "1.0.0",
-  "game_version": "2.2.0",
+  "game_version": "2.3.0",
   "description": "新增黑曜石刀，并改写木材说明。"
 }
 ```
