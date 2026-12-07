@@ -5,6 +5,7 @@
 ## 未发布（v2.2 开发中）
 
 - **Mod 生态（Phase 6）**：新增 `scripts/data/mod_tools.gd`（结构校验 + 跨表引用校验 + 模板生成 + 目录清理）与 `tools/mod_cli.gd` CLI（`validate` / `validate --refs` / `list` / `template` / `clean`）；基准表直接读未被叠加的 `res://data/*.json`，避免本机已装 Mod 影响校验结果；新增 `docs/MODDING.md` 完整制作指南（安装位置、9 张表字段、示例、校验与联机注意事项）；`tools/run_tests.sh` 增加「模板生成 → 带引用校验 → 清理」门禁；单测新增 9 项 Mod 工具回归。
+- **外部像素覆盖目录（Phase 6）**：新增 `scripts/render/sprite_override.gd`，启动时扫描 `user://assets/override/`（优先级最高）与 `res://assets/override/`，同名 PNG 直接替换图集图块；`game_view.sprite_frame()` 统一解析覆盖/图集并自动拉伸到 32×32，殖民者、动物、物品、建筑、特效与建造图标全部接入；新增 `docs/ART_OVERRIDE.md` 与 `assets/override/README.md`；`check_assets` 增加覆盖键与损坏图校验，单测新增 7 项覆盖回归。
 
 ## v2.1.0 — 2026-12-07（Phase 5：架构收债 / 性能达标 / 中后期深度）
 

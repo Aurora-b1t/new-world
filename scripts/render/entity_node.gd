@@ -44,6 +44,13 @@ func _ready() -> void:
 	gear.scale = Vector2(0.8, 0.8)
 	add_child(gear)
 
+## 应用一个精灵键的绘制帧（Phase 6：外部覆盖目录会改变贴图与缩放）
+func _apply_frame(key: String) -> void:
+	var fr: Dictionary = view.sprite_frame(key)
+	sprite.texture = fr.tex
+	sprite.region_rect = fr.region
+	sprite.scale = fr.scale
+
 ## 灯火只在真正需要时创建（原先每个实体都挂一个 PointLight2D，3,700+ 盏灯是帧率杀手）
 func _ensure_light() -> void:
 	if light != null:
@@ -67,8 +74,7 @@ func update_from(e, w, walk_t: float) -> void:
 	var sname := _sprite_of(e)
 	if sname != cur_sprite_name:
 		cur_sprite_name = sname
-		var rc: Rect2 = view.atlas_map.get(sname, Rect2(0, 0, TILE, TILE))
-		sprite.region_rect = rc
+		_apply_frame(sname)
 	match e.etype:
 		"pawn":
 			_update_pawn(e, w, walk_t)
@@ -144,7 +150,7 @@ func _update_pawn(e, w, walk_t: float) -> void:
 	var nm := base + ("_%d" % (frame if moving else 0))
 	if nm != cur_sprite_name:
 		cur_sprite_name = nm
-		sprite.region_rect = view.atlas_map.get(nm, sprite.region_rect)
+		_apply_frame(nm)
 	# 朝向
 	if absf(vel.x) > 0.3:
 		sprite.flip_h = vel.x < 0
@@ -205,7 +211,10 @@ func _update_gear(e) -> void:
 		return
 	if _gear_sig != wid:
 		_gear_sig = wid
-		gear.region_rect = view.atlas_map[sp]
+		var gfr: Dictionary = view.sprite_frame(sp)
+		gear.texture = gfr.tex
+		gear.region_rect = gfr.region
+		gear.scale = Vector2(0.8, 0.8) * (gfr.scale as Vector2)
 		gear.visible = true
 	# 放在身体侧后方；朝向随精灵翻转
 	var right: bool = not sprite.flip_h

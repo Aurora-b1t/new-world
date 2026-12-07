@@ -51,6 +51,7 @@ func _initialize() -> void:
 	_test_ruins_choice()
 	_test_pack_animals()
 	_test_mod_tools()
+	_test_sprite_override()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -1752,3 +1753,37 @@ func _test_mod_tools() -> void:
 	# 清理
 	MT.remove_dir(tmp)
 	_check("Mod：测试目录已清理", not DirAccess.dir_exists_absolute(tmp))
+# ---------------------------------------------------------------- Phase 6：外部像素覆盖
+func _test_sprite_override() -> void:
+	var SO = load("res://scripts/render/sprite_override.gd")
+	SO.clear_cache()
+	SO.reload()
+	var base_count: int = SO.count()
+	# 写入一张用户覆盖图（32×32 纯色）
+	var dir := "user://assets/override"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.9, 0.2, 0.2, 1.0))
+	var test_key := "__unit_override"
+	var png_path := "%s/%s.png" % [dir, test_key]
+	img.save_png(png_path)
+	SO.reload()
+	_check("覆盖：用户覆盖图被扫描到", SO.has(test_key) and SO.is_user_override(test_key))
+	_check("覆盖：覆盖图可取出纹理", SO.get_tex(test_key) != null)
+	_check("覆盖：覆盖列表包含该键", SO.keys().has(test_key))
+	_check("覆盖：扫描错误为空", SO.errors.is_empty())
+	# game_view.sprite_frame 优先返回覆盖贴图
+	var GV = load("res://scripts/render/game_view.gd")
+	var gv = GV.new()
+	gv.atlas_tex = load("res://assets/sprites/atlas.png")
+	gv.atlas_map = {"pawn_colonist_0": Rect2(0, 0, 32, 32)}
+	var fr: Dictionary = gv.sprite_frame(test_key)
+	_check("覆盖：sprite_frame 使用覆盖贴图", bool(fr.get("override", false)) and fr.get("tex") != null)
+	var fr2: Dictionary = gv.sprite_frame("pawn_colonist_0")
+	_check("覆盖：无覆盖时回退图集", not bool(fr2.get("override", true))
+		and fr2.get("region") == Rect2(0, 0, 32, 32))
+	gv.free()
+	# 清理并恢复
+	DirAccess.remove_absolute(png_path)
+	SO.reload()
+	_check("覆盖：删除文件后不再生效", not SO.has(test_key) and SO.count() == base_count)

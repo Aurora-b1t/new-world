@@ -399,6 +399,6 @@ flowchart LR
 | Phase 6 条目 | 状态 | 说明 |
 |---|---|---|
 | Mod 校验 CLI + 示例模板 + 文档 | ✅ | `scripts/data/mod_tools.gd` + `tools/mod_cli.gd`（validate/--refs/list/template/clean）+ `docs/MODDING.md`；`tools/run_tests.sh` 增加 Mod 门禁，单测 9 项 |
-| 可替换手绘像素与分层装备外观 | ⏳ 计划中 | 外部 PNG 覆盖目录 + 角色分层拼装 |
+| 可替换手绘像素与分层装备外观 | 🟡 部分完成 | 外部 PNG 覆盖目录已落地（`sprite_override.gd` + `docs/ART_OVERRIDE.md`，殖民者/动物/物品/建筑/特效/建造图标全部可替换，`check_assets` 校验覆盖键）；角色分层拼装（身体/肤色/头发/服饰/头盔）留待下一步 |
 | 帝国剧情线与季节灾害 | ⏳ 计划中 | 复用已落地的 `pending_choices` 分支事件系统 |
 | 公网联机（中继/NAT） | ⏳ 调研 | 需外部基础设施，暂不进入代码 |

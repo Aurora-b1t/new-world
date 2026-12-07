@@ -75,6 +75,17 @@ func _initialize() -> void:
 		for mask in 16:
 			var key := "%s_%d" % [str(prefix), mask]
 			_check(atlas.has(key), "Autotile 图块缺失：%s" % key)
+	# 1h2) Phase 6：外部像素覆盖目录（res://assets/override 与 user://assets/override）
+	#      —— 同键会替换图集；不能加载的图与拼错的键必须在门禁里暴露
+	var SO = load("res://scripts/render/sprite_override.gd")
+	SO.clear_cache()
+	SO.reload()
+	for ov_err in SO.errors:
+		_check(false, "覆盖图加载失败：%s" % str(ov_err))
+	for ov_key in SO.keys():
+		_check(atlas.has(str(ov_key)), "覆盖图的键 %s 不在图集（拼写错误或旧键）" % str(ov_key))
+	print("CHECK_ASSETS_OVERRIDE 覆盖图 %d 张（res:// 与 user://）" % SO.count())
+
 	# 1g) Sprint C：这 12 个曾复用其它图块的物件必须有专属唯一图块
 	var unique_ids := ["work_clothes", "leather_coat", "leather_armor", "iron_breastplate",
 		"morion", "surgery_table", "sandbags", "stakes", "arrow_slit", "caltrops",

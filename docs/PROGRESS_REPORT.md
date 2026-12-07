@@ -94,13 +94,20 @@
 - `tools/run_tests.sh`：新增 Mod 门禁（生成模板 → 带引用校验 → 清理）。
 - 单测新增 9 项：模板生成/结构校验/条目统计/坏 JSON/缺字段/引用断裂/清理。
 
+### 4.5.2 外部像素覆盖（手绘美术替换）
+
+- `scripts/render/sprite_override.gd`：扫描 `user://assets/override/` 与 `res://assets/override/`，同名 PNG 优先于程序化图集；用户目录优先于资源目录；提供 `has/get_tex/keys/count/errors`。
+- `game_view.sprite_frame(key)` / `draw_sprite(...)`：统一解析「覆盖 or 图集」并自动把任意分辨率拉伸到 32×32；殖民者/动物/物品/建筑/特效/建造图标全部改走该入口（7 处绘制调用）。
+- `docs/ART_OVERRIDE.md` + `assets/override/README.md`：命名规则、三平台路径、尺寸建议、生效范围（地形 TileMap 暂不支持）与校验方式。
+- `check_assets`：扫描覆盖目录，损坏 PNG 或不在图集的键直接判失败；单测新增 7 项（扫描/取纹理/优先级/回退/删除失效）。
+
 ## 五、门禁实测（2026-12-07，本机 Godot 4.7.2 headless）
 
 | 门禁 | 脚本 | 结果 | 关键指标 |
 |---|---|---|---|
-| 静态与资源校验 | `tests/check_assets.gd` | ✅ 640 项 | 图集 144 键；专属图块唯一性；Autotile 16 态；外置 JSON 与 Mod 叠加 |
+| 静态与资源校验 | `tests/check_assets.gd` | ✅ 640 项 + 覆盖目录扫描 | 图集 144 键；专属图块唯一性；Autotile 16 态；外置 JSON 与 Mod 叠加 |
 | 存档兼容 | `tests/save_compat_test.gd` | ✅ 375 项 | v2 无损；真 v1 剥离；裸 v1；RNG/order_cell/远征往返 |
-| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **286 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
+| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **293 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 |
 | 主回归套件 | `tests/run_tests.gd` | ✅ 268 项 | 完整玩法链 + 存档/联机增量 |
 | 联机增量同步 | `tests/net_sync_test.gd` | ✅ 31 项 | 删除索引/ending_id/招降/优先级/bed_user/farm/腐坏 |
 | UI 回归 | `tests/ui_regress_test.gd` | ✅ **75 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |

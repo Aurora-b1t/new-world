@@ -9,6 +9,7 @@ const Defs := preload("res://scripts/data/defs.gd")
 const TILE := 32
 const TU := preload("res://scripts/ui/theme_util.gd")
 const ENode := preload("res://scripts/render/entity_node.gd")
+const SpriteOverride := preload("res://scripts/render/sprite_override.gd")
 
 enum Mode { NONE, BUILD, ZONE_STOCK, ZONE_FARM, CHOP, MINE, HUNT, DECON, CANCEL, FORAGE, PASTURE, FISH, ZONE_AREA }
 
@@ -50,7 +51,24 @@ var light_tex: GradientTexture2D
 var hover_entity = null
 var rain: CPUParticles2D = null
 
+## 解析一个精灵键的绘制帧（Phase 6 外部像素覆盖）：
+## 优先 user://assets/override/<key>.png，其次 res://assets/override/<key>.png，
+## 最后回退程序化图集。返回 {tex, region, scale, override}。
+func sprite_frame(key: String) -> Dictionary:
+	var ov: Texture2D = SpriteOverride.get_tex(key)
+	if ov != null:
+		var sz: Vector2 = ov.get_size()
+		var sc := Vector2(TILE / maxf(sz.x, 1.0), TILE / maxf(sz.y, 1.0))
+		return {"tex": ov, "region": Rect2(Vector2.ZERO, sz), "scale": sc, "override": true}
+	return {"tex": atlas_tex, "region": atlas_map.get(key, Rect2(0, 0, TILE, TILE)),
+		"scale": Vector2.ONE, "override": false}
+
+## 在 CanvasItem 的 _draw 里画一个精灵键（自动处理外部覆盖与拉伸）
+func draw_sprite(ci: CanvasItem, key: String, dest: Rect2, mod := Color.WHITE) -> void:
+	var fr := sprite_frame(key)
+	ci.draw_texture_rect_region(fr.tex, dest, fr.region, mod)
 func _ready() -> void:
+	SpriteOverride.reload()
 	atlas_tex = load("res://assets/sprites/atlas.png")
 	var data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sprites/atlas.json"))
 	for k in data:
@@ -709,11 +727,9 @@ class FloorLayer extends Node2D:
 			var e = w.entities.get(int(bid))
 			if e == null or e.etype != "bld":
 				continue
-			var rc: Rect2 = view.atlas_map.get(
-					Defs.SPRITE_OF_BUILDING.get(e.def_id, ""), Rect2())
 			var col := Color(1, 1, 1, 0.5) if e.state == "bp" else Color(1, 1, 1, 1)
-			draw_texture_rect_region(view.atlas_tex,
-					Rect2(Vector2(e.cell) * view.TILE, Vector2(view.TILE, view.TILE)), rc, col)
+			view.draw_sprite(self, Defs.SPRITE_OF_BUILDING.get(e.def_id, ""),
+					Rect2(Vector2(e.cell) * view.TILE, Vector2(view.TILE, view.TILE)), col)
 
 class ZoneLayer extends Node2D:
 	var view
@@ -730,8 +746,7 @@ class ZoneLayer extends Node2D:
 		for c in w.farm_zones:
 			var z: Dictionary = w.farm_zones[c]
 			var pos := Vector2(c) * TILE
-			var rc: Rect2 = view.atlas_map.get("f_soil", Rect2())
-			draw_texture_rect_region(view.atlas_tex, Rect2(pos, Vector2(TILE, TILE)), rc)
+			view.draw_sprite(self, "f_soil", Rect2(pos, Vector2(TILE, TILE)))
 			if z.sown and z.crop != "":
 				var g: float = float(z.g)
 				var stage := 0
@@ -740,8 +755,7 @@ class ZoneLayer extends Node2D:
 				elif g > 0.35:
 					stage = 1
 				var cn: String = "crop_%s_%d" % [str(z.crop), stage]
-				var rc2: Rect2 = view.atlas_map.get(cn, Rect2())
-				draw_texture_rect_region(view.atlas_tex, Rect2(pos, Vector2(TILE, TILE)), rc2)
+				view.draw_sprite(self, cn, Rect2(pos, Vector2(TILE, TILE)))
 			draw_rect(Rect2(pos, Vector2(TILE, TILE)), Color(0.5, 0.85, 0.4, 0.28), false, 1.0)
 		# 围栏区：土黄底纹+四角栅栏桩
 		for c in w.pasture_zones:
@@ -767,8 +781,7 @@ class ZoneLayer extends Node2D:
 		# 野火：燃烧树覆盖层+橙色警报框
 		for c in w.fires:
 			var fp := Vector2(c) * TILE
-			var rc3: Rect2 = view.atlas_map.get("fx_fire", Rect2())
-			draw_texture_rect_region(view.atlas_tex, Rect2(fp, Vector2(TILE, TILE)), rc3)
+			view.draw_sprite(self, "fx_fire", Rect2(fp, Vector2(TILE, TILE)))
 			draw_rect(Rect2(fp, Vector2(TILE, TILE)), Color(0.95, 0.4, 0.1, 0.55), false, 1.5)
 		# 伐木/采石/采集标记
 		for c in w.chop_des:
@@ -804,10 +817,9 @@ class FxLayer extends Node2D:
 					draw_circle(ap, 2.2, Color(0.85, 0.7, 0.4, 0.95))
 				"flash":
 					if age < 0.15:
-						var rc2: Rect2 = view.atlas_map.get("fx_flash", Rect2())
 						var ss: float = 0.5 + age * 4.0
 						var sz: float = 22.0 * ss
-						draw_texture_rect_region(view.atlas_tex, Rect2(f.a - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), rc2, Color(1, 1, 0.8, 0.9 - age * 5.0))
+						view.draw_sprite(self, "fx_flash", Rect2(f.a - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), Color(1, 1, 0.8, 0.9 - age * 5.0))
 				"hit":
 					draw_arc(f.a, 4.0 + age * 14.0, 0, TAU, 10, Color(1, 0.5, 0.3, maxf(0.0, 0.9 - age * 2.4)), 2.0)
 				"miss":
@@ -841,11 +853,10 @@ class CursorLayer extends Node2D:
 			draw_rect(rect, Color(0.5, 0.95, 0.5, 0.85), false, 1.6)
 			var n: int = view.paint_cells.size()
 			if view.mode == view.Mode.BUILD and n <= 400:
-				var rc: Rect2 = view.atlas_map.get(Defs.SPRITE_OF_BUILDING.get(view.mode_def, ""), Rect2())
 				var okc := Color(1, 1, 1, 0.5)
 				for c in view.paint_cells:
 					okc = Color(0.45, 0.95, 0.45, 0.35) if w.can_build_at(c, view.mode_def) else Color(0.95, 0.3, 0.3, 0.35)
-					draw_texture_rect_region(view.atlas_tex, Rect2(Vector2(c) * TILE, Vector2(TILE, TILE)), rc, okc)
+					view.draw_sprite(self, Defs.SPRITE_OF_BUILDING.get(view.mode_def, ""), Rect2(Vector2(c) * TILE, Vector2(TILE, TILE)), okc)
 			elif view.mode == view.Mode.ZONE_STOCK or view.mode == view.Mode.PASTURE \
 					or view.mode == view.Mode.ZONE_FARM or view.mode == view.Mode.ZONE_AREA:
 				for c2 in view.paint_cells:
@@ -879,8 +890,7 @@ class CursorLayer extends Node2D:
 			if view.mode == view.Mode.BUILD:
 				ok = w.can_build_at(cell, view.mode_def)
 				col = Color(0.4, 0.95, 0.4, 0.6) if ok else Color(0.95, 0.3, 0.3, 0.6)
-				var rc: Rect2 = view.atlas_map.get(Defs.SPRITE_OF_BUILDING.get(view.mode_def, ""), Rect2())
-				draw_texture_rect_region(view.atlas_tex, Rect2(pos, Vector2(TILE, TILE)), rc, Color(1, 1, 1, 0.55))
+				view.draw_sprite(self, Defs.SPRITE_OF_BUILDING.get(view.mode_def, ""), Rect2(pos, Vector2(TILE, TILE)), Color(1, 1, 1, 0.55))
 			draw_rect(Rect2(pos, Vector2(TILE, TILE)), col, false, 1.5)
 		# 左键框选框
 		if view.lmb_down and view.mode == view.Mode.NONE:

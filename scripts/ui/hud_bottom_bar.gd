@@ -243,9 +243,17 @@ func _build_btn(def: String) -> Button:
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	b.add_child(v)
+	var key := str(Defs.SPRITE_OF_BUILDING[def])
+	var gv_btn = hud_ref._gv()
 	var at := AtlasTexture.new()
-	at.atlas = load("res://assets/sprites/atlas.png")
-	at.region = _sprite_region(Defs.SPRITE_OF_BUILDING[def])
+	if gv_btn != null:
+		# Phase 6：建筑图标同样支持外部像素覆盖
+		var bfr: Dictionary = gv_btn.sprite_frame(key)
+		at.atlas = bfr.tex
+		at.region = bfr.region
+	else:
+		at.atlas = load("res://assets/sprites/atlas.png")
+		at.region = _sprite_region(key)
 	var tex := TextureRect.new()
 	tex.texture = at
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
