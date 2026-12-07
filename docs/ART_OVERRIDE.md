@@ -72,3 +72,20 @@ godot --headless --path . -s tests/check_assets.gd
 * 只想换画风 → 只放 PNG，不必写 `mod.json`；
 * 新增物品/建筑 → 先在 `data/*.json` 里加键与精灵名，再把对应 `<key>.png` 放进覆盖目录；
 * 联机时美术覆盖**不需要**两端一致（只影响显示），但数据 Mod 必须一致。
+## 角色分层素材（v2.2 起）
+
+殖民者不再是单张整身图，而是 5 个图层叠放（body → clothes → head → hair → hat），
+手持武器仍是独立图层。因此可以只替换「帽子」或「衣服」，不必重画整个人。
+
+| 图层 | 键 | 说明 |
+|---|---|---|
+| 身体 | `pawn_layer_body_m_0/1`、`pawn_layer_body_f_0/1` | 走帧 0/1；m/f 为体型 |
+| 着装 | `pawn_layer_clothes_work/leather/iron/coat/raider` | 布衣 / 皮革 / 铁甲 / 总督长袍 / 袭击者 |
+| 头部 | `pawn_layer_head_0..3` | 4 种肤色 |
+| 头发 | `pawn_layer_hair_0..3` | 4 种发型/发色 |
+| 帽饰 | `pawn_layer_hat_morion`、`pawn_layer_hat_wide` | 莫里翁钢盔 / 总督宽檐帽 |
+
+* 分层素材必须保持与程序化版本相同的 32×32 画布与坐标，否则叠放会错位；
+* 只替换某一层时，其余层仍用程序化素材，可直接混搭；
+* 想完全换成手绘整体角色：替换 `pawn_colonist_0/1` 等整身键，并把分层键**留空**（不提供 PNG），引擎会自动回退整身图；
+* 分层素材同样支持 `user://assets/override/` 覆盖。

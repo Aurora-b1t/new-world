@@ -75,6 +75,10 @@ func _initialize() -> void:
 		for mask in 16:
 			var key := "%s_%d" % [str(prefix), mask]
 			_check(atlas.has(key), "Autotile 图块缺失：%s" % key)
+	# 1h3) Phase 6：角色分层素材（身体/着装/头部/头发/帽饰）必须齐备
+	var PL = load("res://scripts/render/pawn_look.gd")
+	for lk in PL.all_keys():
+		_check(atlas.has(str(lk)), "角色分层素材缺失：%s" % str(lk))
 	# 1h2) Phase 6：外部像素覆盖目录（res://assets/override 与 user://assets/override）
 	#      —— 同键会替换图集；不能加载的图与拼错的键必须在门禁里暴露
 	var SO = load("res://scripts/render/sprite_override.gd")

@@ -3,6 +3,7 @@ extends Node2D
 ## 数据表运行期可被 res://data/*.json 与 Mod 覆盖，属于静态成员；
 ## 静态函数里不能访问 autoload 实例，因此这里给脚本类起一个常量别名。
 const Defs := preload("res://scripts/data/defs.gd")
+const PawnLook := preload("res://scripts/render/pawn_look.gd")
 
 ## 单个动态实体的视觉节点：精灵 + 血条 + 状态标记。
 ## 性能要点（v1.2.1）：
@@ -27,6 +28,8 @@ var count_label: Label = null
 var gear: Sprite2D = null
 var bubble_label: Label = null
 var _bubble_sig := ""
+var layers: Array = []          # 分层外观（Phase 6）：body/clothes/head/hair/hat
+var _layer_sig := ""
 var _gear_sig := ""
 var _vis_sig := ""
 var _name_sig := ""
@@ -37,6 +40,12 @@ func _ready() -> void:
 	sprite.texture = view.atlas_tex
 	sprite.region_enabled = true
 	add_child(sprite)
+	for i in PawnLook.LAYER_ORDER.size():
+		var ls := Sprite2D.new()
+		ls.region_enabled = true
+		ls.visible = false
+		add_child(ls)
+		layers.append(ls)
 	gear = Sprite2D.new()
 	gear.texture = view.atlas_tex
 	gear.region_enabled = true
@@ -145,43 +154,51 @@ static func wall_mask(e, w_view) -> int:
 
 func _update_pawn(e, w, walk_t: float) -> void:
 	var moving := vel.length() > 0.4
-	var frame := 0 if fmod(walk_t, 0.5) < 0.25 else 1
-	var base := "pawn_trader" if int(e.faction) == 2 else ("pawn_raider" if e.faction == 1 else ("pawn_governor" if e.governor else "pawn_colonist"))
-	var nm := base + ("_%d" % (frame if moving else 0))
-	if nm != cur_sprite_name:
-		cur_sprite_name = nm
-		_apply_frame(nm)
-	# 朝向
-	if absf(vel.x) > 0.3:
-		sprite.flip_h = vel.x < 0
-	# 倒地：旋转躺下
+	var frame := PawnLook.frame_of(moving, walk_t)
+	var facing_left: bool = vel.x < -0.3
+	var rot := 0.0
+	var off := Vector2.ZERO
 	if e.downed:
-		sprite.rotation_degrees = 90.0
-		sprite.offset = Vector2(4, 0)
+		rot = 90.0
+		off = Vector2(4, 0)
+	elif str(e.job.get("type", "")) == "train" and not e.sleeping:
+		rot = -8.0 if fmod(walk_t, 0.8) < 0.4 else 8.0
+	var alpha := 0.82 if e.sleeping else 1.0
+	# Phase 6：分层外观（殖民者且素材齐全）→ 否则回退旧整身精灵
+	if PawnLook.supports_layers(view, e, moving, walk_t):
+		if sprite.visible:
+			sprite.visible = false
+			cur_sprite_name = ""
+		_update_layers(e, moving, walk_t, rot, off, facing_left, alpha)
 	else:
-		sprite.rotation_degrees = 0.0
-		sprite.offset = Vector2.ZERO
-	# 睡觉微透明 / 训练姿态
-	if str(e.job.get("type", "")) == "train" and not e.sleeping:
-		sprite.rotation_degrees = -8.0 if fmod(walk_t, 0.8) < 0.4 else 8.0
-	elif not e.downed:
-		sprite.rotation_degrees = 0.0
-	sprite.modulate.a = 0.82 if e.sleeping else 1.0
-	# 外观差异：按姓名哈希给不同肤色/衣着的整体色调（无美术分层素材时的轻量方案）
-	if int(e.faction) == 0:
-		var h: int = absi(hash(str(e.pname)))
-		var skin: Color = [Color(1.0, 0.96, 0.9), Color(0.98, 0.9, 0.82),
-			Color(0.92, 0.86, 0.8), Color(0.88, 0.8, 0.72)][h % 4]
-		# 护甲：铁器偏冷灰、皮革偏暖褐
-		if str(e.body_item) in ["iron_breastplate", "morion"]:
-			skin = skin.lerp(Color(0.82, 0.86, 0.9), 0.35)
-		elif str(e.body_item) in ["leather_coat", "leather_armor"]:
-			skin = skin.lerp(Color(0.9, 0.74, 0.55), 0.3)
-		sprite.modulate = skin
-	else:
-		sprite.modulate = Color(1, 1, 1)
+		if not sprite.visible:
+			sprite.visible = true
+		for ls in layers:
+			ls.visible = false
+		var base := "pawn_trader" if int(e.faction) == 2 else ("pawn_raider" if e.faction == 1 else ("pawn_governor" if e.governor else "pawn_colonist"))
+		var nm := base + ("_%d" % (frame if moving else 0))
+		if nm != cur_sprite_name:
+			cur_sprite_name = nm
+			_apply_frame(nm)
+		sprite.flip_h = facing_left
+		sprite.rotation_degrees = rot
+		sprite.offset = off
+		sprite.modulate.a = alpha
+		# 外观差异：按姓名哈希给不同肤色/衣着的整体色调（无美术分层素材时的轻量方案）
+		if int(e.faction) == 0:
+			var h: int = absi(hash(str(e.pname)))
+			var skin: Color = [Color(1.0, 0.96, 0.9), Color(0.98, 0.9, 0.82),
+				Color(0.92, 0.86, 0.8), Color(0.88, 0.8, 0.72)][h % 4]
+			# 护甲：铁器偏冷灰、皮革偏暖褐
+			if str(e.body_item) in ["iron_breastplate", "morion"]:
+				skin = skin.lerp(Color(0.82, 0.86, 0.9), 0.35)
+			elif str(e.body_item) in ["leather_coat", "leather_armor"]:
+				skin = skin.lerp(Color(0.9, 0.74, 0.55), 0.3)
+			sprite.modulate = skin
+		else:
+			sprite.modulate = Color(1, 1, 1)
 	# 手持武器：在身侧画出武器小图标
-	_update_gear(e)
+	_update_gear(e, facing_left)
 	# 情境气泡（交谈/饥饿/疲惫/战斗/研究等）
 	_update_bubble(e, w)
 	# 名牌：殖民者常显，袭击者受伤显血量
@@ -202,10 +219,37 @@ func _update_pawn(e, w, walk_t: float) -> void:
 			col = Color(1, 0.9, 0.4, 0.95)
 	_set_label(show_name, txt, col)
 
-func _update_gear(e) -> void:
+## 分层外观：按 body→clothes→head→hair→hat 顺序叠放，统一应用朝向/旋转/透明度
+func _update_layers(e, moving: bool, walk_t: float, rot: float, off: Vector2,
+		facing_left: bool, alpha: float) -> void:
+	var keys: Dictionary = PawnLook.layer_keys(e, moving, walk_t)
+	var sig := "%s|%s|%s|%s|%s" % [keys.body, keys.clothes, keys.head, keys.hair, keys.hat]
+	if sig != _layer_sig:
+		_layer_sig = sig
+		for i in PawnLook.LAYER_ORDER.size():
+			var ls: Sprite2D = layers[i]
+			var key := str(keys[PawnLook.LAYER_ORDER[i]])
+			if key == "":
+				ls.visible = false
+				continue
+			var fr: Dictionary = view.sprite_frame(key)
+			ls.texture = fr.tex
+			ls.region_rect = fr.region
+			ls.scale = fr.scale
+			ls.visible = true
+	for i2 in layers.size():
+		var l: Sprite2D = layers[i2]
+		if not l.visible:
+			continue
+		l.flip_h = facing_left
+		l.rotation_degrees = rot
+		l.offset = off
+		l.modulate = Color(1, 1, 1, alpha)
+
+func _update_gear(e, facing_left: bool = false) -> void:
 	var wid: String = str(e.weapon)
 	var sp: String = str(Defs.SPRITE_OF_ITEM.get(wid, ""))
-	if wid == "" or sp == "" or not view.atlas_map.has(sp):
+	if wid == "" or sp == "" or not view.has_sprite(sp):
 		gear.visible = false
 		_gear_sig = ""
 		return
@@ -217,7 +261,7 @@ func _update_gear(e) -> void:
 		gear.scale = Vector2(0.8, 0.8) * (gfr.scale as Vector2)
 		gear.visible = true
 	# 放在身体侧后方；朝向随精灵翻转
-	var right: bool = not sprite.flip_h
+	var right: bool = not facing_left
 	gear.position = Vector2(10.0 if right else -10.0, -3.0)
 	gear.flip_h = not right
 	gear.rotation_degrees = -35.0 if right else 35.0

@@ -1486,6 +1486,137 @@ def _(img=None):
     px(d, 15, 14, C('#f8e8a0')); px(d, 19, 17, C('#f8e8a0'))
     return img
 
+
+# ---------------------------------------------------------------- Phase 6：角色分层素材
+# 图层顺序：body → clothes → head → hair → hat（+ 手持武器由引擎另画）。
+# 每层都是 32x32 全幅，坐标系与 _pawn() 完全一致，因此可以独立替换/手绘覆盖。
+SKIN_TONES = [
+    (C('#e8c39c'), C('#c99e75')),
+    (C('#d8a878'), C('#b98a5e')),
+    (C('#b98a5e'), C('#966b45')),
+    (C('#8f6844'), C('#6f4e32')),
+]
+HAIR_TONES = [C('#4a3524'), C('#2c2620'), C('#c8a24a'), C('#8a4a30')]
+
+def _pawn_body(gender, frame):
+    img, d = new_img()
+    cx = 16
+    d.ellipse([cx - 6, 25, cx + 6, 30], fill=CA('#000000', 60))
+    leg = 2 if frame == 0 else 0
+    rect(d, cx - 3, 22 - leg, cx - 2, 27, SKIN_TONES[1][0])
+    rect(d, cx + 1, 22 - (2 - leg), cx + 2, 27, SKIN_TONES[1][0])
+    # 内衬（衣服层会覆盖大部分躯干）
+    half = 4 if gender == 'm' else 3
+    rect(d, cx - half, 13, cx + half - 1, 22, C('#c8c0ae'))
+    rect(d, cx - half, 21, cx + half - 1, 22, C('#a8a08c'))
+    arm = 1 if gender == 'm' else 0
+    rect(d, cx - half - 1 - arm, 14, cx - half - arm, 20, SKIN_TONES[1][0])
+    rect(d, cx + half - 1 + arm, 14, cx + half + arm, 20, SKIN_TONES[1][0])
+    return img
+
+def _pawn_head(tone_idx):
+    sk, sk_d = SKIN_TONES[tone_idx % len(SKIN_TONES)]
+    img, d = new_img()
+    cx = 16
+    d.ellipse([cx - 4, 5, cx + 3, 12], fill=sk)
+    px(d, cx - 3, 8, sk_d)
+    px(d, cx - 3, 9, sk_d)
+    return img
+
+def _pawn_hair(idx):
+    col = HAIR_TONES[idx % len(HAIR_TONES)]
+    dark = tuple(max(0, int(v * 0.78)) for v in col[:3]) + (255,)
+    img, d = new_img()
+    cx = 16
+    if idx == 0:      # 短发
+        d.ellipse([cx - 4, 4, cx + 3, 8], fill=col)
+        rect(d, cx - 4, 7, cx - 4, 9, col)
+    elif idx == 1:    # 中分
+        d.ellipse([cx - 4, 3, cx + 3, 8], fill=col)
+        rect(d, cx - 4, 6, cx + 3, 7, dark)
+        px(d, cx, 3, dark)
+    elif idx == 2:    # 长发
+        d.ellipse([cx - 4, 3, cx + 3, 8], fill=col)
+        rect(d, cx - 4, 7, cx - 4, 12, col)
+        rect(d, cx + 3, 7, cx + 3, 12, col)
+    else:             # 发髻
+        d.ellipse([cx - 4, 4, cx + 3, 8], fill=col)
+        d.ellipse([cx - 2, 1, cx + 1, 4], fill=col)
+        px(d, cx, 2, dark)
+    return img
+
+def _pawn_clothes(kind):
+    img, d = new_img()
+    cx = 16
+    if kind == 'work':
+        body, body_d, body_l = CLOTH, CLOTH_D, CLOTH_L
+    elif kind == 'leather':
+        body, body_d, body_l = C('#8a6136'), C('#6f4c28'), C('#a37a48')
+    elif kind == 'iron':
+        body, body_d, body_l = C('#8a9098'), C('#6a7078'), C('#a8b0b8')
+    elif kind == 'coat':
+        body, body_d, body_l = COAT, COAT_D, C('#a04444')
+    else:  # raider
+        body, body_d, body_l = OCHRE, OCHRE_D, C('#c89040')
+    half = 4 if kind != 'coat' else 4
+    rect(d, cx - half, 13, cx + half - 1, 22, body)
+    rect(d, cx - half, 13, cx + half - 1, 14, body_l)
+    rect(d, cx - half, 21, cx + half - 1, 22, body_d)
+    # 肩袖
+    rect(d, cx - half - 1, 14, cx - half, 19, body_d)
+    rect(d, cx + half - 1, 14, cx + half, 19, body_d)
+    # 腰带 / 扣饰
+    rect(d, cx - half, 19, cx + half - 1, 20, body_d)
+    if kind == 'iron':
+        px(d, cx - 1, 16, C('#d8e0e8')); px(d, cx + 1, 17, C('#d8e0e8'))
+    elif kind == 'coat':
+        rect(d, cx - 4, 7, cx + 3, 8, C('#c8a24a'))
+    return img
+
+def _pawn_hat(kind):
+    img, d = new_img()
+    cx = 16
+    if kind == 'morion':       # 莫里翁钢盔
+        d.ellipse([cx - 4, 2, cx + 3, 8], fill=C('#9aa2aa'))
+        d.ellipse([cx - 4, 2, cx + 3, 5], fill=C('#b8c0c8'))
+        rect(d, cx - 6, 7, cx + 5, 8, C('#7a828a'))
+        rect(d, cx - 1, 0, cx, 1, C('#c8d0d8'))
+    elif kind == 'wide':       # 总督宽檐帽
+        d.ellipse([cx - 8, 6, cx + 7, 11], fill=C('#3a2c1a'))
+        d.ellipse([cx - 8, 6, cx + 7, 8], fill=C('#4a3a24'))
+        d.ellipse([cx - 4, 3, cx + 3, 9], fill=C('#544026'))
+        rect(d, cx - 4, 7, cx + 3, 8, C('#c8a24a'))
+    return img
+
+@reg('pawn_layer_body_m_0')
+def _(img=None): return _pawn_body('m', 0)
+@reg('pawn_layer_body_m_1')
+def _(img=None): return _pawn_body('m', 1)
+@reg('pawn_layer_body_f_0')
+def _(img=None): return _pawn_body('f', 0)
+@reg('pawn_layer_body_f_1')
+def _(img=None): return _pawn_body('f', 1)
+
+for _i in range(4):
+    def _head_factory(i=_i):
+        return lambda img=None: _pawn_head(i)
+    sprites.append(('pawn_layer_head_%d' % _i, _head_factory(_i)))
+
+for _i in range(4):
+    def _hair_factory(i=_i):
+        return lambda img=None: _pawn_hair(i)
+    sprites.append(('pawn_layer_hair_%d' % _i, _hair_factory(_i)))
+
+for _k in ['work', 'leather', 'iron', 'coat', 'raider']:
+    def _cloth_factory(k=_k):
+        return lambda img=None: _pawn_clothes(k)
+    sprites.append(('pawn_layer_clothes_%s' % _k, _cloth_factory(_k)))
+
+for _k in ['morion', 'wide']:
+    def _hat_factory(k=_k):
+        return lambda img=None: _pawn_hat(k)
+    sprites.append(('pawn_layer_hat_%s' % _k, _hat_factory(_k)))
+
 # ---------------------------------------------------------------- assemble
 def main():
     COLS = 16
@@ -1494,7 +1625,9 @@ def main():
     mapping = {}
     for i, (name, fn) in enumerate(sprites):
         img = fn()
-        if name.startswith('b_') or name.startswith('terrain_'):
+        if name.startswith('pawn_layer_'):
+            pass  # 分层素材不做整体描边（叠加会形成双层黑边）
+        elif name.startswith('b_') or name.startswith('terrain_'):
             pass  # 建筑与地形描边在贴图内已处理
         elif name in ('f_soil',):
             pass

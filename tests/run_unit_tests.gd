@@ -52,6 +52,7 @@ func _initialize() -> void:
 	_test_pack_animals()
 	_test_mod_tools()
 	_test_sprite_override()
+	_test_pawn_layers()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -1787,3 +1788,59 @@ func _test_sprite_override() -> void:
 	DirAccess.remove_absolute(png_path)
 	SO.reload()
 	_check("覆盖：删除文件后不再生效", not SO.has(test_key) and SO.count() == base_count)
+
+# ---------------------------------------------------------------- Phase 6：角色分层外观
+func _test_pawn_layers() -> void:
+	var PL = load("res://scripts/render/pawn_look.gd")
+	var w = _mk_world(7401)
+	var p = w.entities[w.colonists[0]]
+	# 第一位殖民者常被夹具设为总督，先还原成普通殖民者再断言默认外观
+	p.governor = false
+	p.head_item = ""
+	var keys: Dictionary = PL.layer_keys(p, false, 0.0)
+	_check("分层：默认穿布衣", str(keys.clothes) == "pawn_layer_clothes_work")
+	_check("分层：躯干键随行走帧切换",
+		str(PL.layer_keys(p, true, 0.0).body).ends_with("_0")
+		and str(PL.layer_keys(p, true, 0.3).body).ends_with("_1"))
+	_check("分层：肤色/发型索引在 0..3",
+		int(PL.skin_index(p)) >= 0 and int(PL.skin_index(p)) < 4
+		and int(PL.hair_index(p)) >= 0 and int(PL.hair_index(p)) < 4)
+	_check("分层：默认没有头盔层", str(keys.hat) == "")
+	p.body_item = "iron_breastplate"
+	_check("分层：铁胸甲映射铁色衣服",
+		str(PL.layer_keys(p, false, 0.0).clothes) == "pawn_layer_clothes_iron")
+	p.body_item = "leather_coat"
+	_check("分层：皮革衣映射皮革层",
+		str(PL.layer_keys(p, false, 0.0).clothes) == "pawn_layer_clothes_leather")
+	p.body_item = ""
+	p.head_item = "morion"
+	_check("分层：钢盔映射头盔层",
+		str(PL.layer_keys(p, false, 0.0).hat) == "pawn_layer_hat_morion")
+	p.head_item = ""
+	p.governor = true
+	_check("分层：总督用长袍与宽檐帽",
+		str(PL.layer_keys(p, false, 0.0).clothes) == "pawn_layer_clothes_coat"
+		and str(PL.layer_keys(p, false, 0.0).hat) == "pawn_layer_hat_wide")
+	p.governor = false
+	# 素材齐备性：图集必须包含全部 19 个分层键
+	var GV = load("res://scripts/render/game_view.gd")
+	var gv = GV.new()
+	gv.atlas_tex = load("res://assets/sprites/atlas.png")
+	var atlas = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sprites/atlas.json"))
+	for k in atlas:
+		gv.atlas_map[k] = Rect2(0, 0, 32, 32)
+	var missing: Array = []
+	for k2 in PL.all_keys():
+		if not gv.has_sprite(str(k2)):
+			missing.append(str(k2))
+	_check("分层：图集包含全部 %d 个分层键（缺 %s）" % [PL.all_keys().size(), str(missing)],
+		missing.is_empty())
+	_check("分层：殖民者具备分层素材", PL.supports_layers(gv, p, false, 0.0))
+	var raider = null
+	for e in w.all_of_etype("pawn"):
+		if int(e.faction) != 0:
+			raider = e
+			break
+	if raider != null:
+		_check("分层：非殖民者不使用分层外观", not PL.supports_layers(gv, raider, false, 0.0))
+	gv.free()

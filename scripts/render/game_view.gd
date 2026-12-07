@@ -63,6 +63,10 @@ func sprite_frame(key: String) -> Dictionary:
 	return {"tex": atlas_tex, "region": atlas_map.get(key, Rect2(0, 0, TILE, TILE)),
 		"scale": Vector2.ONE, "override": false}
 
+## 该精灵键是否存在（外部覆盖或程序化图集）
+func has_sprite(key: String) -> bool:
+	return SpriteOverride.has(key) or atlas_map.has(key)
+
 ## 在 CanvasItem 的 _draw 里画一个精灵键（自动处理外部覆盖与拉伸）
 func draw_sprite(ci: CanvasItem, key: String, dest: Rect2, mod := Color.WHITE) -> void:
 	var fr := sprite_frame(key)
