@@ -318,6 +318,39 @@ func _initialize() -> void:
 		for i in 4:
 			await process_frame
 		_check(w0.pending_choices.is_empty(), "抉择：清理后不应残留待决事件")
+	# ---------- Phase 6：人物管理窗口的牢房与俘虏区 ----------
+	var cw = main.hud.colonist_window
+	cw.toggle()
+	for i in 3:
+		await process_frame
+	_check(cw.prison_box != null and cw.prison_box.get_child_count() > 0,
+		"牢房区：人物管理窗口应显示牢房区")
+	var w5 = s.world
+	var gen5 = load("res://scripts/sim/pawn_gen.gd")
+	var rc5: Vector2i = w5.find_nearby_passable(w5.home + Vector2i(-4, 0), 3)
+	var rd = gen5.gen_raider(w5.rng, w5, rc5, 0)
+	w5.adopt_entity(rd)
+	rd.downed = true
+	w5.captives[int(rd.id)] = true
+	cw.refresh()
+	for i in 3:
+		await process_frame
+	var has_captive := false
+	var has_buttons := 0
+	for ch2 in cw.prison_box.get_children():
+		if ch2 is HBoxContainer:
+			has_captive = true
+			for bc in ch2.get_children():
+				if bc is Button:
+					has_buttons += 1
+	_check(has_captive, "牢房区：在押俘虏应出现在人物管理窗口")
+	_check(has_buttons >= 2, "牢房区：俘虏行应有劝降/放走按钮（实际 %d）" % has_buttons)
+	w5.captives.erase(int(rd.id))
+	w5.remove_entity(rd)
+	cw.refresh()
+	cw.close_win()
+	for i in 2:
+		await process_frame
 	_report()
 
 func _report() -> void:

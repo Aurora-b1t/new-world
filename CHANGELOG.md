@@ -2,6 +2,12 @@
 
 本项目遵循「阶段版本 + 修复分支」的交付节奏；详细审计与路线见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) 与 [docs/PROGRESS_REPORT.md](docs/PROGRESS_REPORT.md)。
 
+## 未发布（v2.3 开发中）
+
+- **整张图集替换（含地形/地板）**：`user://assets/override/atlas.png` 或 `res://assets/override/atlas.png` 可在尺寸一致（512×352）时整体替换图集，`game_view.resolve_atlas()` 统一供基础图集与 TileMap 使用；尺寸不符会整体拒绝并报错。`check_assets` 增加校验，`docs/ART_OVERRIDE.md` 新增章节与排查表。
+- **牢房与俘虏管理 UI**：人物管理窗口新增「牢房与俘虏」区——显示在押数量/空闲囚床、逐名俘虏的劝降与放走按钮；无俘虏时给出「设囚床 → 右键倒地袭击者押送」的引导。UI 回归新增 3 项。
+- 修复：覆盖目录扫描遇到 `atlas.png` 时 `continue` 未推进迭代器导致死循环。
+
 ## v2.2.0 — 2026-12-07（Phase 6：表现力、叙事与生态）
 
 > 本轮完成 Phase 6 计划的可落地部分：外部像素覆盖与角色分层拼装、Mod 校验 CLI/模板/文档、

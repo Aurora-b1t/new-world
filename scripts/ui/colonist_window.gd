@@ -19,6 +19,8 @@ var matrix_sig := ""
 var show_matrix := true     # 总览矩阵默认展开（6-12 人规模派工效率最高）
 var rows := {}            # pid -> 行内控件引用
 var _sig := ""
+var prison_box: VBoxContainer
+var _prison_sig := "__init__"  # 首次 refresh 必须重建一次牢房区
 
 func _ready() -> void:
 	super()
@@ -43,6 +45,9 @@ func _ready() -> void:
 	list_box = TU.vbox(6)
 	list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list_box)
+	# Phase 6：牢房与俘虏管理（独立于殖民者卡片，始终可见）
+	prison_box = TU.vbox(4)
+	content.add_child(prison_box)
 	_ensure_matrix_row_header()
 
 func toggle_matrix_visibility() -> void:
@@ -196,6 +201,10 @@ func refresh() -> void:
 		_rebuild_matrix(w)
 	_update_rows(w)
 	_update_matrix(w)
+	var psig := _prison_sig_of(w)
+	if psig != _prison_sig:
+		_prison_sig = psig
+		_rebuild_prison(w)
 
 func _rebuild(w) -> void:
 	rows.clear()
@@ -342,6 +351,61 @@ func _rebuild(w) -> void:
 			"mood": bars["心情"], "social": bars["社交"], "fun": bars["娱乐"],
 			"sk": sk, "rel": rel, "pri_btns": pri_btns, "bed": bed_opt,
 			"sched_btns": sched_btns, "sched_opt": sched_opt}
+
+## 牢房与俘虏区签名：俘虏集合 / 囚床集合 / 床位占用变化时重建
+func _prison_sig_of(w) -> String:
+	var parts: Array = []
+	for pid in w.captives:
+		parts.append("c%d" % int(pid))
+	for bid in w.prison_beds:
+		parts.append("b%d" % int(bid))
+	return "|".join(parts)
+
+## 重建「牢房与俘虏」区：列出在押俘虏（可劝降/放走）与空缺囚床
+func _rebuild_prison(w) -> void:
+	if prison_box == null:
+		return
+	for c in prison_box.get_children():
+		prison_box.remove_child(c)
+		c.queue_free()
+	var captive_ids: Array = []
+	for pid in w.captives:
+		var p = w.entities.get(int(pid))
+		if p != null and not p.dead and int(p.faction) == 1:
+			captive_ids.append(int(pid))
+	var free_beds: int = 0
+	for bid in w.prison_beds:
+		var b = w.entities.get(int(bid))
+		if b == null or b.state != "ok":
+			continue
+		if int(b.bed_user) == 0 or not w.entities.has(int(b.bed_user)):
+			free_beds += 1
+	prison_box.add_child(TU.label("── 牢房与俘虏（在押 %d ／ 空闲囚床 %d）──" % [captive_ids.size(), free_beds],
+		12, TU.COL_ACCENT))
+	if captive_ids.is_empty():
+		var hint := "暂无俘虏。把封闭房间里的床设为囚床后，右键倒地的袭击者即可押送。"
+		if free_beds == 0:
+			hint = "暂无俘虏；也还没有空闲囚床（需在封闭房间里放床并右键设为囚床）。"
+		var hl := TU.label(hint, 11, TU.COL_TEXT_DIM)
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		prison_box.add_child(hl)
+		return
+	for cpid in captive_ids:
+		var pr = w.entities.get(int(cpid))
+		if pr == null:
+			continue
+		var row := TU.hbox(8)
+		prison_box.add_child(row)
+		var nm := TU.label("%s（%s）" % [str(pr.pname), "在押"], 12, TU.COL_WARN)
+		nm.custom_minimum_size = Vector2(220, 0)
+		nm.clip_text = true
+		row.add_child(nm)
+		var id_i: int = int(cpid)
+		row.add_child(TU.btn("劝降", func() -> void:
+			Session.request_command({"op": "recruit", "id": id_i}), Vector2(72, 26)))
+		row.add_child(TU.btn("放走", func() -> void:
+			Session.request_command({"op": "release", "id": id_i}), Vector2(72, 26)))
+		row.add_child(TU.label("每日喂食与劝降；牢房不封闭会越狱", 11, TU.COL_TEXT_DIM))
 
 func _update_rows(w) -> void:
 	for pid in rows.keys():
