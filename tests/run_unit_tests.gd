@@ -2318,6 +2318,15 @@ func _test_server_query() -> void:
 	_check("查询：空 IP 直接失败", SQ.state == "failed" and SQ.message.contains("IP"))
 	SQ.reset()
 	_check("查询：重置回空闲", SQ.state == "idle" and SQ.result.is_empty())
+	# 只读监控面板文案
+	var panel: String = SQ.format_panel({"magic": "NWQ1", "room": "监控房", "day": 3,
+		"pop": 5, "players": 1, "max": 3, "password": false, "food_days": 2.5,
+		"avg_mood": 64, "techs": 4, "raiders": 2, "events": ["事件甲", "事件乙"]})
+	_check("面板：包含状态与指标", panel.contains("监控房") and panel.contains("食物 2.5 天")
+		and panel.contains("平均心情 64") and panel.contains("已研究 4 项")
+		and panel.contains("敌对单位 2"))
+	_check("面板：包含最近事件", panel.contains("最近事件") and panel.contains("事件甲"))
+	_check("面板：空数据返回空", SQ.format_panel({}) == "")
 
 # ---------------------------------------------------------------- v2.5：随包示例 Mod
 func _base_tables_for_mod() -> Dictionary:

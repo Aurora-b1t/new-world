@@ -189,6 +189,19 @@ func _setup_query() -> void:
 	_query_timer = _make_timer(0.2, _poll_query)
 	print("DEDICATED_QUERY 状态查询 UDP 端口=%d（客户端可用 tools/query_server.gd 查询）" % qp)
 
+## 殖民者平均心情（只读面板用；无人时返回 0）
+func _avg_mood(w) -> int:
+	if w == null or w.colonists.is_empty():
+		return 0
+	var total := 0.0
+	var n := 0
+	for pid in w.colonists:
+		var p = w.entities.get(int(pid))
+		if p != null and not p.dead:
+			total += float(p.mood)
+			n += 1
+	return int(round(total / float(n))) if n > 0 else 0
+
 func _poll_query() -> void:
 	if _query_udp == null:
 		return
@@ -199,6 +212,17 @@ func _poll_query() -> void:
 		if data.get_string_from_utf8().strip_edges() != "NWQ1":
 			continue
 		var w = _session.world if _session != null else null
+		var events: Array = []
+		if w != null:
+			# 只读面板：最近 5 条事件文本（供远程监控，不含存档/玩家名等敏感信息）
+			var logs: Array = w.events_log
+			var from: int = maxi(0, logs.size() - 5)
+			for i in range(from, logs.size()):
+				var ev = logs[i]
+				if typeof(ev) == TYPE_DICTIONARY:
+					events.append(str(ev.get("txt", "")))
+				else:
+					events.append(str(ev))
 		var reply := {
 			"magic": "NWQ1",
 			"room": str(_cfg.room),
@@ -209,6 +233,11 @@ func _poll_query() -> void:
 			"password": str(_cfg.password) != "",
 			"speed": int(w.speed) if w != null else 0,
 			"version": str(ProjectSettings.get_setting("application/config/version", "")),
+			"food_days": snappedf(float(w.food_days()), 0.1) if w != null else 0.0,
+			"avg_mood": _avg_mood(w),
+			"techs": w.research_done.size() if w != null else 0,
+			"raiders": w.count_faction(1) if w != null else 0,
+			"events": events,
 		}
 		_query_udp.set_dest_address(from_ip, from_port)
 		_query_udp.put_packet(JSON.stringify(reply).to_utf8_buffer())

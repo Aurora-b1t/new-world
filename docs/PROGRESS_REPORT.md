@@ -163,6 +163,7 @@
 | 条目 | 交付 | 回归 |
 |---|---|---|
 | 随包示例 Mod | `samples/mod_sample/`：清单 + 物品/配方/科技新增 + 内置条目覆盖；README 安装/校验说明；`check_assets` 校验 + 单测安装/卸载链路 | 9+2 项 |
+| 专用服务器只读监控面板 | 查询回复补充食物/心情/科技/敌对/最近事件；`tools/server_panel.gd` 只读面板（`--once`/定时）；CI 面板断言 | 3 项 |
 
 ## 五、门禁实测（2026-12-08，本机 Godot 4.7.2 headless）
 
@@ -170,7 +171,7 @@
 |---|---|---|---|
 | 静态与资源校验 | `tests/check_assets.gd` | ✅ **713 项**（含覆盖目录、19 个分层素材、纪念碑/装饰/烤炉与食物图块） | 图集 170 键；专属图块唯一性；Autotile 16 态；外置 JSON 与 Mod 叠加 |
 | 存档兼容 | `tests/save_compat_test.gd` | ✅ 375 项 | v2 无损；真 v1 剥离；裸 v1；RNG/order_cell/远征往返 |
-| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **419 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 + v2.3/v2.4 回归 |
+| 仿真单元测试 | `tests/run_unit_tests.gd` | ✅ **422 项** | 14 项 P0 + P1 最小复现 + 手术任务/牢房/大地图抉择/驮畜 + v2.3/v2.4 回归 |
 | 主回归套件 | `tests/run_tests.gd` | ✅ **271 项** | 完整玩法链 + 存档/联机增量 + 新系统顾问提示 |
 | 联机增量同步 | `tests/net_sync_test.gd` | ✅ 31 项 | 删除索引/ending_id/招降/优先级/bed_user/farm/腐坏 |
 | UI 回归 | `tests/ui_regress_test.gd` | ✅ **83 项** | 布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率 + 大地图/抉择弹窗 |

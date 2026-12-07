@@ -242,6 +242,7 @@ python3 assets/gen_assets.py   # 需要 Pillow
 ### v2.5（开发中）
 
 - **随包示例 Mod**：[samples/mod_sample](samples/mod_sample/README.md) 演示新增物品/配方/科技与覆盖内置条目，附安装与校验命令。
+- **专用服务器监控**：`tools/server_panel.gd` 只读面板（房间/天数/人口/食物/心情/科技/敌对/最近事件，`--once` 或定时刷新）。
 
 ### v2.4.0（本轮完成：内容与联机运维）
 

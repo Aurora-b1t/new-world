@@ -121,6 +121,16 @@ if [[ "$WITH_NET" -eq 1 ]]; then
             cat "$dqerr"
             FAILED=1
         fi
+        # 只读监控面板（v2.5）：--once 打印一次完整状态
+        "$GODOT" --headless --path . -s tools/server_panel.gd -- --ip 127.0.0.1 --port 7911 --once \
+            >"$dqlog" 2>"$dqerr"
+        DP_RC=$?
+        cat "$dqlog"
+        if [[ $DP_RC -ne 0 ]] || ! grep -q "SERVER_PANEL_OK" "$dqlog"; then
+            echo "!! 专用服务器监控面板失败（退出码 $DP_RC）"
+            cat "$dqerr"
+            FAILED=1
+        fi
     fi
     wait $DS_PID
     DS_RC=$?

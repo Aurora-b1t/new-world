@@ -47,6 +47,23 @@ static func format_status(d: Dictionary) -> String:
 		int(d.get("players", 0)), int(d.get("max", 0)),
 		"（有密码）" if bool(d.get("password", false)) else ""]
 
+## 只读监控面板（多行）：房间/进度/食物/心情/科技/敌对 + 最近事件
+static func format_panel(d: Dictionary) -> String:
+	if d.is_empty():
+		return ""
+	var head := format_status(d)
+	var lines: Array = [head]
+	var stat := "食物 %.1f 天 ｜ 平均心情 %d ｜ 已研究 %d 项 ｜ 敌对单位 %d" % [
+		float(d.get("food_days", 0.0)), int(d.get("avg_mood", 0)),
+		int(d.get("techs", 0)), int(d.get("raiders", 0))]
+	lines.append(stat)
+	var events: Array = d.get("events", [])
+	if not events.is_empty():
+		lines.append("最近事件：")
+		for i in range(maxi(0, events.size() - 5), events.size()):
+			lines.append("  · " + str(events[i]))
+	return "\n".join(lines)
+
 ## 发起查询：query_port < 0 时按 game_port + 10 推断
 static func query(ip: String, game_port: int, query_port := -1, timeout_ms := DEFAULT_TIMEOUT) -> void:
 	if state == "querying":

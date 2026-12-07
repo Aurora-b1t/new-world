@@ -71,6 +71,30 @@ QUERY_JSON {"day":12,"room":"朋友的殖民地","pop":9,"players":2,"max":3,"pa
 
 > 查询端口需要在防火墙/安全组放行 UDP（例如 7777 游戏 + 7787 查询）。查询只返回公开信息（无存档/玩家名）。
 
+### 只读监控面板
+
+`tools/server_panel.gd` 在查询的基础上打印一份可读面板（`--once` 只打印一次，便于 cron/CI）：
+
+```bash
+# 每秒刷新一次
+godot4 --headless --path . -s tools/server_panel.gd -- --ip 1.2.3.4 --port 7777 --interval 2
+# 单次输出（CI/脚本）
+godot4 --headless --path . -s tools/server_panel.gd -- --ip 1.2.3.4 --port 7777 --once
+```
+
+输出示例：
+
+```
+SERVER_PANEL_OK
+房间「朋友的殖民地」· 第 12 天 · 人口 9 · 玩家 2/3
+食物 3.4 天 ｜ 平均心情 61 ｜ 已研究 6 项 ｜ 敌对单位 0
+最近事件：
+  · 袭击被击退了！
+  · 殖民者「迭戈」的砍伐提升到 8 级。
+```
+
+只读、无需密码、不加入对局；服务器未开或查询端口未放行时打印 `SERVER_PANEL_FAIL` 并以退出码 1 结束。
+
 ## 四、存档与恢复
 
 - 服务器每 `--autosave` 秒写一次 `user://saves/colony_<slot>.json`（与单机存档同一目录，但不在主菜单存档列表里）；
