@@ -87,6 +87,7 @@ if [[ "$WITH_NET" -eq 1 ]]; then
     # 专用服务器冒烟：无头服务器（新开局 + 自动存档 + 定时退出） + 客户端加入取快照
     echo "=== 门禁：专用服务器联机 ==="
     dslog="$(mktemp)"; dserr="$(mktemp)"; dclog="$(mktemp)"; dcerr="$(mktemp)"
+    dqlog="$(mktemp)"; dqerr="$(mktemp)"
     "$GODOT" --headless --path . -s tools/dedicated_server.gd -- \
         --port 7911 --fresh --exit-after 24 --slot __ci_dedicated --autosave 6 \
         >"$dslog" 2>"$dserr" &
@@ -110,6 +111,16 @@ if [[ "$WITH_NET" -eq 1 ]]; then
             cat "$dcerr"
             FAILED=1
         fi
+        # 状态查询（v2.4）：默认查询端口 = 游戏端口 + 10
+        "$GODOT" --headless --path . -s tools/query_server.gd -- --ip 127.0.0.1 --port 7911 \
+            >"$dqlog" 2>"$dqerr"
+        DQ_RC=$?
+        cat "$dqlog"
+        if [[ $DQ_RC -ne 0 ]] || ! grep -q "QUERY_OK" "$dqlog"; then
+            echo "!! 专用服务器状态查询失败（退出码 $DQ_RC）"
+            cat "$dqerr"
+            FAILED=1
+        fi
     fi
     wait $DS_PID
     DS_RC=$?
@@ -118,12 +129,12 @@ if [[ "$WITH_NET" -eq 1 ]]; then
         cat "$dslog" "$dserr"
         FAILED=1
     fi
-    if grep -Eq "SCRIPT ERROR|Parse Error|ERROR:|leaked instance" "$dserr" "$dcerr"; then
+    if grep -Eq "SCRIPT ERROR|Parse Error|ERROR:|leaked instance" "$dserr" "$dcerr" "$dqerr"; then
         echo "!! 专用服务器存在 stderr 错误："
-        grep -E "SCRIPT ERROR|Parse Error|ERROR:|leaked instance" "$dserr" "$dcerr" | head -20
+        grep -E "SCRIPT ERROR|Parse Error|ERROR:|leaked instance" "$dserr" "$dcerr" "$dqerr" | head -20
         FAILED=1
     fi
-    rm -f "$dslog" "$dserr" "$dclog" "$dcerr"
+    rm -f "$dslog" "$dserr" "$dclog" "$dcerr" "$dqlog" "$dqerr"
 fi
 
 if [[ $FAILED -eq 0 ]]; then

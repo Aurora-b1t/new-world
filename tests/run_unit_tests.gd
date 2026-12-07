@@ -63,6 +63,7 @@ func _initialize() -> void:
 	_test_new_minor_events()
 	_test_v24_recipes()
 	_test_prison_interactions()
+	_test_server_query()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2295,3 +2296,24 @@ func _test_prison_interactions() -> void:
 	pr2.hp = 30.0
 	w._tick_prison()
 	_check("俘虏：没有炖菜时可用玉米饼喂食", float(pr2.hp) > 30.0)
+
+# ---------------------------------------------------------------- v2.4：服务器状态查询
+func _test_server_query() -> void:
+	var SQ = load("res://scripts/net/server_query.gd")
+	SQ.reset()
+	var good := {"magic": "NWQ1", "room": "测试房", "day": 5, "pop": 6,
+		"players": 2, "max": 3, "password": true}
+	var d: Dictionary = SQ.parse_reply(JSON.stringify(good).to_utf8_buffer())
+	_check("查询：解析服务器回包", str(d.get("room", "")) == "测试房" and int(d.get("day", 0)) == 5)
+	_check("查询：拒绝错误魔术字",
+		SQ.parse_reply(JSON.stringify({"magic": "X", "room": "a", "day": 1, "pop": 1}).to_utf8_buffer()).is_empty())
+	_check("查询：拒绝非 JSON", SQ.parse_reply("hello".to_utf8_buffer()).is_empty())
+	var txt: String = SQ.format_status(good)
+	_check("查询：状态文案含房间/玩家/密码",
+		txt.contains("测试房") and txt.contains("2/3") and txt.contains("密码"))
+	_check("查询：空结果文案为空", SQ.format_status({}) == "")
+	_check("查询：默认查询端口为游戏端口 +10", int(SQ.QUERY_PORT_OFFSET) == 10)
+	SQ.query("", 7777)
+	_check("查询：空 IP 直接失败", SQ.state == "failed" and SQ.message.contains("IP"))
+	SQ.reset()
+	_check("查询：重置回空闲", SQ.state == "idle" and SQ.result.is_empty())

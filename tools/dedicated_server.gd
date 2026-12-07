@@ -19,6 +19,8 @@ extends SceneTree
 ##   --autosave <秒>    自动存档间隔（0=关闭，默认 120）
 ##   --upnp             尝试 UPnP 自动端口映射（有公网路由器时）
 ##   --max-clients <1-3> 允许加入的副总督数量（默认 3）
+##   --query-port <n>   状态查询 UDP 端口（默认游戏端口 + 10；0=自动）
+##   --no-query         关闭状态查询
 ##   --exit-after <秒>  运行指定秒数后存档退出（CI/自检用）
 ##
 ## 说明：
@@ -34,6 +36,8 @@ var _cfg: Dictionary = {}
 var _autosave_timer: Timer = null
 var _status_timer: Timer = null
 var _exit_timer: Timer = null
+var _query_udp: PacketPeerUDP = null
+var _query_timer: Timer = null
 
 ## 解析命令行（拆出来便于单测）
 static func parse_args(args: Array) -> Dictionary:
@@ -41,7 +45,7 @@ static func parse_args(args: Array) -> Dictionary:
 		"port": 7777, "room": "专用服务器", "password": "", "slot": "dedicated",
 		"fresh": false, "seed": 20261207, "biome": "rainforest", "difficulty": 1,
 		"speed": 1, "autosave": 120.0, "upnp": false, "exit_after": 0.0,
-		"max_clients": 3,
+		"max_clients": 3, "query_port": 0, "no_query": false,
 	}
 	var i := 0
 	while i < args.size():
@@ -82,6 +86,12 @@ static func parse_args(args: Array) -> Dictionary:
 			"--max-clients":
 				out.max_clients = int(v)
 				i += 2
+			"--query-port":
+				out.query_port = int(v)
+				i += 2
+			"--no-query":
+				out.no_query = true
+				i += 1
 			"--fresh":
 				out.fresh = true
 				i += 1
@@ -107,6 +117,11 @@ static func validate(cfg: Dictionary) -> String:
 	var mc := int(cfg.get("max_clients", 3))
 	if mc < 1 or mc > 3:
 		return "客户端上限需在 1..3（4 人共治设计）：%d" % mc
+	var qp := int(cfg.get("query_port", 0))
+	if qp != 0 and (qp < 1 or qp >= 65536):
+		return "查询端口不合法：%d" % qp
+	if qp != 0 and qp == port:
+		return "查询端口不能与游戏端口相同"
 	return ""
 
 func _initialize() -> void:
@@ -147,14 +162,60 @@ func _initialize() -> void:
 	_status_timer = _make_timer(60.0, _print_status)
 	if float(_cfg.exit_after) > 0.0:
 		_exit_timer = _make_timer(float(_cfg.exit_after), _graceful_exit)
+	_setup_query()
 	print("DEDICATED_OK 端口=%d 房间=「%s」 存档槽=%s 读档=%s 群系=%s 难度=%d 玩家上限=%d" % [
 		int(_cfg.port), str(_cfg.room), slot, str(loaded), str(_session.world.biome),
 		int(_session.world.difficulty), int(_cfg.max_clients)])
-	print("DEDICATED_READY 客户端在主菜单输入 <本机IP> 与端口 %d 即可加入" % int(_cfg.port))
+	var qp_show: int = int(_cfg.query_port) if int(_cfg.query_port) > 0 else int(_cfg.port) + 10
+	print("DEDICATED_READY 客户端在主菜单输入 <本机IP> 与端口 %d 即可加入（状态查询端口 %d）"
+		% [int(_cfg.port), qp_show])
+
+## 状态查询（v2.4）：独立 UDP 端口回包，不占用 ENet 联机端口
+func _setup_query() -> void:
+	if bool(_cfg.get("no_query", false)):
+		return
+	var qp: int = int(_cfg.query_port)
+	if qp <= 0:
+		qp = int(_cfg.port) + 10
+	if qp >= 65536 or qp == int(_cfg.port):
+		print("DEDICATED_WARN 查询端口无效（%d），状态查询关闭" % qp)
+		return
+	_query_udp = PacketPeerUDP.new()
+	if _query_udp.bind(qp, "*") != OK:
+		print("DEDICATED_WARN 无法监听查询端口 %d，状态查询关闭（端口被占用？）" % qp)
+		_query_udp = null
+		return
+	_query_udp.set_broadcast_enabled(true)
+	_query_timer = _make_timer(0.2, _poll_query)
+	print("DEDICATED_QUERY 状态查询 UDP 端口=%d（客户端可用 tools/query_server.gd 查询）" % qp)
+
+func _poll_query() -> void:
+	if _query_udp == null:
+		return
+	while _query_udp.get_available_packet_count() > 0:
+		var data := _query_udp.get_packet()
+		var from_ip := _query_udp.get_packet_ip()
+		var from_port := _query_udp.get_packet_port()
+		if data.get_string_from_utf8().strip_edges() != "NWQ1":
+			continue
+		var w = _session.world if _session != null else null
+		var reply := {
+			"magic": "NWQ1",
+			"room": str(_cfg.room),
+			"day": int(w.day()) if w != null else 0,
+			"pop": w.colonists.size() if w != null else 0,
+			"players": _net.players.size() if _net != null else 0,
+			"max": int(_cfg.max_clients),
+			"password": str(_cfg.password) != "",
+			"speed": int(w.speed) if w != null else 0,
+			"version": str(ProjectSettings.get_setting("application/config/version", "")),
+		}
+		_query_udp.set_dest_address(from_ip, from_port)
+		_query_udp.put_packet(JSON.stringify(reply).to_utf8_buffer())
 
 func _make_timer(secs: float, cb: Callable) -> Timer:
 	var t := Timer.new()
-	t.wait_time = maxf(1.0, secs)
+	t.wait_time = maxf(0.1, secs)
 	t.one_shot = false
 	t.autostart = true
 	t.timeout.connect(cb)
@@ -178,5 +239,8 @@ func _print_status() -> void:
 
 func _graceful_exit() -> void:
 	_autosave()
+	if _query_udp != null:
+		_query_udp.close()
+		_query_udp = null
 	print("DEDICATED_EXIT 存档完成，退出")
 	quit(0)

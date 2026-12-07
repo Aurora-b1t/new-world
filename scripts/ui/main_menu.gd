@@ -13,6 +13,7 @@ const SavesWindow := preload("res://scripts/ui/saves_window.gd")
 const VERSION := "2.3.0"
 const PublicNet := preload("res://scripts/net/public_net.gd")
 const JoinHistory := preload("res://scripts/net/join_history.gd")
+const ServerQuery := preload("res://scripts/net/server_query.gd")
 
 var host_panel: PanelContainer
 var join_panel: PanelContainer
@@ -22,6 +23,8 @@ var upnp_check: CheckButton
 var upnp_status: Label
 var upnp_copy: Button
 var recent_box: HBoxContainer
+var query_btn: Button
+var _query_pending := false
 var ip_edit: LineEdit
 var port_edit: LineEdit
 var join_port_edit: LineEdit
@@ -183,6 +186,9 @@ func _ready() -> void:
 	row3b.add_child(jpw)
 	join_pass_edit = jpw
 	row3b.add_child(TU.primary_btn("刷新局域网房间", func() -> void: _refresh_lan_rooms(), Vector2(150, 26)))
+	query_btn = TU.btn("查询服务器", func() -> void: _do_query(), Vector2(104, 26))
+	query_btn.tooltip_text = "向专用服务器查询房间名/天数/人口（查询端口默认 = 游戏端口 + 10）"
+	row3b.add_child(query_btn)
 	# 局域网房间列表（UDP 广播发现）
 	lan_list = TU.vbox(3)
 	jb.add_child(lan_list)
@@ -334,6 +340,16 @@ func _refresh_lan_rooms() -> void:
 			_do_join(), Vector2(0, 26)))
 
 func _process(_delta: float) -> void:
+	# v2.4：服务器状态查询结果回填
+	ServerQuery.poll()
+	if _query_pending and ServerQuery.state != "querying":
+		_query_pending = false
+		if ServerQuery.state == "ok":
+			join_status.text = "✓ " + ServerQuery.format_status(ServerQuery.result)
+			join_status.add_theme_color_override("font_color", TU.COL_OK)
+		else:
+			join_status.text = ServerQuery.message
+			join_status.add_theme_color_override("font_color", TU.COL_DANGER)
 	# v2.3：推进 UPnP 探测状态机并刷新提示
 	PublicNet.poll()
 	if upnp_status != null:
@@ -379,6 +395,21 @@ func _do_host() -> void:
 		upnp_status.add_theme_color_override("font_color", TU.COL_WARN)
 	Session.candidates = Session.gen_candidates(8)
 	start_intro.emit()
+
+## 查询服务器状态（v2.4）：向专用服务器发 UDP 探测包
+func _do_query() -> void:
+	var raw_ip := ip_edit.text.strip_edges()
+	if raw_ip == "":
+		join_status.text = "请先填写要查询的服务器 IP。"
+		join_status.add_theme_color_override("font_color", TU.COL_DANGER)
+		return
+	var port := int(join_port_edit.text) if join_port_edit.text.is_valid_int() else Net.DEFAULT_PORT
+	var norm: String = JoinHistory.normalize(raw_ip, port)
+	var p := JoinHistory.split_entry(norm)
+	join_status.text = "正在查询 %s:%d ……" % [str(p.ip), int(p.port)]
+	join_status.add_theme_color_override("font_color", TU.COL_TEXT_DIM)
+	_query_pending = true
+	ServerQuery.query(str(p.ip), int(p.port))
 
 func _do_join() -> void:
 	var raw_ip := ip_edit.text.strip_edges()
