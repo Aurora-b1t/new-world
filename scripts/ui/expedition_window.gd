@@ -48,6 +48,15 @@ func _ready() -> void:
 	active_l.custom_minimum_size = Vector2(520, 0)
 	content.add_child(active_l)
 
+## 从世界大地图点开某个目的地：选中对应下拉项并打开窗口
+func open_with_dest(dest_id: String) -> void:
+	var idx: int = Caravan.DEST_ORDER.find(dest_id)
+	if idx >= 0 and dest_opt != null:
+		dest_opt.selected = idx
+	if not visible:
+		toggle()
+	refresh()
+
 func toggle() -> void:
 	if visible:
 		close_win()

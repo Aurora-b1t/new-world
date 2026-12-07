@@ -16,10 +16,7 @@ const Caravan := preload("res://scripts/sim/caravan.gd")
 
 ## 是否存在已建成的外科手术台
 static func _has_surgery_table(w) -> bool:
-	for b in w.bld_list:
-		if b.state == "ok" and bool(Defs.BUILDINGS.get(b.def_id, {}).get("surgery", false)):
-			return true
-	return false
+	return w.has_surgery_table()
 
 static func exec_op(w, cmd: Dictionary) -> void:
 	var op: String = cmd.get("op", "")
@@ -188,16 +185,33 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					w.remove_items("gold", 3)
 					Director.call_trader(w, fid2)
 					Factions.add_rel(w, fid2, 2.0, "派出信使")
+		"choose":
+			# 分支叙事事件（Phase 5）：遗迹探索等抉择由玩家在弹窗中选定
+			var ch = w.find_choice(int(cmd.get("id", 0)))
+			if ch != null:
+				var key := str(cmd.get("option", ""))
+				if str(ch.kind) == "ruins":
+					var cvs: Array = w.caravans
+					var cvp = null
+					for c in cvs:
+						if int(c.get("id", 0)) == int(ch.ctx.get("caravan", 0)):
+							cvp = c
+							break
+					if cvp != null:
+						Caravan.resolve_ruins_choice(w, cvp, key)
+				w.drop_choice(int(ch.id))
 		"recruit":
-			# 招降倒地的袭击者：由附近社交/博学最好的殖民者劝说
+			# 招降倒地的袭击者/牢里的俘虏：由附近社交/博学最好的殖民者劝说
 			var rid := int(cmd.get("id", 0))
 			var rr = w.entities.get(rid)
-			if rr != null and rr.etype == "pawn" and int(rr.faction) == 1 and rr.downed and not rr.dead:
+			var is_captive: bool = rr != null and w.captives.has(rid)
+			if rr != null and rr.etype == "pawn" and int(rr.faction) == 1 and not rr.dead \
+					and (bool(rr.downed) or is_captive):
 				if w.colonists.size() >= 12:
 					w.push_event("殖民地已经容不下更多人了。", "warn", false)
 					return
 				var helper = null
-				var bd := 5.0
+				var bd := 5.0 if not is_captive else 14.0
 				for cid in w.colonists:
 					var c = w.entities.get(int(cid))
 					if c == null or c.dead or c.downed:
@@ -213,45 +227,52 @@ static func exec_op(w, cmd: Dictionary) -> void:
 						+ (0.20 if helper.has_trait("kind") else 0.0)
 				chance = clampf(chance, 0.10, 0.90)
 				if w.rng.randf() < chance:
-					rr.faction = 0
-					rr.downed = false
-					rr.hp = maxf(float(rr.hp), 45.0)
-					rr.title = "归化者"
-					rr.ai_role = ""
-					rr.governor = false
-					# P1-11：招降后必须清掉「离场」状态，否则新殖民者永远不可点选/不可指挥
-					rr.leaving = false
-					rr.order_cell = Vector2i(-1, -1)
-					rr.priorities = {}
-					for work in Defs.WORKS:
-						rr.priorities[str(work)] = 2
-					rr.schedule = PawnGen.standard_schedule()
-					rr.rels = {}
-					for cid2 in w.colonists:
-						rr.rels[int(cid2)] = 50.0
-					rr.mood = 60.0
-					w.colonists.append(int(rr.id))
-					# 招降后必须整包同步：客户端只认 fc=0 + 全量字段才能把人加进名单
-					w.mark_full_sync(int(rr.id))
-					Factions.on_prisoner_recruited(w, str(rr.faction_id))
-					w.apply_mood_all("收编新血", 6.0, 0.6)
-					w.apply_mood_buff(rr, "重获新生", 10.0, 1.0)
-					w.push_event("%s 说服了袭击者「%s」归顺殖民地！" % [
-						helper.display_name(), str(rr.pname)], "info")
+					w.convert_prisoner(rr, helper)
 				else:
 					w.apply_mood_buff(helper, "劝降失败", -2.0, 0.3)
 					w.push_event("%s 试图劝降袭击者，但对方拒绝了。" % helper.display_name(),
 						"info", false)
 		"release":
 			var r2 = w.entities.get(int(cmd.get("id", 0)))
-			if r2 != null and r2.etype == "pawn" and int(r2.faction) == 1 and r2.downed:
+			if r2 != null and r2.etype == "pawn" and int(r2.faction) == 1 \
+					and (bool(r2.downed) or w.captives.has(int(r2.id))):
 				var rname: String = str(r2.pname)
+				w.clear_prison_bed(int(r2.id))
 				Factions.on_prisoner_released(w, str(r2.faction_id))
 				w.despawn_raider(r2)
 				w.apply_mood_all("宽厚待人", 6.0, 0.6)
 				w.push_event("殖民者放走了俘虏「%s」。" % rname, "info", false)
+		"prison_bed":
+			# 指定/取消囚床：必须在封闭房间里（真实牢房）
+			var pbed = w.entities.get(int(cmd.get("bed", 0)))
+			if pbed != null and pbed.etype == "bld" and pbed.state == "ok" \
+					and bool(Defs.BUILDINGS.get(pbed.def_id, {}).get("bed", false)):
+				if bool(cmd.get("on", true)):
+					if not w.prison_room_ok(pbed.cell):
+						w.push_event("囚床必须放在封闭的房间里（用墙/门围起来）。", "warn", false)
+					else:
+						w.prison_beds[int(pbed.id)] = true
+						w.push_event("这张床已被设为囚床。", "info", false)
+				else:
+					w.prison_beds.erase(int(pbed.id))
+					w.push_event("这张床不再作为囚床。", "info", false)
+		"escort":
+			# 把倒地俘虏押进牢房：登记后由殖民者执行 escort 工单
+			var pr = w.entities.get(int(cmd.get("id", 0)))
+			if pr != null and pr.etype == "pawn" and int(pr.faction) == 1 \
+					and bool(pr.downed) and not pr.dead:
+				if w.captives.has(int(pr.id)):
+					w.push_event("这名俘虏已经在牢里了。", "info", false)
+					return
+				var free_bed = w.find_free_prison_bed()
+				if free_bed == null:
+					w.push_event("没有空闲的囚床（先在封闭房间里放床并设为囚床）。", "warn", false)
+					return
+				w.escort_orders[int(pr.id)] = int(free_bed.id)
+				w.push_event("下令把俘虏「%s」押进牢房。" % str(pr.pname), "info", false)
 		"surgery":
-			# 外科手术：为残废部位安装 16 世纪义肢（需外科手术台 + 材料）
+			# 外科手术（Phase 5 任务化）：这里只做资格校验与排队，
+			# 真正的手术由医师在「外科手术台」上带材料施工（工单类型 surgery）。
 			var ps = w.entities.get(int(cmd.get("pawn", 0)))
 			if ps != null and ps.etype == "pawn" and int(ps.faction) == 0 and not ps.dead:
 				var part := str(cmd.get("part", ""))
@@ -260,14 +281,10 @@ static func exec_op(w, cmd: Dictionary) -> void:
 						and not ps.prosthetics.has(part):
 					if not _has_surgery_table(w):
 						w.push_event("需要先建造「外科手术台」才能做手术。", "warn", false)
+					elif w.surgery_order_part(int(ps.id)) != "":
+						w.push_event("%s 已经在等待手术了。" % ps.display_name(), "info", false)
 					else:
-						var cost := {}
-						if str(part).contains("leg"):
-							cost = {"wood": 2}
-						elif str(part).contains("arm"):
-							cost = {"iron": 2}
-						else:
-							cost = {"cloth": 1}
+						var cost: Dictionary = w.surgery_cost(part)
 						var mats_ok := true
 						for k in cost:
 							if w.count_item(str(k)) < int(cost[k]):
@@ -276,13 +293,7 @@ static func exec_op(w, cmd: Dictionary) -> void:
 						if not mats_ok:
 							w.push_event("安装义肢的材料不足。", "warn", false)
 						else:
-							for k in cost:
-								w.remove_items(str(k), int(cost[k]))
-							Health.install_prosthetic(ps, part)
-							w.apply_mood_buff(ps, "装上义肢", 4.0, 0.6)
-							w.push_event("%s 的%s装上了%s。" % [ps.display_name(),
-								Health.PART_NAMES[part], Health.prosthetic_name(str(ps.prosthetics[part]))],
-								"info")
+							w.queue_surgery(int(ps.id), part)
 		"tame":
 			var tid := int(cmd.id)
 			if bool(cmd.on) and w.entities.has(tid) and w.entities[tid].etype == "animal":

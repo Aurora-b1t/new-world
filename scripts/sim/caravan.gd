@@ -57,6 +57,15 @@ const MAX_MEMBERS := 4
 ## 可自动打包的贸易货物（用于换更多战利品）
 const TRADE_GOODS := ["hide", "tobacco", "gold", "cloth", "leather"]
 
+## 驮畜（Phase 5）：已驯化的成年家鹿/野猪随队驮货，每头 +4 件贸易货物容量（最多 4 头）。
+static func pack_animals(w) -> int:
+	var n := 0
+	for a in w.animal_list:
+		if bool(a.domestic) and str(a.species) in ["deer", "boar"] \
+				and float(a.age) >= float(w.DAY_TICKS) * 2.5:
+			n += 1
+	return mini(n, 4)
+
 static func ensure(w) -> void:
 	if w.caravans == null:
 		w.caravans = []
@@ -106,10 +115,12 @@ static func start(w, dest_id: String, member_ids: Array) -> Dictionary:
 			w.add_item(fid, int(cargo[fid]), w.home)
 		return {"ok": false, "msg": "口粮不足（%d 人 × %d 天需要 %d 份）" % [
 			ids.size(), days, ids.size() * 2 * days]}
-	# 自动打包贸易货物（每种最多 4 件，总值不超过 12）
+	# 自动打包贸易货物（每种最多 4 件，总值不超过 12 + 驮畜容量）
+	var pack: int = pack_animals(w)
+	var cargo_cap: int = 12 + pack * 4
 	var goods_value := 0
 	for gid in TRADE_GOODS:
-		if goods_value >= 12:
+		if goods_value >= cargo_cap:
 			break
 		var take_g: int = mini(4, w.count_item(gid))
 		if take_g <= 0:
@@ -160,11 +171,13 @@ static func start(w, dest_id: String, member_ids: Array) -> Dictionary:
 		"return_t": int(w.t) + int(w.DAY_TICKS * days),
 		"phase": "travel",
 		"log": [],
+		"pack": pack,
 	}
 	w.next_caravan_id += 1
 	w.caravans.append(cv)
-	w.push_event("远征队出发了——%d 人前往「%s」，预计 %d 天后归来。" % [
-		member_dicts.size(), str(d.name), days], "info")
+	w.push_event("远征队出发了——%d 人前往「%s」，预计 %d 天后归来。%s" % [
+		member_dicts.size(), str(d.name), days,
+		"（%d 头驮畜随行，负重 +%d）" % [pack, pack * 4] if pack > 0 else ""], "info")
 	return {"ok": true, "msg": "远征队已出发"}
 
 ## 慢 tick：抵达结算与归队
@@ -174,16 +187,76 @@ static func tick(w) -> void:
 		return
 	var done: Array = []
 	for cv in w.caravans:
-		if str(cv.get("phase", "travel")) == "travel" and int(w.t) >= int(cv.get("arrive_t", 0)):
+		var ph: String = str(cv.get("phase", "travel"))
+		if ph == "travel" and int(w.t) >= int(cv.get("arrive_t", 0)):
 			_resolve_arrival(w, cv)
-		elif str(cv.get("phase", "travel")) == "return" and int(w.t) >= int(cv.get("return_t", 0)):
+		elif ph == "explore":
+			# 遗迹抉择：玩家迟迟未选 → 一天后自动按「谨慎搜刮」结算
+			if int(w.t) >= int(cv.get("choice_deadline", 0)):
+				resolve_ruins_choice(w, cv, "cautious")
+		elif ph == "return" and int(w.t) >= int(cv.get("return_t", 0)):
 			_return_home(w, cv)
 			done.append(cv)
 	for cv in done:
 		w.caravans.erase(cv)
 
+## 遗迹分支抉择（Phase 5）：玩家选择后应用结果，再继续常规抵达结算。
+##   altar    登上祭坛：55% 古物+黄金+研究点，否则中机关负伤只捡到零星金饰；
+##   cautious 谨慎搜刮外围：稳妥的黄金与草药；
+##   retreat  立刻撤退：不冒险，也不受伤。
+static func resolve_ruins_choice(w, cv, key: String) -> void:
+	var cid := int(cv.get("choice_id", 0))
+	if cid != 0:
+		w.drop_choice(cid)
+		cv["choice_id"] = 0
+	if bool(cv.get("explored", false)):
+		return
+	cv["explored"] = true
+	var bonus := {}
+	var inj := 0.0
+	var outcome := ""
+	match key:
+		"altar":
+			if w.rng.randf() < 0.55:
+				bonus = {"relic": [1, 2], "gold": [8, 14]}
+				w.add_research_points(60.0)
+				outcome = "祭坛的暗格里找到了古物与黄金（研究 +60）"
+			else:
+				bonus = {"gold": [2, 5]}
+				inj = w.rng.randf_range(14.0, 26.0)
+				outcome = "机关骤然发动，队伍狼狈逃出，只捡到零星金饰"
+		"cautious":
+			bonus = {"gold": [4, 8], "herbs": [2, 4]}
+			outcome = "队伍谨慎搜刮外围，收获稳妥"
+		_:
+			outcome = "队伍选择不冒险，原路撤出遗迹"
+	cv["ruins_outcome"] = outcome
+	cv["ruins_bonus"] = bonus
+	cv["ruins_injury"] = inj
+	if inj > 0.0 and not (cv.members as Array).is_empty():
+		var idx: int = w.rng.randi_range(0, (cv.members as Array).size() - 1)
+		var md: Dictionary = cv.members[idx]
+		md["hp"] = maxf(8.0, float(md.get("hp", 100.0)) - inj)
+		cv["ruins_injured"] = str(md.get("nm", ""))
+	w.push_event("遗迹探索：" + outcome, "info")
+	cv["phase"] = "travel"
+	_resolve_arrival(w, cv)
+
 ## 抵达结算：贸易/探索/伏击/外交
 static func _resolve_arrival(w, cv) -> void:
+	# 失落遗迹：先让玩家做一次分支抉择（Phase 5），选完再走常规结算
+	if str(cv.get("dest", "")) == "ruins" and not bool(cv.get("explored", false)):
+		cv["phase"] = "explore"
+		if not bool(cv.get("choice_pushed", false)):
+			cv["choice_pushed"] = true
+			cv["choice_deadline"] = int(w.t) + int(w.DAY_TICKS)
+			cv["choice_id"] = w.push_choice("ruins", "失落遗迹",
+				"远征队在石城废墟前停下：祭坛深处隐约有金光，石阶上却留着新鲜血迹。",
+				[{"key": "altar", "text": "登上祭坛（高风险，可能带回古物）"},
+				 {"key": "cautious", "text": "谨慎搜刮外围（稳妥的黄金与草药）"},
+				 {"key": "retreat", "text": "立刻撤退（不冒险）"}],
+				{"caravan": int(cv.id)})
+		return
 	cv["phase"] = "return"
 	var d: Dictionary = DESTS.get(str(cv.dest), {})
 	var dest_name: String = str(d.get("name", "远方"))
@@ -253,6 +326,11 @@ static func _resolve_arrival(w, cv) -> void:
 		if value_units > 0 and not loot.is_empty():
 			var extra_item: String = str(loot.keys()[0])
 			loot[extra_item] = int(loot[extra_item]) + int(value_units / 4) + 1
+		# 驮畜扩充负重（Phase 5）：每头驮畜额外带回 1 件主战利品
+		var pack_n: int = int(cv.get("pack", 0))
+		if pack_n > 0 and not loot.is_empty():
+			var pk: String = str(loot.keys()[0])
+			loot[pk] = int(loot[pk]) + pack_n
 		# 遗迹：研究点
 		if d.has("research"):
 			w.add_research_points(float(d.research))
@@ -304,8 +382,12 @@ static func _return_home(w, cv) -> void:
 			w.apply_mood_buff(p, "远征遇袭", -6.0, 1.0)
 		else:
 			w.apply_mood_buff(p, "远征归来", 8.0, 1.0)
-	# 战利品入库
+	# 战利品入库（含遗迹分支抉择的额外收获）
 	var loot: Dictionary = cv.get("loot", {})
+	var rb: Dictionary = cv.get("ruins_bonus", {})
+	for item in rb:
+		var rn: Array = rb[item]
+		loot[item] = int(loot.get(item, 0)) + w.rng.randi_range(int(rn[0]), int(rn[1]))
 	for item in loot:
 		w.add_item(str(item), int(loot[item]), w.home)
 	# P1-07：剩余货物（含没吃完的口粮与没换出去的贸易品）必须带回殖民地，
@@ -318,8 +400,11 @@ static func _return_home(w, cv) -> void:
 		w.add_item(str(item), int(cargo_back[item]), w.home)
 		returned_kinds += 1
 	var lost: Dictionary = cv.get("lost", {})
-	w.push_event("远征队从「%s」归来了：带回 %d 种物资%s。" % [dest_name, loot.size(),
-		"，但遭遇伏击损失部分货物" if bool(cv.get("ambushed", false)) else ""], "info")
+	var ruins_txt: String = ""
+	if str(cv.get("ruins_outcome", "")) != "":
+		ruins_txt = "（遗迹：" + str(cv.ruins_outcome) + "）"
+	w.push_event("远征队从「%s」归来了：带回 %d 种物资%s%s。" % [dest_name, loot.size(),
+		"，但遭遇伏击损失部分货物" if bool(cv.get("ambushed", false)) else "", ruins_txt], "info")
 	if not lost.is_empty():
 		w.apply_mood_all("远征损失", -3.0, 0.5)
 

@@ -64,6 +64,10 @@ static func delta_dict(w, since_ev: int) -> Dictionary:
 		"chop": w.net_cells(w.chop_des), "mine": w.net_cells(w.mine_des),
 		"forage": w.net_cells(w.forage_des), "cbush": w.net_cells(w.clear_bush_des),
 		"hunt": w.hunt_des.keys(), "decon": w.decon_des.keys(),
+		# Phase 5：牢房与术后任务（体积只有几个 id，直接随包同步）
+		"pb": w.prison_beds.keys(), "cap": w.captives.keys(),
+		"esc": w.escort_orders.duplicate(), "surg": w.surgery_orders.duplicate(true),
+		"ch": w.pending_choices.duplicate(true),
 		"ev": w.events_since(since_ev), "fx": w.net_fx.duplicate(true),
 		"home": [w.home.x, w.home.y],
 		"rprog": w.research_prog.duplicate(), "rdone": w.research_done.duplicate(),
@@ -218,6 +222,22 @@ static func apply_delta(w, d: Dictionary) -> void:
 	w.slaughter_des.clear()
 	for id in d.get("sd", []):
 		w.slaughter_des[int(id)] = true
+	# Phase 5：牢房与术后任务（旧协议没有这些键 → 保持空，不影响兼容）
+	w.prison_beds.clear()
+	for id2 in d.get("pb", []):
+		w.prison_beds[int(id2)] = true
+	w.captives.clear()
+	for id3 in d.get("cap", []):
+		w.captives[int(id3)] = true
+	w.escort_orders.clear()
+	for pair in d.get("esc", []):
+		w.escort_orders[int(pair[0])] = int(pair[1])
+	w.surgery_orders.clear()
+	for pair2 in d.get("surg", []):
+		w.surgery_orders[int(pair2[0])] = {"part": str(pair2[1])}
+	# 分支叙事事件：客户端也能看到同一个抉择弹窗（选择仍由主机裁决）
+	if d.has("ch") and typeof(d.ch) == TYPE_ARRAY:
+		w.pending_choices = (d.ch as Array).duplicate(true)
 	w.farm_zones.clear()
 	for key in d.farm:
 		var parts: PackedStringArray = key.split(",")
@@ -403,6 +423,10 @@ static func _apply_net_fields(w, e, ed: Dictionary) -> void:
 			e.variant = int(ed.get("vr", e.variant))
 			# 灌木结果/再生状态（采集剧情与图像切换）
 			e.has_berries = int(ed.get("hb", 1)) == 1
+			if e.has_berries:
+				w._mark_bush_ripe(e)
+			else:
+				w._unmark_bush(int(e.id))
 			if ed.has("fr"):
 				e.fresh = float(ed.fr) / 10.0
 		"bld":

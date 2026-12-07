@@ -27,51 +27,116 @@ const WORK_TYPES := {
 	"craft": ["craft"],
 	"haul": ["haul", "haul_bp", "haul_inv", "bury"],
 	"hunt": ["hunt", "train", "tame", "fish"],
-	"medical": ["rescue", "tend"],
+	"medical": ["rescue", "tend", "surgery", "escort"],
 	"research": ["research"],
 }
 
 func rescan() -> void:
+	w._perf_count("rescan")
 	for id in jobs.keys():
 		# 玩家手动下达的任务（如「安葬于此」）不会被每秒重扫清掉
 		if int(jobs[id].get("claimed", 0)) == 0 and not bool(jobs[id].get("manual", false)):
 			jobs.erase(id)
+	_rebuild_dedupe()
+	var pt: int = w._perf_now()
 	_scan_blueprints()
+	w._perf_mark("b_blueprints", pt)
+	pt = w._perf_now()
 	_scan_decon()
+	w._perf_mark("b_decon", pt)
+	pt = w._perf_now()
 	_scan_designations()
+	w._perf_mark("b_desig", pt)
+	pt = w._perf_now()
 	_scan_fires()
+	w._perf_mark("b_fires", pt)
+	pt = w._perf_now()
 	_scan_farm()
+	w._perf_mark("b_farm", pt)
+	pt = w._perf_now()
 	_scan_bushes()
+	w._perf_mark("b_bushes", pt)
+	pt = w._perf_now()
 	_scan_clear()
+	w._perf_mark("b_clear", pt)
+	pt = w._perf_now()
 	_scan_cooking()
+	w._perf_mark("b_cooking", pt)
+	pt = w._perf_now()
 	_scan_crafts()
+	w._perf_mark("b_crafts", pt)
+	pt = w._perf_now()
 	_scan_research()
+	w._perf_mark("b_research", pt)
+	pt = w._perf_now()
 	_scan_haul()
+	w._perf_mark("b_haul", pt)
+	pt = w._perf_now()
 	_scan_hunt()
+	w._perf_mark("b_hunt", pt)
+	pt = w._perf_now()
 	_scan_tame()
+	w._perf_mark("b_tame", pt)
+	pt = w._perf_now()
 	_scan_fishing()
+	w._perf_mark("b_fishing", pt)
+	pt = w._perf_now()
 	_scan_slaughter()
+	w._perf_mark("b_slaughter", pt)
+	pt = w._perf_now()
 	_scan_medical()
+	w._perf_mark("b_medical", pt)
+	pt = w._perf_now()
 	_scan_bury()
+	w._perf_mark("b_bury", pt)
+	pt = w._perf_now()
 	_scan_train()
+	w._perf_mark("b_train", pt)
+	pt = w._perf_now()
+	_scan_surgery()
+	w._perf_mark("b_surgery", pt)
+	pt = w._perf_now()
+	_scan_escort()
+	w._perf_mark("b_escort", pt)
+	pt = w._perf_now()
 	_scan_stove_inv()
+	w._perf_mark("b_stove", pt)
 
 func _add(type: String, target: int, cell: Vector2i, extra: Dictionary = {}) -> void:
 	# P1-10：同一目标/格子上已有同类任务（含已被认领的）就不再重复发布。
 	# rescan 每秒执行一次，旧实现不查重，正在施工的建筑会不断堆出重复工单，
 	# 认领后又被回收，形成「认领→中止→再认领」的空转。
-	for j in jobs.values():
-		if str(j.type) != type:
-			continue
-		if target != 0 and int(j.get("target", 0)) == target:
-			return
-		var jc = j.get("cell", null)
-		if jc != null and int(jc[0]) == cell.x and int(jc[1]) == cell.y:
-			return
+	# Phase 5：改用 rescan 开头重建的去重索引，避免每加一条任务都遍历全部任务表
+	#（700 丛灌木时旧实现是 O(灌木×任务) 的字符串比较，单次 rescan 就要 1 ms 以上）。
+	var tkey := "%s|%d" % [type, target]
+	if target != 0 and _dup_target.has(tkey):
+		return
+	var ckey := "%s|%d,%d" % [type, cell.x, cell.y]
+	if _dup_cell.has(ckey):
+		return
 	var j := {"id": next_id, "type": type, "target": target, "cell": [cell.x, cell.y], "claimed": 0}
 	j.merge(extra, true)
 	jobs[next_id] = j
 	next_id += 1
+	if target != 0:
+		_dup_target[tkey] = true
+	_dup_cell[ckey] = true
+
+## 任务去重索引（Phase 5 性能）：rescan 开头按现存任务重建，_add 时 O(1) 查重。
+var _dup_target := {}
+var _dup_cell := {}
+
+func _rebuild_dedupe() -> void:
+	_dup_target.clear()
+	_dup_cell.clear()
+	for j in jobs.values():
+		var t := str(j.type)
+		var tgt := int(j.get("target", 0))
+		if tgt != 0:
+			_dup_target["%s|%d" % [t, tgt]] = true
+		var jc = j.get("cell", null)
+		if jc != null:
+			_dup_cell["%s|%d,%d" % [t, int(jc[0]), int(jc[1])]] = true
 
 func _scan_blueprints() -> void:
 	for e in w.bld_list:
@@ -140,16 +205,14 @@ func _scan_farm() -> void:
 			_add("harvest", 0, c)
 
 func _scan_bushes() -> void:
-	for bid in w.bush_ids:
+	# Phase 5：输入改为「已结果实且落在自动采收半径内」的预筛选集合（通常十几株）。
+	# 旧实现每秒遍历全部 700+ 灌木并逐个算距离，单次 rescan 就要 1 ms 以上。
+	w.ensure_bush_indexes()
+	for bid in w.ripe_near_bushes:
 		var e = w.entities.get(int(bid))
 		if e == null or not e.has_berries or w.clear_bush_des.has(e.cell):
 			continue
-		if e.item_id == "_berry_bush":
-			# 仅营地近旁的灌木自动采收，避免全员整天在野外摘浆果；更远靠玩家标记
-			if Vector2(e.cell).distance_to(Vector2(w.home)) < 12.0:
-				_add("harvest_bush", e.id, e.cell)
-		elif Vector2(e.cell).distance_to(Vector2(w.home)) < 16.0:
-			_add("harvest_herb", e.id, e.cell)
+		_add("harvest_bush" if str(e.item_id) == "_berry_bush" else "harvest_herb", e.id, e.cell)
 	# 玩家用「采集」指令圈定的灌木（不限距离）
 	for c in w.forage_des:
 		if not w.item_index.has(c):
@@ -369,6 +432,36 @@ func _scan_medical() -> void:
 		elif int(p.tended_until) <= w.t and _needs_medical(p):
 			_add("tend", pid, p.cell)
 
+## 外科手术工单（Phase 5）：已排队的手术在「有手术台 + 部位仍残废」时发布给医师。
+func _scan_surgery() -> void:
+	if w.surgery_orders.is_empty():
+		return
+	var table = w.find_surgery_table()
+	if table == null:
+		return
+	for pid in w.surgery_orders:
+		var pt = w.entities.get(int(pid))
+		if pt == null or pt.dead:
+			continue
+		var part := str(w.surgery_orders[int(pid)].get("part", ""))
+		if part == "" or pt.prosthetics.has(part) or float(pt.health_parts.get(part, 1.0)) > 0.0:
+			continue
+		_add("surgery", int(pid), table.cell, {"part": part, "table": table.id})
+
+## 押送俘虏（Phase 5 牢房）：已下达押送令且俘虏仍倒地时，发布 escort 工单给看守。
+func _scan_escort() -> void:
+	if w.escort_orders.is_empty():
+		return
+	for pid in w.escort_orders.keys():
+		var pr = w.entities.get(int(pid))
+		var bed = w.entities.get(int(w.escort_orders[int(pid)]))
+		if pr == null or pr.dead or not bool(pr.downed) or int(pr.faction) != 1 \
+				or w.captives.has(int(pid)) or bed == null or bed.state != "ok" \
+				or not w.is_prison_bed(int(bed.id)):
+			w.escort_orders.erase(pid)
+			continue
+		_add("escort", int(pid), pr.cell, {"bed": int(bed.id)})
+
 ## 该殖民者是否需要医生（生命损失、流血、感染、疾病任一成立）
 func _needs_medical(p) -> bool:
 	if float(p.hp) < float(p.max_hp) * 0.75:
@@ -499,6 +592,13 @@ func _scan_stove_inv() -> void:
 				_add("haul_inv", e.id, e.cell, {"item": k})
 
 func acquire(p, work: String) -> Dictionary:
+	w._perf_count("acquire")
+	var pt: int = w._perf_now()
+	var result := _acquire_impl(p, work)
+	w._perf_mark("b_acquire", pt)
+	return result
+
+func _acquire_impl(p, work: String) -> Dictionary:
 	var types: Array = WORK_TYPES.get(work, [])
 	var best: Dictionary = {}
 	var bd := 1e18
@@ -522,6 +622,9 @@ func acquire(p, work: String) -> Dictionary:
 			if not w.area_allows(p, jc):
 				continue
 		if j.type == "hunt" and (p.weapon == "" or not bool(p.weapon_stats().ranged)):
+			continue
+		# 外科手术：伤员不能给自己开刀
+		if str(j.type) == "surgery" and int(j.get("target", 0)) == int(p.id):
 			continue
 		if j.type == "haul_bp" and int(j.get("reserved_n", 0)) > 0:
 			continue

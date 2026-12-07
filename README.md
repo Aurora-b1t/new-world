@@ -239,10 +239,18 @@ python3 assets/gen_assets.py   # 需要 Pillow
 - **Sprint B（P1 闭环）**：感染-免疫竞赛与受伤不再自动回血、灶台/跨工作台工单死锁与双倍计数、储物区过滤重搬运、远征口粮按天数缩放/返还货物/总督恢复、敌对派系退出袭击池、自然商人概率、动物冻僵与刷点、任务扫描去重与 nav_fails 连坐、床位/征召/俘虏/商人持久化、指令字段校验、客户端删除索引与 ending_id/招降/优先级/bed_user 同步、暂停结算与副总督禁止读档、地板双绘与陷阱 Y-Sort、快捷键冲突与 ESC 层级、Intro 跳过、底栏溢出与读档重建 HUD、音频双重衰减与切歌竞态。
 - **Sprint C（Phase 4 收尾）**：12 种专属像素图块 + 木墙/石墙 16 态 Autotile、1280×720～2560×1080 自适应断言、键位自定义（10 个动作/冲突检测/一键恢复）、小地图拖动跳转与世界空间标记脉冲圈、主机房管理（房间名/密码/踢人/暂停与变速锁定）、局域网 UDP 房间发现、RTT 与丢包率分级图标、`res://data/*.json` 数据外置 + `user://mods/<id>/data/*.json` 深合并叠加与 schema 校验。
 
-**当前门禁规模**：`check_assets` 640 项 · `save_compat_test` 375 项 · `run_unit_tests` 245 项 · `run_tests` 268 项 · `net_sync_test` 31 项 · `ui_regress_test` 67 项 · `bench_perf` 4 项 · `smoke_ui`/`pri_hud` 冒烟 · 双进程 `net_test` · `stability_test`（12 组合挂机）。
-**性能**：144×144 地图 1000 tick 1795ms（门禁 <2000ms；Phase 5 目标 <800ms，已在计划中列为架构收债项）。
+### v2.1.0 Phase 5：架构收债、性能达标与中后期深度（本轮完成）
 
-完整交付清单、测试证据与后续（v2.1/v2.2）路线见 [开发进度总结报告](docs/PROGRESS_REPORT.md)。
+- **架构收债**：`pawn_ai.gd`（2,562 行）拆为 `scripts/sim/ai/` 9 个模块（全部 < 500 行：路由/需求/移动/战斗/社交/生产/制作/照料/医疗/敌对），`PawnAI.*` 对外 API 零改动；`world.gd` 拆出 [world_gen.gd](scripts/sim/world_gen.gd)（地图与群系生成）与 [world_combat.gd](scripts/sim/world_combat.gd)（命中/伤害/陷阱/死亡）。
+- **性能（KPI 达成）**：144×144 地图 1000 tick **1,522.8 ms → 467.6 ms**（< 800 ms），门禁已收紧为硬性 < 800 ms；手段包括通行掩码整数泛洪、每格移动权重缓存、地面物资索引、工单去重索引与成熟灌木索引；新增 [perf_profile.gd](tests/perf_profile.gd) 分阶段剖析工具。
+- **外科手术任务化**：`surgery` 指令改为排队，由医师到手术台取材料、把伤员扶上台并施工 6 秒后安装义肢（HUD 显示排队状态）。
+- **真实牢房与囚床**：封闭房间里的床可设为囚床，殖民者押送倒地俘虏入牢，每日喂食与劝降（成功归化），牢房不封闭会越狱，可随时放走；状态随存档与联机增量同步。
+- **世界大地图与遗迹分支叙事**：新增 [world_map_window.gd](scripts/ui/world_map_window.gd)（5 个目的地节点 + 连线 + 在途 ▲ + 详情跳转）；失落遗迹抵达时弹出三选一抉择（祭坛/谨慎/撤退，影响战利品、研究点与负伤，超时自动稳妥结算）；**驮畜负重**（成年驯化家鹿/野猪每头 +4 货物容量与归途 +1 主战利品）。
+
+**当前门禁规模**：`check_assets` 640 项 · `save_compat_test` 375 项 · `run_unit_tests` **277 项** · `run_tests` 268 项 · `net_sync_test` 31 项 · `ui_regress_test` **75 项** · `bench_perf` 4 项 · `smoke_ui`/`pri_hud` 冒烟 · 双进程 `net_test` · `stability_test`（12 组合挂机）。
+**性能**：144×144 地图 1000 tick **467.6 ms**（硬门禁 < 800 ms，Phase 5 KPI 达成）。
+
+完整交付清单、测试证据与后续（v2.1.x/v2.2）路线见 [开发进度总结报告](docs/PROGRESS_REPORT.md)。
 
 ## 许可说明
 

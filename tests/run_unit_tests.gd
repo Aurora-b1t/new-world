@@ -47,6 +47,9 @@ func _initialize() -> void:
 	_test_health()
 	_test_armor()
 	_test_surgery()
+	_test_prison()
+	_test_ruins_choice()
+	_test_pack_animals()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -829,6 +832,28 @@ func _test_armor() -> void:
 	_check("护甲：制皮架可缝制皮衣", int(tan.inv.get("leather_coat", 0)) >= 1)
 
 # ---------------------------------------------------------------- Phase 2：外科手术与义肢
+## Phase 5：手术已任务化——exec_op 只排队，由医师带材料到手术台执行。
+## 这里用「只做医疗」的优先级驱动仿真，验证完整的排队 → 扶上台 → 施工链路。
+func _drive_medical(w, done_flag) -> bool:
+	for cid in w.colonists:
+		var cp = w.entities.get(int(cid))
+		if cp == null:
+			continue
+		for work in Defs.WORKS:
+			cp.priorities[str(work)] = 1 if str(work) == "medical" else 4
+	var done := false
+	for i in 4000:
+		for cid in w.colonists:
+			var q = w.entities.get(int(cid))
+			if q != null:
+				q.hunger = 100.0
+				q.sleep = 100.0
+		w.tick()
+		if bool(done_flag.call()):
+			done = true
+			break
+	return done
+
 func _test_surgery() -> void:
 	var w = _mk_world(7112)
 	var H = load("res://scripts/sim/health.gd")
@@ -836,25 +861,31 @@ func _test_surgery() -> void:
 	p.health_parts["l_arm"] = 0.0
 	var wm_before: float = p.work_mult("construct")
 	_check("手术：残臂被识别", H.missing_limbs(p).has("l_arm"))
-	# 没有手术台：手术被拒绝
+	# 没有手术台：手术被拒绝（连排队都不允许）
 	w.exec_op({"op": "surgery", "pawn": int(p.id), "part": "l_arm"})
-	_check("手术：无手术台时无法安装义肢", not p.prosthetics.has("l_arm"))
-	# 建手术台 + 铁材料 → 安装铁钩手
+	_check("手术：无手术台时无法排队", w.surgery_order_part(int(p.id)) == "")
+	# 建手术台 + 铁材料 → 排队后由医师执行
 	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, -2), 3)
 	_check("手术：手术台可建造", w.spawn_building("surgery_table", c, true) != null)
 	w.add_item("iron", 6, w.find_nearby_passable(w.home + Vector2i(-2, 2), 2))
 	w.exec_op({"op": "surgery", "pawn": int(p.id), "part": "l_arm"})
-	_check("手术：安装铁钩手", str(p.prosthetics.get("l_arm", "")) == "iron_hook")
+	_check("手术：指令只登记排队（不再瞬时装好）",
+		w.surgery_order_part(int(p.id)) == "l_arm" and not p.prosthetics.has("l_arm"))
+	var done := _drive_medical(w, func() -> bool: return p.prosthetics.has("l_arm"))
+	_check("手术：医师在手术台执行后安装铁钩手",
+		done and str(p.prosthetics.get("l_arm", "")) == "iron_hook")
 	_check("手术：义肢恢复部分工作能力", p.work_mult("construct") > wm_before)
 	_check("手术：材料被消耗", w.count_item("iron") < 6)
+	_check("手术：完成后订单被清除", w.surgery_order_part(int(p.id)) == "")
 	# 腿部：木腿需要木材
 	var q = w.entities[w.colonists[1]]
 	q.health_parts["r_leg"] = 0.0
 	var ms_before: float = q.move_speed()
 	w.add_item("wood", 8, w.find_nearby_passable(w.home + Vector2i(-3, 1), 2))
 	w.exec_op({"op": "surgery", "pawn": int(q.id), "part": "r_leg"})
-	_check("手术：安装木腿并恢复移动", str(q.prosthetics.get("r_leg", "")) == "wooden_leg"
-		and q.move_speed() > ms_before)
+	var done2 := _drive_medical(w, func() -> bool: return q.prosthetics.has("r_leg"))
+	_check("手术：安装木腿并恢复移动", done2
+		and str(q.prosthetics.get("r_leg", "")) == "wooden_leg" and q.move_speed() > ms_before)
 	# 存档 / 网络同步
 	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
 	var p2 = w2.entities.get(p.id)
@@ -1539,3 +1570,143 @@ func _test_p5_clothing_weather() -> void:
 			inside.cell = bc
 			inside.pos = Vector2(bc) + Vector2(0.5, 0.5)
 			_check("P5 室内：封闭小屋算遮风挡雨", Health.is_sheltered(w, inside))
+# ---------------------------------------------------------------- Phase 5：牢房与俘虏
+func _test_prison() -> void:
+	var w = _mk_world(7201)
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	# 造一间 3×3 的封闭木屋（留一格门作为看守入口），里面放一张床
+	var o: Vector2i = w.find_nearby_passable(w.home + Vector2i(5, 0), 4)
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if absi(dx) == 1 or absi(dy) == 1:
+				var wc: Vector2i = o + Vector2i(dx, dy)
+				# 门要开在床的正交方向，否则对角穿角规则会让牢房与外界不连通
+				if wc == o + Vector2i(0, -1):
+					w.spawn_building("door_wood", wc, true)
+				else:
+					w.spawn_building("wall_wood", wc, true)
+	var bed = w.spawn_building("bed", o, true)
+	_check("牢房：带门的封闭小屋判定为牢房", bed != null and w.prison_room_ok(o))
+	var open_c: Vector2i = w.find_nearby_passable(w.home + Vector2i(-5, 0), 4)
+	var bed2 = w.spawn_building("bed", open_c, true)
+	w.exec_op({"op": "prison_bed", "bed": int(bed2.id), "on": true})
+	_check("牢房：露天床不能设为囚床", not w.is_prison_bed(int(bed2.id)))
+	w.exec_op({"op": "prison_bed", "bed": int(bed.id), "on": true})
+	_check("牢房：封闭房间内的床可设为囚床", w.is_prison_bed(int(bed.id)))
+	# 一名倒地俘虏 + 押送令 → 殖民者把他扛进囚床
+	var rc: Vector2i = w.find_nearby_passable(w.home + Vector2i(0, 3), 3)
+	var raider = gen.gen_raider(w.rng, w, rc, 0)
+	w.adopt_entity(raider)
+	raider.downed = true
+	raider.hp = 60.0
+	raider.injuries = []
+	raider.diseases = {}
+	raider.cell = rc
+	raider.pos = Vector2(rc) + Vector2(0.5, 0.5)
+	w.exec_op({"op": "escort", "id": int(raider.id)})
+	_check("牢房：押送令已登记", w.escort_orders.has(int(raider.id)))
+	for cid in w.colonists:
+		var cp = w.entities.get(int(cid))
+		for work in Defs.WORKS:
+			cp.priorities[str(work)] = 1 if str(work) == "medical" else 4
+	var done := false
+	for i in 6000:
+		for cid2 in w.colonists:
+			var q = w.entities.get(int(cid2))
+			if q != null:
+				q.hunger = 100.0
+				q.sleep = 100.0
+		# 俘虏也会饿：测试里保持其饱食度，避免被饿死在押送途中
+		raider.hunger = 100.0
+		w.tick()
+		# 押送成功后当晚就可能被劝化，因此两种状态都算押送完成
+		if w.captives.has(int(raider.id)) or int(raider.faction) == 0:
+			done = true
+			break
+	_check("牢房：殖民者把俘虏押进囚床", done)
+	_check("牢房：俘虏占用囚床", int(bed.bed_user) == int(raider.id))
+	_check("牢房：押送令已清除", not w.escort_orders.has(int(raider.id)))
+	# 每日劝降（直接推进每日结算，保证足够次数）
+	var converted := false
+	for i in 300:
+		w._tick_prison()
+		if int(raider.faction) == 0:
+			converted = true
+			break
+	_check("牢房：每日劝降可把俘虏归化为殖民者",
+		converted and w.colonists.has(int(raider.id)))
+	_check("牢房：归化后囚床与俘虏名录已清理",
+		not w.captives.has(int(raider.id)) and int(bed.bed_user) == 0)
+	# 放走：新抓一名俘虏，直接标记关押再释放
+	var r2 = gen.gen_raider(w.rng, w, rc, 0)
+	w.adopt_entity(r2)
+	r2.downed = true
+	r2.hp = 60.0
+	r2.injuries = []
+	r2.diseases = {}
+	w.captives[int(r2.id)] = true
+	r2.bed_id = int(bed.id)
+	bed.bed_user = int(r2.id)
+	w.exec_op({"op": "release", "id": int(r2.id)})
+	_check("牢房：放走俘虏后名录与床位清理",
+		not w.captives.has(int(r2.id)) and int(bed.bed_user) == 0
+		and not w.entities.has(int(r2.id)))
+	# 存档往返：囚床与俘虏名录必须保留（旧档没有这些字段 → 空表）
+	w.prison_beds[int(bed.id)] = true
+	w.captives[9001] = true
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("牢房：存档往返保留囚床与俘虏名录",
+		w2.is_prison_bed(int(bed.id)) and w2.captives.has(9001))
+# ---------------------------------------------------------------- Phase 5：世界大地图与分支叙事
+func _test_ruins_choice() -> void:
+	var w = _mk_world(7301)
+	var C = load("res://scripts/sim/caravan.gd")
+	w.add_item("meal", 60, w.find_nearby_passable(w.home + Vector2i(1, 0), 3))
+	var r: Dictionary = C.start(w, "ruins", [int(w.colonists[0]), int(w.colonists[1])])
+	_check("大地图：远征队可出发前往遗迹", bool(r.get("ok", false)) and w.caravans.size() == 1)
+	if w.caravans.is_empty():
+		return
+	var cv: Dictionary = w.caravans[0]
+	cv["arrive_t"] = int(w.t)
+	C.tick(w)
+	_check("大地图：抵达遗迹时弹出分支抉择", not w.pending_choices.is_empty())
+	var ch = w.next_choice()
+	_check("大地图：遗迹抉择提供三个分支",
+		ch != null and (ch.options as Array).size() == 3)
+	if ch == null:
+		return
+	w.exec_op({"op": "choose", "id": int(ch.id), "option": "cautious"})
+	_check("大地图：抉择结算后事件清除", w.pending_choices.is_empty())
+	_check("大地图：遗迹标记为已探索", bool(cv.get("explored", false)))
+	_check("大地图：遗迹收获已记录",
+		not (cv.get("ruins_bonus", {}) as Dictionary).is_empty())
+	_check("大地图：抉择结果有文案", str(cv.get("ruins_outcome", "")) != "")
+	cv["return_t"] = int(w.t)
+	C.tick(w)
+	_check("大地图：远征队归来并重建成员",
+		w.caravans.is_empty() and w.colonists.size() >= 2)
+	# 未及时抉择：一天后自动按「谨慎搜刮」结算
+	var r2: Dictionary = C.start(w, "ruins", [int(w.colonists[0]), int(w.colonists[1])])
+	if bool(r2.get("ok", false)) and not w.caravans.is_empty():
+		var cv2: Dictionary = w.caravans[0]
+		cv2["arrive_t"] = int(w.t)
+		C.tick(w)
+		cv2["choice_deadline"] = int(w.t) - 1
+		C.tick(w)
+		_check("大地图：抉择超时自动按稳妥方案结算",
+			bool(cv2.get("explored", false)) and w.pending_choices.is_empty())
+
+func _test_pack_animals() -> void:
+	var w = _mk_world(7302)
+	var C = load("res://scripts/sim/caravan.gd")
+	_check("驮畜：默认没有驮畜", C.pack_animals(w) == 0)
+	var c1: Vector2i = w.find_nearby_passable(w.home + Vector2i(2, 2), 3)
+	for i in 2:
+		var d = w.spawn_animal("deer", c1)
+		d.domestic = true
+		d.age = float(w.DAY_TICKS) * 3.0
+	_check("驮畜：成年驯化家鹿计入驮畜数", C.pack_animals(w) == 2)
+	w.add_item("meal", 80, w.find_nearby_passable(w.home + Vector2i(1, 0), 3))
+	var r: Dictionary = C.start(w, "market", [int(w.colonists[0]), int(w.colonists[1])])
+	_check("驮畜：远征记录驮畜数量（扩充负重）",
+		bool(r.get("ok", false)) and int((w.caravans[0] as Dictionary).get("pack", 0)) == 2)

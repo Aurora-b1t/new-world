@@ -26,10 +26,11 @@ func _initialize() -> void:
 		w.tick()
 	var ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
 	print("  1000 tick 耗时 %.1f ms（实体 %d，动态 %d）" % [ms, w.entities.size(), w.dynamic_ids.size()])
-	# 门禁线：v2.0 维持 < 2000ms；Plan Sprint C 目标 <1500ms、Phase 5 目标 <800ms（v2.1 架构收债）
-	_check("仿真：1000 tick < 2000ms", ms < 2000.0)
-	if ms >= 1500.0:
-		print("  [提示] 尚未达到 Sprint C 的 <1500ms 目标（已列入 v2.1 性能收债）")
+	# 门禁线：Phase 5（v2.1）性能收债目标 < 800ms（已由通行掩码泛洪 / 权重缓存 /
+	# 地面物资索引 / 任务去重索引 / 结果灌木索引共同达成）。
+	_check("仿真：1000 tick < 800ms（Phase 5 KPI）", ms < 800.0)
+	if ms >= 800.0:
+		print("  [失败] 未达到 Phase 5 的 <800ms 性能 KPI（当前 %.1f ms）" % ms)
 
 	# Dirty-Set 增量包体（稳态：只发动态实体 + 本周期变更；事件游标与 Session 一致）
 	var client = W.from_dict(w.to_dict())

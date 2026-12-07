@@ -17,6 +17,8 @@ const Tooltip := preload("res://scripts/ui/tooltip.gd")
 const TradeWindow := preload("res://scripts/ui/trade_window.gd")
 const FactionWindow := preload("res://scripts/ui/faction_window.gd")
 const ExpeditionWindow := preload("res://scripts/ui/expedition_window.gd")
+const WorldMapWindow := preload("res://scripts/ui/world_map_window.gd")
+const ChoiceDialog := preload("res://scripts/ui/choice_dialog.gd")
 const StatsWindow := preload("res://scripts/ui/stats_window.gd")
 const Minimap := preload("res://scripts/ui/minimap.gd")
 const HelpOverlay := preload("res://scripts/ui/help_overlay.gd")
@@ -75,6 +77,8 @@ var tooltip = null
 var trade_win = null
 var faction_window = null
 var expedition_window = null
+var world_map_window = null
+var choice_dialog = null
 var stats_window = null
 var minimap = null
 var help_overlay = null
@@ -133,6 +137,12 @@ func _ready() -> void:
 	expedition_window = ExpeditionWindow.new()
 	expedition_window.hud = self
 	root.add_child(expedition_window)
+	world_map_window = WorldMapWindow.new()
+	world_map_window.hud = self
+	root.add_child(world_map_window)
+	choice_dialog = ChoiceDialog.new()
+	choice_dialog.hud = self
+	root.add_child(choice_dialog)
 	stats_window = StatsWindow.new()
 	stats_window.hud = self
 	root.add_child(stats_window)
@@ -440,7 +450,7 @@ func _build_bar(root: Control) -> void:
 	menus.add_child(TU.btn("物资", func() -> void: items_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("研究", func() -> void: research_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("外交", func() -> void: faction_window.toggle(), Vector2(60, 34)))
-	menus.add_child(TU.btn("远征", func() -> void: expedition_window.toggle(), Vector2(60, 34)))
+	menus.add_child(TU.btn("远征", func() -> void: world_map_window.toggle(), Vector2(60, 34)))
 	menus.add_child(TU.btn("统计", func() -> void: stats_window.toggle(), Vector2(60, 34)))
 	_build_anchor = TU.btn("建造 ▾", func() -> void: _toggle_popup(build_popup, _build_anchor), Vector2(72, 34))
 	menus.add_child(_build_anchor)
@@ -825,6 +835,13 @@ func _process(delta: float) -> void:
 	var w = Session.world
 	if w == null:
 		return
+	# Phase 5：分支叙事事件（遗迹抉择等）逐条弹出，无待决事件时自动收起
+	if choice_dialog != null:
+		var nc = w.next_choice()
+		if nc != null:
+			choice_dialog.present(nc)
+		elif choice_dialog.visible:
+			choice_dialog.dismiss()
 	_info_timer -= delta
 	clock_label.text = "第%d天 %s" % [w.day(), w.clock_text()]
 	weather_label.text = "🌧 雨" if w.weather == "rain" else ""
@@ -997,6 +1014,16 @@ func _info_pawn(p) -> void:
 	var is_col: bool = int(p.faction) == 0
 	var title: String = ("★ 总督 " if p.governor else "") + str(p.pname)
 	info_box.add_child(TU.title(title, 19))
+	# Phase 5：牢房里的俘虏状态与狱政操作
+	if not is_col and Session.world != null and Session.world.captives.has(int(p.id)):
+		info_box.add_child(TU.label("囚犯：关在牢房里，每日接受劝降（也可直接放走）", 12, TU.COL_WARN))
+		var prow := TU.hbox(6)
+		var cpid := int(p.id)
+		prow.add_child(TU.btn("劝降", func() -> void:
+			Session.request_command({"op": "recruit", "id": cpid}), Vector2(84, 26)))
+		prow.add_child(TU.btn("放走", func() -> void:
+			Session.request_command({"op": "release", "id": cpid}), Vector2(84, 26)))
+		info_box.add_child(prow)
 	info_box.add_child(TU.label("%s · %d岁 · %s · 生命 %d/%d" % [
 		"男" if p.gender == "m" else "女", p.age,
 		"总督" if p.governor else str(p.title), int(ceil(p.hp)), int(p.max_hp)], 13))
@@ -1048,9 +1075,16 @@ func _info_pawn(p) -> void:
 			var pname: String = str(Health.PART_NAMES.get(str(ml_part), str(ml_part)))
 			var pid_s := int(p.id)
 			var part_s := str(ml_part)
-			srow.add_child(TU.btn("安装" + pname + "义肢", func() -> void:
-				Session.request_command({"op": "surgery", "pawn": pid_s, "part": part_s}),
-				Vector2(124, 26)))
+			var queued_part: String = ""
+			if Session.world != null:
+				queued_part = str(Session.world.surgery_order_part(int(p.id)))
+			if queued_part == part_s:
+				# Phase 5：手术已改为「医师到手术台施工」，这里显示排队状态
+				srow.add_child(TU.label("已排定手术，等待医师…", 12, TU.COL_WARN))
+			else:
+				srow.add_child(TU.btn("安装" + pname + "义肢", func() -> void:
+					Session.request_command({"op": "surgery", "pawn": pid_s, "part": part_s}),
+					Vector2(124, 26)))
 		info_box.add_child(srow)
 	# 交情：挚友与不和（仅殖民者）
 	var best_f: Array = []

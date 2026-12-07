@@ -197,6 +197,9 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 							Session.request_command({"op": "recruit", "id": int(target.id)}))
 						_item("放走俘虏（宽厚待人）", func() -> void:
 							Session.request_command({"op": "release", "id": int(target.id)}))
+						# Phase 5：真实牢房——押进封闭房间里的囚床
+						_item("押入牢房（需要囚床）", func() -> void:
+							Session.request_command({"op": "escort", "id": int(target.id)}))
 					_item("征召并攻击", func() -> void:
 						var ids: Array = []
 						for pid in w.colonists:
@@ -290,6 +293,14 @@ func open(target, screen_pos: Vector2, cell := Vector2i(-1, -1)) -> void:
 						for cp in sel_cols:
 							_item("把这张床指派给 " + str(cp.pname), func() -> void:
 								Session.request_command({"op": "assign_bed", "pawn": int(cp.id), "bed": int(target.id)}))
+					# Phase 5：囚床（牢房）标记
+					if bed_target:
+						if w.is_prison_bed(int(target.id)):
+							_item("取消囚床", func() -> void:
+								Session.request_command({"op": "prison_bed", "bed": int(target.id), "on": false}))
+						else:
+							_item("设为囚床（关押俘虏）", func() -> void:
+								Session.request_command({"op": "prison_bed", "bed": int(target.id), "on": true}))
 					if w.decon_des.has(int(target.id)):
 						_item("取消拆除", func() -> void:
 							Session.request_command({"op": "decon", "ids": [int(target.id)], "on": false}))

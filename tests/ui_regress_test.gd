@@ -283,6 +283,41 @@ func _initialize() -> void:
 			await process_frame
 	for i in 4:
 		await process_frame
+	# ---------- Phase 5：世界大地图与抉择弹窗 ----------
+	var wm = main.hud.world_map_window
+	_check(wm != null, "大地图：窗口未创建")
+	if wm != null:
+		wm.toggle()
+		await process_frame
+		await process_frame
+		_check(wm.visible, "大地图：打开后应可见")
+		_check(wm.node_btns.size() == 5, "大地图：应有 5 个目的地节点（实际 %d）" % wm.node_btns.size())
+		_check(wm.lines.size() == 5, "大地图：应有 5 条连线（实际 %d）" % wm.lines.size())
+		var mr: Rect2 = wm.panel.get_global_rect()
+		_check(mr.position.x >= -1.0 and mr.end.x <= vp.x + 1.0
+			and mr.position.y >= -1.0 and mr.end.y <= vp.y + 1.0,
+			"大地图：浮窗越界 %s" % str(mr))
+		wm.close_win()
+		for i in 3:
+			await process_frame
+	# 抉择弹窗：主机推入一条待决事件后，HUD 应自动弹出
+	var w0 = s.world
+	if w0 != null:
+		w0.push_choice("test", "测试抉择", "这是一个用于回归测试的抉择。",
+			[{"key": "a", "text": "选项 A"}, {"key": "b", "text": "选项 B"}])
+		for i in 6:
+			await process_frame
+		var cd = main.hud.choice_dialog
+		_check(cd != null and cd.visible, "抉择：有待决事件时应自动弹窗")
+		if cd != null:
+			_check(cd.opt_box.get_child_count() == 2, "抉择：选项按钮数量不符（%d）"
+				% cd.opt_box.get_child_count())
+			cd.dismiss()
+		while not w0.pending_choices.is_empty():
+			w0.drop_choice(int(w0.pending_choices[0].id))
+		for i in 4:
+			await process_frame
+		_check(w0.pending_choices.is_empty(), "抉择：清理后不应残留待决事件")
 	_report()
 
 func _report() -> void:

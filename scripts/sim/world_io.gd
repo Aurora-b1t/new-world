@@ -82,6 +82,19 @@ static func to_dict(w) -> Dictionary:
 	var decon: Array = []
 	for id in w.decon_des:
 		decon.append(id)
+	# Phase 5：牢房（囚床/俘虏/押送令）与术后任务随存档保留
+	var prison_b: Array = []
+	for id in w.prison_beds:
+		prison_b.append(int(id))
+	var caps: Array = []
+	for id in w.captives:
+		caps.append(int(id))
+	var escorts: Array = []
+	for id in w.escort_orders:
+		escorts.append([int(id), int(w.escort_orders[id])])
+	var surg: Array = []
+	for id in w.surgery_orders:
+		surg.append([int(id), str(w.surgery_orders[id].get("part", ""))])
 	# 餐桌占用座位随存档/快照保留
 	var table_users: Array = []
 	for e in w.entities.values():
@@ -97,6 +110,7 @@ static func to_dict(w) -> Dictionary:
 		"hunt": hunt, "decon": decon, "tu": table_users,
 		"pz": past, "aa": area, "shel": 1 if w.shelter else 0, "fs": fishes, "fcd": fcd, "fr": fired,
 		"td": tames, "sd": slaughters, "ba": w.breed_at,
+		"pb": prison_b, "cap": caps, "esc": escorts, "surg": surg,
 		"dir": w.director, "log": w.events_log.slice(maxi(0, w.events_log.size() - 40)),
 		"evseq": w.ev_seq, "over": w.over, "we": w.weather, "wu": w.weather_until,
 		"se": w.season, "su": w.season_until,
@@ -193,6 +207,15 @@ static func from_dict(d: Dictionary):
 		w.tame_des[int(id)] = true
 	for id in d.get("sd", []):
 		w.slaughter_des[int(id)] = true
+	# Phase 5：牢房与术后任务（旧档没有这些字段 → 保持空）
+	for id in d.get("pb", []):
+		w.prison_beds[int(id)] = true
+	for id in d.get("cap", []):
+		w.captives[int(id)] = true
+	for pair in d.get("esc", []):
+		w.escort_orders[int(pair[0])] = int(pair[1])
+	for pair2 in d.get("surg", []):
+		w.surgery_orders[int(pair2[0])] = {"part": str(pair2[1])}
 	for sp in d.get("ba", {}):
 		w.breed_at[str(sp)] = int(d.ba[sp])
 	for key in d.farm:
