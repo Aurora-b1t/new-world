@@ -72,6 +72,30 @@ godot --headless --path . -s tests/check_assets.gd
 * 只想换画风 → 只放 PNG，不必写 `mod.json`；
 * 新增物品/建筑 → 先在 `data/*.json` 里加键与精灵名，再把对应 `<key>.png` 放进覆盖目录；
 * 联机时美术覆盖**不需要**两端一致（只影响显示），但数据 Mod 必须一致。
+## 整张图集替换（v2.3 起，含地形/地板）
+
+逐键覆盖只作用于**实体/建筑/作物/特效**；地形与地板走的是 `TileMapLayer` 图块，
+单个键的 PNG 无法替换。要连地形一起换，就用**整张图集**：
+
+1. 复制 `assets/sprites/atlas.png` 作为画布（512×352，16 列 × 11 行，每格 32×32）；
+2. 按 `assets/sprites/atlas.json` 的坐标重绘任意格子（保持排版不变）；
+3. 保存为：
+   * `user://assets/override/atlas.png`（玩家/Mod，优先）
+   * 或 `res://assets/override/atlas.png`（随包发布）
+4. 重启游戏：基础图集、地形/地板、实体与 HUD 建造图标都会用你的图集。
+
+规则与排查：
+
+| 情况 | 行为 |
+|---|---|
+| 尺寸与内置一致（512×352） | 整体替换，`resolve_atlas()` 返回覆盖图集 |
+| 尺寸不一致 | **整体拒绝**并记录错误（TileMap 图块坐标会错位），回退内置图集 |
+| 同时存在逐键覆盖 | 逐键覆盖优先于整张图集（用于微调个别图块） |
+| 排版与原图不同 | 能显示，但 `atlas.json` 的坐标映射仍是原排版，会错位——必须保持排版 |
+
+校验：`godot --headless --path . -s tests/check_assets.gd` 会打印
+`CHECK_ASSETS_OVERRIDE 使用整张替换图集：<路径>`，尺寸不符会直接判失败。
+
 ## 角色分层素材（v2.2 起）
 
 殖民者不再是单张整身图，而是 5 个图层叠放（body → clothes → head → hair → hat），

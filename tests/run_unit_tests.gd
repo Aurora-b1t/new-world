@@ -1792,6 +1792,29 @@ func _test_sprite_override() -> void:
 	SO.reload()
 	_check("覆盖：删除文件后不再生效", not SO.has(test_key) and SO.count() == base_count)
 
+	# ---- 整张图集替换（含地形/地板 TileMap 图块）----
+	var base_img := Image.load_from_file(ProjectSettings.globalize_path("res://assets/sprites/atlas.png"))
+	var atlas_path := "%s/atlas.png" % dir
+	var tinted: Image = base_img.duplicate()
+	tinted.set_pixel(0, 0, Color(1, 0, 1, 1))
+	tinted.save_png(atlas_path)
+	SO.reload()
+	_check("覆盖：整张图集可被替换", SO.has_full_atlas() and SO.full_atlas() != null)
+	var gv2 = load("res://scripts/render/game_view.gd").new()
+	_check("覆盖：resolve_atlas 使用整张替换图集", gv2.resolve_atlas() == SO.full_atlas())
+	gv2.free()
+	# 尺寸不符必须拒绝（否则 TileMap 图块坐标会错位）
+	var small := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	small.fill(Color(1, 0, 0, 1))
+	small.save_png(atlas_path)
+	SO.reload()
+	_check("覆盖：尺寸不符的整张图集被拒绝",
+		not SO.has_full_atlas() and not (SO.errors as Array).is_empty())
+	DirAccess.remove_absolute(atlas_path)
+	SO.reload()
+	_check("覆盖：删除整张图集后回退内置图集", not SO.has_full_atlas())
+	_check("覆盖：回退后扫描错误清空", (SO.errors as Array).is_empty())
+
 # ---------------------------------------------------------------- Phase 6：角色分层外观
 func _test_pawn_layers() -> void:
 	var PL = load("res://scripts/render/pawn_look.gd")

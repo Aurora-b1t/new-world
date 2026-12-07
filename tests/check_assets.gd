@@ -89,6 +89,12 @@ func _initialize() -> void:
 	for ov_key in SO.keys():
 		_check(atlas.has(str(ov_key)), "覆盖图的键 %s 不在图集（拼写错误或旧键）" % str(ov_key))
 	print("CHECK_ASSETS_OVERRIDE 覆盖图 %d 张（res:// 与 user://）" % SO.count())
+	# Phase 6：整张图集替换（含地形/地板）——尺寸必须与内置一致，否则会整体拒绝
+	if SO.has_full_atlas():
+		var base_atlas_tex: Texture2D = load("res://assets/sprites/atlas.png")
+		_check(SO.full_atlas().get_size() == base_atlas_tex.get_size(),
+			"整张覆盖图集尺寸与内置图集不一致")
+		print("CHECK_ASSETS_OVERRIDE 使用整张替换图集：", SO.full_atlas_source())
 
 	# 1g) Sprint C：这 12 个曾复用其它图块的物件必须有专属唯一图块
 	var unique_ids := ["work_clothes", "leather_coat", "leather_armor", "iron_breastplate",

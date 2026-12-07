@@ -51,6 +51,15 @@ var light_tex: GradientTexture2D
 var hover_entity = null
 var rain: CPUParticles2D = null
 
+## 解析基础图集（Phase 6）：若覆盖目录提供尺寸一致的整张 atlas.png，则整体替换，
+## 这样地形/地板等 TileMapLayer 图块也能被手绘图集覆盖。
+func resolve_atlas() -> Texture2D:
+	var base: Texture2D = load("res://assets/sprites/atlas.png")
+	var ov: Texture2D = SpriteOverride.full_atlas()
+	if ov != null and base != null and ov.get_size() == base.get_size():
+		return ov
+	return base
+
 ## 解析一个精灵键的绘制帧（Phase 6 外部像素覆盖）：
 ## 优先 user://assets/override/<key>.png，其次 res://assets/override/<key>.png，
 ## 最后回退程序化图集。返回 {tex, region, scale, override}。
@@ -73,7 +82,7 @@ func draw_sprite(ci: CanvasItem, key: String, dest: Rect2, mod := Color.WHITE) -
 	ci.draw_texture_rect_region(fr.tex, dest, fr.region, mod)
 func _ready() -> void:
 	SpriteOverride.reload()
-	atlas_tex = load("res://assets/sprites/atlas.png")
+	atlas_tex = resolve_atlas()
 	var data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/sprites/atlas.json"))
 	for k in data:
 		atlas_map[k] = Rect2(float(data[k][0]) * TILE, float(data[k][1]) * TILE, TILE, TILE)

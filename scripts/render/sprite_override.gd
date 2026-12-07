@@ -18,6 +18,11 @@ static var _user: Dictionary = {}
 static var _res: Dictionary = {}
 static var _scanned := false
 static var errors: Array = []
+## 整张图集替换（user://assets/override/atlas.png 或 res://assets/override/atlas.png）：
+## 用于一次性替换全部图块（含地形/地板 TileMap 图块），要求与原图集尺寸、排版一致。
+static var _full_atlas: Texture2D = null
+static var _full_atlas_src := ""
+const ATLAS_KEY := "atlas"
 
 ## 重新扫描两个覆盖目录（启动时调用一次；Mod 热加载/测试里可再调）
 static func reload() -> void:
@@ -25,8 +30,11 @@ static func reload() -> void:
 	errors.clear()
 	_user = {}
 	_res = {}
+	_full_atlas = null
+	_full_atlas_src = ""
 	_scan_dir(USER_DIR, _user, false)
 	_scan_dir(RES_DIR, _res, true)
+	_load_full_atlas()
 
 static func ensure() -> void:
 	if not _scanned:
@@ -41,13 +49,47 @@ static func _scan_dir(dir_path: String, out: Dictionary, is_res: bool) -> void:
 	while entry != "":
 		if not dir.current_is_dir() and entry.to_lower().ends_with(".png"):
 			var key := entry.get_basename()
-			var tex := _load_tex("%s/%s" % [dir_path, entry], is_res)
-			if tex == null:
-				errors.append("覆盖图加载失败：%s/%s" % [dir_path, entry])
-			else:
-				out[key] = tex
+			# 整张图集（atlas.png）由 _load_full_atlas 单独处理，不作为单键覆盖
+			if key != ATLAS_KEY:
+				var tex := _load_tex("%s/%s" % [dir_path, entry], is_res)
+				if tex == null:
+					errors.append("覆盖图加载失败：%s/%s" % [dir_path, entry])
+				else:
+					out[key] = tex
 		entry = dir.get_next()
 	dir.list_dir_end()
+
+## 整张图集：用户目录优先，其次资源目录；尺寸必须与内置图集一致才采用
+static func _load_full_atlas() -> void:
+	var base: Texture2D = load("res://assets/sprites/atlas.png")
+	var base_sz: Vector2 = base.get_size() if base != null else Vector2.ZERO
+	for pair in [[USER_DIR, false], [RES_DIR, true]]:
+		var path := "%s/%s.png" % [pair[0], ATLAS_KEY]
+		if not FileAccess.file_exists(path):
+			continue
+		var tex := _load_tex(path, bool(pair[1]))
+		if tex == null:
+			errors.append("整张图集加载失败：%s" % path)
+			return
+		if tex.get_size() != base_sz:
+			errors.append("整张图集尺寸不符：%s 为 %s，内置为 %s" % [path, str(tex.get_size()), str(base_sz)])
+			return
+		_full_atlas = tex
+		_full_atlas_src = path
+		return
+
+## 整张替换图集（没有则 null）
+static func full_atlas() -> Texture2D:
+	ensure()
+	return _full_atlas
+
+static func full_atlas_source() -> String:
+	ensure()
+	return _full_atlas_src
+
+static func has_full_atlas() -> bool:
+	ensure()
+	return _full_atlas != null
 
 static func _load_tex(path: String, is_res: bool) -> Texture2D:
 	# res:// 下的 PNG 通常已被导入，直接 load 最省事；导入缓存缺失时回退到原图读取
@@ -97,4 +139,6 @@ static func clear_cache() -> void:
 	_scanned = false
 	_user = {}
 	_res = {}
+	_full_atlas = null
+	_full_atlas_src = ""
 	errors.clear()
