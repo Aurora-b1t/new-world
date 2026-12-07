@@ -2222,6 +2222,9 @@ func _test_v24_recipes() -> void:
 		D.ITEMS.has("fish_soup") and int(D.ITEMS["fish_soup"].nutrition) == 70)
 	_check("新食谱：烤炉已定义并可加工",
 		D.BUILDINGS.has("bake_oven") and bool(D.BUILDINGS["bake_oven"].get("craft", false)))
+	_check("新食谱：未研究烘烤技艺时配方不可用",
+		not w.recipes_for_bld("bake_oven").has("bake_bread"))
+	w.research_done.append("s_bake")
 	var oven = w.spawn_building("bake_oven", w.find_nearby_passable(w.home + Vector2i(2, 3), 3), true)
 	_check("新食谱：烤炉可建造", oven != null and oven.state == "ok")
 	var rl: Array = w.recipes_for_bld("bake_oven")

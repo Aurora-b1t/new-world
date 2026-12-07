@@ -63,7 +63,8 @@
     "passable": false,
     "sight": false,
     "craft": true,
-    "work": 6.0
+    "work": 6.0,
+    "tech": "s_bake"
   },
   "stove": {
     "name": "灶台",

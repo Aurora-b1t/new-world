@@ -133,7 +133,7 @@ const DEF_BUILDINGS := {
 	"door_wood": {"name": "木门", "cost": {"wood": 4}, "hp": 110, "passable": false, "sight": true, "door": true, "work": 4.0},
 	"bed": {"name": "床铺", "cost": {"wood": 6}, "hp": 60, "passable": true, "sight": false, "bed": true, "work": 3.5},
 	"campfire": {"name": "篝火", "cost": {"wood": 4}, "hp": 40, "passable": true, "sight": false, "cook": 1.0, "light": 1, "work": 2.5},
-	"bake_oven": {"name": "烤炉", "cost": {"stone": 8, "wood": 4}, "hp": 90, "passable": false, "sight": false, "craft": true, "work": 6.0},
+	"bake_oven": {"name": "烤炉", "cost": {"stone": 8, "wood": 4}, "hp": 90, "passable": false, "sight": false, "craft": true, "work": 6.0, "tech": "s_bake"},
 	"stove": {"name": "灶台", "cost": {"wood": 8, "stone": 4}, "hp": 80, "passable": false, "sight": false, "cook": 1.6, "light": 1, "work": 6.0},
 	"torch": {"name": "火把", "cost": {"wood": 2}, "hp": 30, "passable": true, "sight": false, "light": 1, "work": 1.2},
 	"table": {"name": "餐桌", "cost": {"wood": 5}, "hp": 50, "passable": true, "sight": false, "dine": true, "seats": 2, "work": 3.0},
@@ -208,6 +208,7 @@ const DEF_RECIPES := {
 const RECIPE_TECH := {
 	"smoke": "s_smoke", "tan": "s_tan", "clothes": "s_tan",
 	"leather_coat": "s_tan", "leather_armor": "s_tan",
+	"bake_bread": "s_bake", "fish_soup": "s_bake",
 	"apothecary": "m_apoth", "forge_sword": "i_forge", "forge_crossbow": "i_forge",
 	"forge_arquebus": "i_powder", "forge_breastplate": "i_forge", "forge_morion": "i_forge",
 }
@@ -294,6 +295,8 @@ const DEF_RESEARCH := {
 		"desc": "解锁熏制台：生肉熏成熏肉，更耐存放、吃着也香"},
 	"s_tan": {"name": "制皮术", "branch": "survival", "cost": 120.0, "req": ["s_smoke"],
 		"desc": "解锁制皮架：兽皮鞣成皮革，还可缝制新衣鼓舞士气"},
+	"s_bake": {"name": "烘烤技艺", "branch": "survival", "cost": 140.0, "req": ["s_smoke"],
+		"desc": "解锁烤炉：玉米烤成玉米饼、鲜鱼煮成鱼汤，耐放又顶饱"},
 	"s_fish": {"name": "捕鱼", "branch": "survival", "cost": 80.0, "req": [],
 		"desc": "在池塘边结网捕鱼，圈定水面即可获得稳定的渔获"},
 	"b_light": {"name": "火盆", "branch": "build", "cost": 100.0, "req": [],

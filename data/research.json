@@ -15,6 +15,15 @@
     ],
     "desc": "解锁制皮架：兽皮鞣成皮革，还可缝制新衣鼓舞士气"
   },
+  "s_bake": {
+    "name": "烘烤技艺",
+    "branch": "survival",
+    "cost": 140.0,
+    "req": [
+      "s_smoke"
+    ],
+    "desc": "解锁烤炉：玉米烤成玉米饼、鲜鱼煮成鱼汤，耐放又顶饱"
+  },
   "s_fish": {
     "name": "捕鱼",
     "branch": "survival",
