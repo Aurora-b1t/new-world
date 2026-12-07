@@ -405,7 +405,11 @@ func _rebuild_prison(w) -> void:
 			Session.request_command({"op": "recruit", "id": id_i}), Vector2(72, 26)))
 		row.add_child(TU.btn("放走", func() -> void:
 			Session.request_command({"op": "release", "id": id_i}), Vector2(72, 26)))
-		row.add_child(TU.label("每日喂食与劝降；牢房不封闭会越狱", 11, TU.COL_TEXT_DIM))
+		row.add_child(TU.btn("审讯", func() -> void:
+			Session.request_command({"op": "interrogate", "id": id_i}), Vector2(66, 26)))
+		row.add_child(TU.btn("赎金", func() -> void:
+			Session.request_command({"op": "ransom", "id": id_i}), Vector2(66, 26)))
+		row.add_child(TU.label("每日喂食/劝降；审讯每日一次；牢房不封闭会越狱", 11, TU.COL_TEXT_DIM))
 
 func _update_rows(w) -> void:
 	for pid in rows.keys():

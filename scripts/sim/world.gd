@@ -2950,6 +2950,12 @@ func clear_prison_bed(pawn_id: int) -> void:
 func convert_prisoner(pr, helper = null) -> void:
 	WorldPrison.convert_prisoner(self, pr, helper)
 
+func interrogate_captive(pr_id: int) -> bool:
+	return WorldPrison.interrogate(self, pr_id)
+
+func ransom_captive(pr_id: int) -> bool:
+	return WorldPrison.ransom(self, pr_id)
+
 func find_free_prison_bed():
 	return WorldPrison.find_free_prison_bed(self)
 

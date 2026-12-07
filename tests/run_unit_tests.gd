@@ -62,6 +62,7 @@ func _initialize() -> void:
 	_test_join_history()
 	_test_new_minor_events()
 	_test_v24_recipes()
+	_test_prison_interactions()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2246,3 +2247,48 @@ func _test_v24_recipes() -> void:
 		if str(b2.txt) == "喝到热鱼汤":
 			soup_mood = true
 	_check("新食谱：鱼汤写入心情增益", soup_mood)
+# ---------------------------------------------------------------- v2.4：俘虏交互（审讯/赎金/喂食）
+func _test_prison_interactions() -> void:
+	var w = _mk_world(8101)
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var pr = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(4, 0), 3), 0)
+	w.adopt_entity(pr)
+	pr.downed = true
+	w.captives[int(pr.id)] = true
+	var other = w.entities[w.colonists[0]]
+	_check("俘虏：非俘虏无法审讯", not w.interrogate_captive(int(other.id)))
+	# 审讯：多次尝试至少有一次产出研究点；之后进入冷却
+	var before_done: int = w.research_done.size()
+	var before_prog := 0.0
+	for k in w.research_prog:
+		before_prog += float(w.research_prog[k])
+	var got_intel := false
+	for i in 12:
+		pr.set_meta("interro_until", 0)
+		w.interrogate_captive(int(pr.id))
+		var now_prog := 0.0
+		for k2 in w.research_prog:
+			now_prog += float(w.research_prog[k2])
+		if now_prog != before_prog or w.research_done.size() != before_done:
+			got_intel = true
+	_check("俘虏：审讯可获得研究点", got_intel)
+	_check("俘虏：审讯有每日冷却", not w.interrogate_captive(int(pr.id)))
+	# 赎金：放人并拿到黄金
+	var gold0: int = w.count_item("gold")
+	var pid: int = int(pr.id)
+	_check("俘虏：赎金释放成功", w.ransom_captive(pid))
+	_check("俘虏：赎金增加黄金", w.count_item("gold") >= gold0 + 6)
+	_check("俘虏：赎金后不再关押", not w.captives.has(pid) and not w.entities.has(pid))
+	_check("俘虏：非俘虏无法换赎金", not w.ransom_captive(pid))
+	# 喂食：没有炖菜时可用玉米饼续命
+	var pr2 = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(-4, 0), 3), 0)
+	w.adopt_entity(pr2)
+	pr2.downed = true
+	w.captives[int(pr2.id)] = true
+	w.remove_items("meal", 999)
+	w.remove_items("corn_bread", 999)
+	w.remove_items("fish_soup", 999)
+	w.add_item("corn_bread", 2, w.find_nearby_passable(pr2.cell, 2))
+	pr2.hp = 30.0
+	w._tick_prison()
+	_check("俘虏：没有炖菜时可用玉米饼喂食", float(pr2.hp) > 30.0)

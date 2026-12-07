@@ -235,6 +235,10 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					w.apply_mood_buff(helper, "劝降失败", -2.0, 0.3)
 					w.push_event("%s 试图劝降袭击者，但对方拒绝了。" % helper.display_name(),
 						"info", false)
+		"interrogate":
+			w.interrogate_captive(int(cmd.get("id", 0)))
+		"ransom":
+			w.ransom_captive(int(cmd.get("id", 0)))
 		"release":
 			var r2 = w.entities.get(int(cmd.get("id", 0)))
 			if r2 != null and r2.etype == "pawn" and int(r2.faction) == 1 \

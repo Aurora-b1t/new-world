@@ -351,7 +351,7 @@ func _initialize() -> void:
 				if bc is Button:
 					has_buttons += 1
 	_check(has_captive, "牢房区：在押俘虏应出现在人物管理窗口")
-	_check(has_buttons >= 2, "牢房区：俘虏行应有劝降/放走按钮（实际 %d）" % has_buttons)
+	_check(has_buttons >= 4, "牢房区：俘虏行应有劝降/放走/审讯/赎金按钮（实际 %d）" % has_buttons)
 	w5.captives.erase(int(rd.id))
 	w5.remove_entity(rd)
 	cw.refresh()

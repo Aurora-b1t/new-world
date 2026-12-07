@@ -98,15 +98,22 @@ static func _tick_prison(w) -> void:
 		var c = w.entities.get(int(cid))
 		if c != null and not c.dead and not c.downed:
 			best_social = maxi(best_social, int(c.skill("intellect")))
-	var food_ok: bool = w.meals_count() > 0
+	var food_ok: bool = w.count_item("meal") + w.count_item("corn_bread") + w.count_item("fish_soup") > 0
 	for pid in w.captives.keys():
 		var pr = w.entities.get(int(pid))
 		if pr == null or pr.dead or int(pr.faction) != 1:
 			w.clear_prison_bed(int(pid))
 			continue
-		# ① 喂食：有炖菜就从仓库取一份；没有则挨饿掉血
-		if food_ok and w.remove_items("meal", 1):
-			pr.hp = minf(pr.max_hp, float(pr.hp) + 8.0)
+		# ① 喂食：炖菜/玉米饼/鱼汤都行；没有则挨饿掉血
+		var fed_item := ""
+		if food_ok:
+			for it in ["meal", "corn_bread", "fish_soup"]:
+				if w.remove_items(str(it), 1):
+					fed_item = str(it)
+					break
+		if fed_item != "":
+			var nut: float = float(Defs.ITEMS.get(fed_item, {}).get("nutrition", 40))
+			pr.hp = minf(pr.max_hp, float(pr.hp) + maxf(6.0, nut * 0.12))
 			pr.hunger = minf(100.0, float(pr.hunger) + 60.0)
 		else:
 			pr.hunger = maxf(0.0, float(pr.hunger) - 40.0)
@@ -127,6 +134,52 @@ static func _tick_prison(w) -> void:
 			pr.leaving = true
 			pr.order_cell = w.nearest_edge_cell(pr.cell)
 			w.push_event("牢房不封闭，俘虏「%s」越狱逃走了！" % str(pr.pname), "danger")
+
+## 审讯（v2.4）：从俘虏口中撬出情报，转化为研究点；每名俘虏一天只能审一次
+static func interrogate(w, pr_id: int) -> bool:
+	var pr = w.entities.get(int(pr_id))
+	if pr == null or pr.dead or not w.captives.has(int(pr_id)):
+		w.push_event("只有牢里的俘虏才能审讯。", "warn", false)
+		return false
+	if int(w.t) < int(pr.get_meta("interro_until", 0)):
+		w.push_event("「%s」刚被审讯过，先让他缓一缓。" % str(pr.pname), "warn", false)
+		return false
+	pr.set_meta("interro_until", int(w.t) + int(w.DAY_TICKS))
+	var best := 0
+	for cid in w.colonists:
+		var c = w.entities.get(int(cid))
+		if c != null and not c.dead and not c.downed:
+			best = maxi(best, int(c.skill("intellect")))
+	var chance: float = clampf(0.45 + 0.05 * float(best), 0.45, 0.85)
+	if w.rng.randf() > chance:
+		w.push_event("俘虏「%s」咬紧牙关，什么也不肯说。" % str(pr.pname), "warn", false)
+		return true
+	var pts: float = w.rng.randf_range(12.0, 24.0)
+	w.add_research_points(pts)
+	if str(pr.faction_id) != "":
+		Factions.add_rel(w, str(pr.faction_id), -1.0, "审讯俘虏")
+	w.push_event("审讯有收获：俘虏「%s」供出了部落的见闻（研究点 +%d）。"
+		% [str(pr.pname), int(pts)], "info")
+	return true
+
+## 赎金释放（v2.4）：向俘虏所属部落索要赎金后放人（比白放更划算，但归化机会没了）
+static func ransom(w, pr_id: int) -> bool:
+	var pr = w.entities.get(int(pr_id))
+	if pr == null or pr.dead or not w.captives.has(int(pr_id)):
+		w.push_event("只有牢里的俘虏才能换赎金。", "warn", false)
+		return false
+	var amount: int = clampi(6 + int(pr.skill("melee")) + int(pr.skill("shooting")), 6, 18)
+	var at: Vector2i = w.find_nearby_passable(pr.cell, 2)
+	if at == Vector2i(-1, -1):
+		at = w.home
+	w.add_item("gold", amount, at)
+	if str(pr.faction_id) != "":
+		Factions.add_rel(w, str(pr.faction_id), 2.0, "释放俘虏")
+	var pname_s: String = str(pr.pname)
+	w.clear_prison_bed(int(pr.id))
+	w.despawn_raider(pr)
+	w.push_event("殖民地收下 %d 金赎金，放回了俘虏「%s」。" % [amount, pname_s], "info")
+	return true
 
 # ---------------------------------------------------------------- 分支叙事事件（Phase 5）
 ## 待玩家抉择的事件（遗迹探索等）：UI 弹出选项，玩家选择后由 world_ops 的 choose 指令结算。
