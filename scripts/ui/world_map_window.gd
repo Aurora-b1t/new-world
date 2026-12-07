@@ -26,6 +26,8 @@ var sel := "market"
 var node_btns := {}
 var lines := {}
 var markers := {}
+var terrain_rect: TextureRect
+var terrain_tex: ImageTexture
 var _built := false
 
 func _ready() -> void:
@@ -43,6 +45,16 @@ func _ready() -> void:
 	bg.add_theme_stylebox_override("panel", sb)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	map_area.add_child(bg)
+	# v2.4：地形底图（按真实地图采样成羊皮纸风格色块，远征节点叠在其上）
+	terrain_rect = TextureRect.new()
+	terrain_rect.position = Vector2.ZERO
+	terrain_rect.size = MAP_SIZE
+	terrain_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	terrain_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	terrain_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	terrain_rect.modulate = Color(1.0, 0.97, 0.86, 0.62)
+	terrain_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_area.add_child(terrain_rect)
 	content.add_child(map_area)
 	_build_map()
 	detail_l = TU.label("", 12, TU.COL_TEXT_DIM)
@@ -103,6 +115,7 @@ func refresh() -> void:
 	if w == null:
 		close_win()
 		return
+	_redraw_terrain(w)
 	var pack: int = Caravan.pack_animals(w)
 	for id in Caravan.DEST_ORDER:
 		var d: Dictionary = Caravan.DESTS.get(str(id), {})
@@ -135,6 +148,40 @@ func refresh() -> void:
 		str(dsel.get("name", sel)), str(dsel.get("desc", "")), int(dsel.get("days", 2)),
 		int(float(dsel.get("risk", 0.0)) * 100.0), "、".join(loot_parts), extra,
 		"　驮畜随行：%d 头（负重 +%d）" % [pack, pack * 4] if pack > 0 else ""]
+
+## 把殖民地的真实地形采样成小图（羊皮纸色），让世界地图有地理底图
+func _redraw_terrain(w) -> void:
+	if terrain_rect == null or w == null:
+		return
+	var mw: int = int(w.size.x)
+	var mh: int = int(w.size.y)
+	if mw <= 0 or mh <= 0:
+		return
+	var iw := 130
+	var ih := 64
+	var img := Image.create(iw, ih, false, Image.FORMAT_RGBA8)
+	for y in ih:
+		var wy: int = int(float(y) / float(ih) * float(mh))
+		wy = clampi(wy, 0, mh - 1)
+		for x in iw:
+			var wx: int = int(float(x) / float(iw) * float(mw))
+			wx = clampi(wx, 0, mw - 1)
+			var t: int = int(w.terrain[wy * mw + wx])
+			img.set_pixel(x, y, _map_color(t))
+	terrain_tex = ImageTexture.create_from_image(img)
+	terrain_rect.texture = terrain_tex
+
+func _map_color(t: int) -> Color:
+	match t:
+		Defs.T_WATER:
+			return Color(0.20, 0.31, 0.38)
+		Defs.T_ROCK:
+			return Color(0.42, 0.40, 0.35)
+		Defs.T_DIRT:
+			return Color(0.53, 0.44, 0.30)
+		Defs.T_JUNGLE:
+			return Color(0.24, 0.33, 0.21)
+	return Color(0.45, 0.51, 0.33)
 
 ## 在途远征：按行程比例把 ▲ 画在连线上（去程 0→1，回程 1→0）
 func _update_markers(w) -> void:

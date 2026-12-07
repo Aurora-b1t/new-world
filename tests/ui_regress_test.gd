@@ -296,6 +296,8 @@ func _initialize() -> void:
 		_check(wm.visible, "大地图：打开后应可见")
 		_check(wm.node_btns.size() == 5, "大地图：应有 5 个目的地节点（实际 %d）" % wm.node_btns.size())
 		_check(wm.lines.size() == 5, "大地图：应有 5 条连线（实际 %d）" % wm.lines.size())
+		_check(wm.terrain_rect != null and wm.terrain_rect.texture != null,
+			"大地图：应有地形底图")
 		var mr: Rect2 = wm.panel.get_global_rect()
 		_check(mr.position.x >= -1.0 and mr.end.x <= vp.x + 1.0
 			and mr.position.y >= -1.0 and mr.end.y <= vp.y + 1.0,
