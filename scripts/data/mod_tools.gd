@@ -23,10 +23,13 @@ static func _read_json(path: String) -> Array:
 	if not FileAccess.file_exists(path):
 		return [null, "文件不存在：%s" % path]
 	var txt := FileAccess.get_file_as_string(path)
-	var parsed = JSON.parse_string(txt)
-	if parsed == null:
-		return [null, "JSON 解析失败：%s" % path]
-	return [parsed, ""]
+	# 用 JSON 实例解析：JSON.parse_string 失败时会向 stderr 打印 ERROR，
+	# 而「故意写坏 JSON」是 Mod 校验的正当用例，不能污染门禁的 stderr 泄漏检查。
+	var j := JSON.new()
+	if j.parse(txt) != OK:
+		return [null, "JSON 解析失败：%s（第 %d 行：%s）" % [
+			path, j.get_error_line(), j.get_error_message()]]
+	return [j.data, ""]
 
 static func _deep_merge(base: Dictionary, over: Dictionary) -> Dictionary:
 	var out: Dictionary = base.duplicate(true)

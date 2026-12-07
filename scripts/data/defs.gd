@@ -500,11 +500,16 @@ static func _apply_mods() -> void:
 
 ## 读一个 JSON 并与 base 深合并；数字按 base 的类型还原（避免 60 变 60.0）
 static func _merge_json(base: Dictionary, path: String) -> Dictionary:
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if typeof(parsed) != TYPE_DICTIONARY:
-		data_errors.append("JSON 解析失败：%s" % path)
+	# 静默解析：坏 Mod 只记录到 data_errors，不向 stderr 打印引擎错误
+	var j := JSON.new()
+	if j.parse(FileAccess.get_file_as_string(path)) != OK:
+		data_errors.append("JSON 解析失败：%s（第 %d 行：%s）" % [
+			path, j.get_error_line(), j.get_error_message()])
 		return base
-	return _deep_merge(base, parsed)
+	if typeof(j.data) != TYPE_DICTIONARY:
+		data_errors.append("JSON 顶层不是对象：%s" % path)
+		return base
+	return _deep_merge(base, j.data)
 
 static func _deep_merge(base: Dictionary, over: Dictionary) -> Dictionary:
 	var out: Dictionary = base.duplicate(true)
