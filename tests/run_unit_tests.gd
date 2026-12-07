@@ -60,6 +60,7 @@ func _initialize() -> void:
 	_test_decor()
 	_test_dedicated_config()
 	_test_join_history()
+	_test_new_minor_events()
 	_test_defense()
 	_test_raider_roles()
 	_test_factions()
@@ -2179,3 +2180,33 @@ func _test_join_history() -> void:
 			sf.close()
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(settings_path))
+# ---------------------------------------------------------------- v2.4：新随机事件
+func _test_new_minor_events() -> void:
+	var w = _mk_world(7901)
+	var D = load("res://scripts/sim/director.gd")
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var p0 = w.entities[w.colonists[0]]
+	p0.hp = 40.0
+	D._hot_spring(w)
+	_check("事件：温泉恢复生命", float(p0.hp) > 40.0)
+	var hot := false
+	for b in p0.mood_buffs:
+		if str(b.txt) == "温泉沐浴":
+			hot = true
+	_check("事件：温泉写入心情增益", hot)
+	var stone0: int = w.count_item("stone")
+	D._meteor(w)
+	_check("事件：陨石带来石料", w.count_item("stone") > stone0)
+	var pop0: int = w.colonists.size()
+	D._deserter(w)
+	_check("事件：逃兵加入殖民地", w.colonists.size() == pop0 + 1)
+	# 人口上限：不再加人，改为补给
+	while w.colonists.size() < 9:
+		var rng2 := RandomNumberGenerator.new()
+		rng2.seed = 7901 + w.colonists.size()
+		w.spawn_colonist(gen.gen_data(rng2), w.find_nearby_passable(w.home + Vector2i(1, 0), 3))
+	var food0: int = w.count_item("meal") + w.count_item("wood")
+	var pop9: int = w.colonists.size()
+	D._deserter(w)
+	_check("事件：人口上限时逃兵改为补给",
+		w.colonists.size() == pop9 and w.count_item("meal") + w.count_item("wood") > food0)

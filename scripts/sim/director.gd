@@ -214,12 +214,57 @@ static func minor_event(w) -> void:
 		_supply(w)
 	elif r < trader_cut:
 		_trader(w)
-	elif r < 0.80:
+	elif r < 0.78:
 		_imperial_scout(w)
-	elif r < 0.88:
+	elif r < 0.84:
 		_herd(w)
+	elif r < 0.88:
+		_hot_spring(w)
+	elif r < 0.92:
+		_meteor(w)
+	elif r < 0.96:
+		_deserter(w)
 	else:
 		_jaguar(w)
+
+## 温泉（v2.4）：众人泡温泉，伤病缓解、心情变好
+static func _hot_spring(w) -> void:
+	var healed := 0
+	for pid in w.colonists:
+		var p = w.entities.get(int(pid))
+		if p == null or p.dead:
+			continue
+		if float(p.hp) < float(p.max_hp):
+			p.hp = minf(float(p.max_hp), float(p.hp) + 12.0)
+			healed += 1
+		w.apply_mood_buff(p, "温泉沐浴", 6.0, 1.0)
+	w.push_event("营地附近发现了一眼温泉——众人轮流泡了泡，%d 人的伤病轻了些。" % healed, "info")
+
+## 陨石（v2.4）：坠落的石料，省去一趟采石
+static func _meteor(w) -> void:
+	var c: Vector2i = w.find_nearby_passable(
+		w.home + Vector2i(w.rng.randi_range(-8, 8), w.rng.randi_range(-8, 8)), 4)
+	if c == Vector2i(-1, -1):
+		return
+	var n: int = w.rng.randi_range(8, 16)
+	w.add_item("stone", n, c)
+	w.push_event("一颗陨石砸在林间，留下了 %d 块可用的石料。" % n, "info")
+
+## 逃兵投诚（v2.4）：西班牙逃兵愿意加入；人口已满则留下补给
+static func _deserter(w) -> void:
+	if w.colonists.size() >= 9:
+		_supply(w)
+		w.push_event("一名西班牙逃兵在营地外徘徊，见这里人满为患，留下一些口粮便离开了。", "info", false)
+		return
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var c: Vector2i = w.find_nearby_passable(Vector2i(w.home.x + 5, w.home.y + 2), 4)
+	if c == Vector2i(-1, -1):
+		_supply(w)
+		return
+	var data: Dictionary = gen.gen_data(w.rng)
+	w.spawn_colonist(data, c)
+	w.apply_mood_all("新人加入", 3.0, 0.5)
+	w.push_event("一名西班牙逃兵逃进了营地，愿意留下一起开垦新大陆。", "info")
 
 ## 兽群迁徙：补充野外动物（狩猎/驯化的野源）
 static func _herd(w) -> void:
