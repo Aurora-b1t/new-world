@@ -6,7 +6,9 @@
 
 > **交付状态：v2.9.0 已收尾（2026-12-08）**——规划中的 Sprint A/B/C、Phase 4/5/6 与 v2.7–v2.9 展望条目全部完成或给出结论，
 > 门禁 762 / 582 / 106 / 271 / 375 / 31 / 4 全部通过，双进程联机、专用服务器（含只读 Web 21 项探针）与 30 日挂机验收通过。
-> 完整交付说明见 **[docs/DELIVERY_SUMMARY.md](docs/DELIVERY_SUMMARY.md)**。
+> 完整交付说明见 **[docs/DELIVERY_SUMMARY.md](docs/DELIVERY_SUMMARY.md)**；
+> 规划、逐版本记录与项目收尾见 **[docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)**（§31）、
+> **[docs/PROGRESS_REPORT.md](docs/PROGRESS_REPORT.md)** 与 **[CHANGELOG.md](CHANGELOG.md)**。
 
 ## 背景故事
 

@@ -120,9 +120,32 @@ godot --headless --path . -s tools/export_defs.gd
 - **专用服务器**：参数、存档、状态查询、监控面板、只读 Web（历史/口令）/日志镜像与 systemd 示例见 [DEDICATED_SERVER.md](DEDICATED_SERVER.md)。
 - **公网验收**：按 [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) 执行并留档。
 
-## 九、后续（可选，不在 v2.8 收尾范围）
+## 九、后续（可选，不在 v2.9 收尾范围）
 
-1. **表现**：囚车/押送队列、越狱追捕的小地图追踪、更多动态事件标记。
-2. **内容**：更多食谱/科技/装饰组合，中后期事件链与派系任务。
-3. **运维**：Web 面板扩展人口/财富曲线与口令轮换说明；按验收清单执行一次真实公网长局。
-4. **工程**：`world_ops.gd` / `world_net.gd` 继续按专题收债；若需透明中继，评估 GDExtension 或第三方中继。
+1. **表现**：押送队列/囚车、更多仪式与节庆演出、动态事件标记动画。
+2. **内容**：派系任务第二阶段与西班牙专属任务、更多食谱/科技/装饰。
+3. **运维**：Web 面板事件时间线/查询参数与访问日志摘要；按验收清单执行一次真实公网长局。
+4. **工程**：`world_net.gd` / `world_io.gd` 继续按专题收债；若需透明中继，评估 GDExtension 或第三方中继。
+
+## 十、收尾结论与文档索引
+
+**收尾结论**：`DEVELOPMENT_PLAN.md` 规划内的 Sprint A/B/C、Phase 4/5/6 与 v2.7–v2.9 展望条目已全部完成；
+14 项 P0、22 组 P1、8 项 Phase 4 遗留及后续三轮迭代均配有最小回归与门禁覆盖。工程处于
+**可运行、可联机、可运维、可扩展、门禁齐全**的交付状态；v2.10 展望属可选增强，不影响本次交付。
+
+**质量基线（本机 Godot 4.7.2 headless）**：资源 **762** · 单测 **582** · UI **106** · 主回归 **271** ·
+存档 **375** · 联机增量 **31** · 性能 **4/4（500.6 ms）** · 稳定性 **quick 83 / full 96** ·
+Web 探针 **21** · 双进程联机与专用服务器链路 **PASS**，stderr 零错误。
+
+**文档索引**：
+
+| 文档 | 内容 |
+|---|---|
+| [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | 审计、路线图、v2.7–v2.9 迭代记录与 §31 项目收尾 |
+| [PROGRESS_REPORT.md](PROGRESS_REPORT.md) | 完整过程记录与各版本门禁实测 |
+| [../CHANGELOG.md](../CHANGELOG.md) | 逐版本变更历史（v2.0.0 → v2.9.0） |
+| [DEDICATED_SERVER.md](DEDICATED_SERVER.md) | 无头专用服务器、状态查询、只读 Web/日志镜像、systemd |
+| [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) | 公网长局与断线重连人工验收清单 |
+| [ART_OVERRIDE.md](ART_OVERRIDE.md) | 逐键/分层/整张图集的外部美术替换 |
+| [MODDING.md](MODDING.md) | 外置 JSON、Mod 结构、校验 CLI 与示例包 |
+| [RESEARCH_PUBLIC_NET.md](RESEARCH_PUBLIC_NET.md) | 公网联机（UPnP/中继/NAT）调研结论 |
