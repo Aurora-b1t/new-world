@@ -99,7 +99,7 @@ func _initialize() -> void:
 			fs.close()
 			if typeof(parsed_s) == TYPE_DICTIONARY:
 				base_sample[tname_s] = parsed_s
-	var rep_sample: Dictionary = MT_SAMPLE.validate_dir("res://samples/mod_sample", base_sample, "2.8.0")
+	var rep_sample: Dictionary = MT_SAMPLE.validate_dir("res://samples/mod_sample", base_sample, "2.9.0")
 	_check(bool(rep_sample.ok) and (rep_sample.errors as Array).is_empty(),
 		"示例 Mod 校验通过（errors=%s）" % str(rep_sample.errors))
 	_check(int(rep_sample.added) == 4 and int(rep_sample.modified) == 2, "示例 Mod 新增/覆盖计数")

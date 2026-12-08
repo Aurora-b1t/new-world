@@ -14,6 +14,8 @@ const Factions := preload("res://scripts/sim/factions.gd")
 const Director := preload("res://scripts/sim/director.gd")
 const Caravan := preload("res://scripts/sim/caravan.gd")
 const Story := preload("res://scripts/sim/story.gd")
+const WorldBills := preload("res://scripts/sim/world_bills.gd")
+const WorldTrade := preload("res://scripts/sim/world_trade.gd")
 
 ## 是否存在已建成的外科手术台
 static func _has_surgery_table(w) -> bool:
@@ -202,6 +204,9 @@ static func exec_op(w, cmd: Dictionary) -> void:
 						Caravan.resolve_ruins_choice(w, cvp, key)
 				elif str(ch.kind) == "imperial":
 					Story.resolve_choice(w, str(ch.ctx.get("beat", "")), key)
+				elif str(ch.kind) == "faction_task":
+					# v2.9：部落请托（送粮/护送/拒绝）
+					Factions.resolve_task(w, ch.ctx, key)
 				w.drop_choice(int(ch.id))
 		"recruit":
 			# 招降倒地的袭击者/牢里的俘虏：由附近社交/博学最好的殖民者劝说
@@ -404,49 +409,8 @@ static func exec_op(w, cmd: Dictionary) -> void:
 			if ps2 != null and ps2.etype == "pawn" and int(ps2.faction) == 0:
 				ps2.schedule = PawnGen.preset_schedule(str(cmd.get("preset", "standard")))
 				w.mark_full_sync(int(ps2.id))
-		"bill_add":
-			var bld_add = w.entities.get(int(cmd.get("bld", 0)))
-			if bld_add != null and bld_add.etype == "bld":
-				var rid_add := str(cmd.get("recipe", ""))
-				if w.recipes_for_bld(bld_add.def_id).has(rid_add):
-					var qty_add: int = clampi(int(cmd.get("qty", 1)), 1, 99)
-					bld_add.bills.append({"recipe": rid_add,
-						"mode": str(cmd.get("mode", "forever")),
-						"qty": qty_add, "done": 0, "paused": false})
-					w.mark_dirty(bld_add.id)
-					w.push_event("工单已添加：%s（%s）" % [w.bill_name(rid_add), w.bill_mode_text(rid_add, cmd.get("mode", "forever"), qty_add)], "info", false)
-		"bill_del":
-			var bld_del = w.entities.get(int(cmd.get("bld", 0)))
-			if bld_del != null and bld_del.etype == "bld":
-				var i_del := int(cmd.get("idx", -1))
-				if i_del >= 0 and i_del < bld_del.bills.size():
-					bld_del.bills.remove_at(i_del)
-					w.mark_dirty(bld_del.id)
-		"bill_set":
-			var bld_set = w.entities.get(int(cmd.get("bld", 0)))
-			if bld_set != null and bld_set.etype == "bld":
-				var i_set := int(cmd.get("idx", -1))
-				if i_set >= 0 and i_set < bld_set.bills.size():
-					var b_set: Dictionary = bld_set.bills[i_set]
-					if cmd.has("mode"):
-						b_set["mode"] = str(cmd.mode)
-						b_set["done"] = 0
-					if cmd.has("qty"):
-						b_set["qty"] = clampi(int(cmd.qty), 1, 99)
-					if cmd.has("paused"):
-						b_set["paused"] = bool(cmd.paused)
-					w.mark_dirty(bld_set.id)
-		"bill_move":
-			var bld_mv = w.entities.get(int(cmd.get("bld", 0)))
-			if bld_mv != null and bld_mv.etype == "bld":
-				var i_mv := int(cmd.get("idx", -1))
-				var dir_mv: int = 1 if int(cmd.get("dir", 1)) > 0 else -1
-				var j_mv: int = i_mv + dir_mv
-				if i_mv >= 0 and i_mv < bld_mv.bills.size() and j_mv >= 0 and j_mv < bld_mv.bills.size():
-					var tmp = bld_mv.bills[i_mv]
-					bld_mv.bills[i_mv] = bld_mv.bills[j_mv]
-					bld_mv.bills[j_mv] = tmp
-					w.mark_dirty(bld_mv.id)
+		"bill_add", "bill_del", "bill_set", "bill_move":
+			WorldBills.apply(w, op, cmd)
 		"assign_bed":
 			# 床位认领：每张床对应一人（bed=0 表示改回自动认领）
 			var pab = w.entities.get(int(cmd.pawn))
@@ -548,7 +512,7 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					p6.order_cell = Vector2i(-1, -1)
 					p6.order_target = 0
 		"trade":
-			w._do_trade(cmd)
+			WorldTrade.do_trade(w, cmd)
 		"force_equip":
 			var p7 = w.entities.get(int(cmd.pawn))
 			var it2 = w.entities.get(int(cmd.item))
@@ -582,39 +546,6 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					w.board.next_id += 1
 
 
+## 交易结算（v2.9 拆到 world_trade.gd；保留静态入口兼容旧调用）
 static func _do_trade(w, cmd: Dictionary) -> void:
-	# P1-12：恶意/异常包可能缺字段，全部用 get 并做类型校验，避免主机崩溃
-	var m = w.entities.get(int(cmd.get("merchant", 0)))
-	if m == null or m.etype != "pawn" or int(m.faction) != 2:
-		return
-	if not (cmd.has("give") and cmd.has("get") and cmd.has("give_n") and cmd.has("get_n")):
-		return
-	var give: String = str(cmd.get("give", ""))
-	var get_: String = str(cmd.get("get", ""))
-	var gn: int = int(cmd.get("give_n", 0))
-	var qn: int = int(cmd.get("get_n", 0))
-	if not Defs.ITEMS.has(give) or not Defs.ITEMS.has(get_) or gn <= 0 or qn <= 0:
-		return
-	# 动态货单校验：只接受该商人当前挂出的交易（防止旧 UI/作弊指令凭空造物）
-	if not m.trade_offers.is_empty():
-		var matched := false
-		for off in m.trade_offers:
-			if str(off.give) == give and str(off.get) == get_ \
-					and int(off.give_n) == gn and int(off.get_n) == qn:
-				matched = true
-				break
-		if not matched:
-			w.push_event("商人没有这样的报价。", "warn", false)
-			return
-	if w.count_item(give) < gn:
-		w.push_event("物资不足，交易失败。", "danger", false)
-		return
-	w.remove_items(give, gn)
-	w.add_item(get_, qn, m.cell)
-	w.apply_mood_all("以物易物", 3.0, 0.3)
-	# 派系关系：交易额越大越增好感
-	if str(m.faction_id) != "":
-		Factions.on_trade(w, str(m.faction_id), gn + qn)
-	w.push_event("与%s完成了交易：%s×%d 换来 %s×%d。" % [
-		str(m.title), Defs.ITEMS[give].name, gn, Defs.ITEMS[get_].name, qn], "info")
-
+	WorldTrade.do_trade(w, cmd)

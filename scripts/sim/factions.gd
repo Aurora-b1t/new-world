@@ -194,6 +194,83 @@ static func can_call_trader(w, id: String) -> bool:
 	ensure(w)
 	return rel(w, id) >= 25.0 and w.tech_done("x_diplo")
 
+# ---------------------------------------------------------------- 派系任务（v2.9）
+## 部落请托：关系 ≥35 时每 8 天最多出现一次，三选一（送粮/护送/拒绝）。
+## 返回 true 表示本次已推送待决事件（调用方应跳过其它小事件）。
+static func maybe_task(w) -> bool:
+	ensure(w)
+	if not met(w, "tribe") or rel(w, "tribe") < 35.0:
+		return false
+	var cd: int = int(w.DAY_TICKS) * 8
+	if w.t - int(w.stats.get("faction_task_at", -cd)) < cd:
+		return false
+	w.stats["faction_task_at"] = int(w.t)
+	w.push_choice("faction_task", "部落请托",
+		"友好的部落派人来求助：他们愿意用交情换一次援手。",
+		[
+			{"key": "grain", "text": "送 5 份口粮（关系 +8，全队心情 +2）"},
+			{"key": "escort", "text": "派两人护送（关系 +12，护送者擦伤）"},
+			{"key": "refuse", "text": "婉言拒绝（关系 -4）"},
+		], {"fid": "tribe", "task": "help"})
+	return true
+
+## 结算部落请托（world_ops 的 choose 分支调用）
+static func resolve_task(w, ctx: Dictionary, key: String) -> void:
+	ensure(w)
+	var fid := str(ctx.get("fid", "tribe"))
+	match key:
+		"grain":
+			if w.count_item("meal") >= 5:
+				w.remove_items("meal", 5)
+				add_rel(w, fid, 8.0, "援助部落")
+				w.apply_mood_all("援助部落", 2.0, 0.5)
+				w.stats["tribe_gift_at"] = int(w.t) + int(w.DAY_TICKS) * 2
+				w.push_event("送出的 5 份口粮让部落度过荒月，交情更深了。", "ok")
+			else:
+				add_rel(w, fid, -2.0, "援助落空")
+				w.push_event("仓里凑不出 5 份炖菜，部落失望而归。", "warn")
+		"escort":
+			var guards: Array = []
+			for cid in w.colonists:
+				var c = w.entities.get(int(cid))
+				if c != null and not c.dead and not c.downed:
+					guards.append(c)
+			if guards.size() >= 2:
+				for i in 2:
+					var g = guards[i]
+					g.hp = maxf(10.0, float(g.hp) - 8.0)
+					w.mark_dirty(int(g.id))
+				add_rel(w, fid, 12.0, "护送部落")
+				w.apply_mood_all("护送部落", 3.0, 0.5)
+				w.stats["tribe_gift_at"] = int(w.t) + int(w.DAY_TICKS) * 2
+				w.push_event("两名殖民者护送部落使者穿过雨林，虽有几处擦伤，但结下了过命的交情。", "ok")
+			else:
+				add_rel(w, fid, -2.0, "人手不足")
+				w.push_event("殖民地抽不出两人护送，只能向部落致歉。", "warn")
+		"refuse":
+			add_rel(w, fid, -4.0, "拒绝请托")
+			w.push_event("婉拒了部落的请托，对方虽然理解，交情还是淡了些。", "warn")
+		_:
+			add_rel(w, fid, -1.0, "敷衍请托")
+
+## 请托后续（v2.9）：送粮/护送成功后两天，部落回礼（草药与兽皮 + 关系 +3）。
+## 返回 true 表示本轮消费了一个小事件位。
+static func maybe_followup(w) -> bool:
+	ensure(w)
+	var at: int = int(w.stats.get("tribe_gift_at", 0))
+	if at <= 0 or w.t < at:
+		return false
+	w.stats.erase("tribe_gift_at")
+	add_rel(w, "tribe", 3.0, "部落回礼")
+	var c: Vector2i = w.find_nearby_passable(
+		w.home + Vector2i(w.rng.randi_range(-4, 4), w.rng.randi_range(-4, 4)), 4)
+	if c != Vector2i(-1, -1):
+		w.add_item("herbs", w.rng.randi_range(2, 4), c)
+		w.add_item("hide", 1, c)
+	w.apply_mood_all("部落回礼", 3.0, 0.5)
+	w.push_event("部落派人送回礼：草药与兽皮，还有一句「以后有事尽管开口」。", "ok")
+	return true
+
 # ---------------------------------------------------------------- 事件联动
 static func on_raider_killed(w, faction_id: String) -> void:
 	add_rel(w, faction_id, -2.0)

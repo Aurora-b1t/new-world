@@ -128,6 +128,16 @@ static func parse_args(args: Array) -> Dictionary:
 				i += 1
 	return out
 
+## Web 口令也支持环境变量 NW_WEB_TOKEN（v2.9）：避免口令出现在进程参数（ps/top）里。
+## 命令行 --web-token 优先；两者都为空则不校验。
+static func apply_env_token(cfg: Dictionary) -> Dictionary:
+	var out: Dictionary = cfg.duplicate(true)
+	if str(out.get("web_token", "")) == "":
+		var env := OS.get_environment("NW_WEB_TOKEN").strip_edges()
+		if env != "":
+			out["web_token"] = env
+	return out
+
 ## 配置校验：返回空串表示合法，否则返回错误文本
 static func validate(cfg: Dictionary) -> String:
 	var port := int(cfg.get("port", 0))
@@ -168,6 +178,7 @@ static func validate(cfg: Dictionary) -> String:
 func _initialize() -> void:
 	await process_frame
 	_cfg = parse_args(OS.get_cmdline_user_args())
+	_cfg = apply_env_token(_cfg)
 	var bad := validate(_cfg)
 	if bad != "":
 		print("DEDICATED_FAIL ", bad)

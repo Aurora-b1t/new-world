@@ -283,6 +283,9 @@ static func bubble_for(e, w) -> String:
 	# 牢里的俘虏：锁链；被扛在肩上的囚犯/伤员：绳结；主刀医师：刀；待手术伤员：十字
 	if fid == 1 and w != null and w.captives.has(int(e.id)):
 		return "⛓"
+	# v2.9：已越狱/正在逃跑的袭击者，头顶显示奔跑标记（小地图上也会闪烁）
+	if fid == 1 and bool(e.leaving):
+		return "🏃"
 	if fid == 0 and str(e.job.get("type", "")) == "surgery" and str(e.job.get("stage", "")) == "operate":
 		return "🔪"
 	if w != null and w.surgery_orders.has(int(e.id)):

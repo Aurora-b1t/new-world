@@ -94,21 +94,29 @@ func _redraw_map() -> void:
 				continue
 			if a.cell.x >= 0 and a.cell.y >= 0 and a.cell.x < mw and a.cell.y < mh:
 				img.set_pixel(a.cell.x, a.cell.y, Color(0.72, 0.66, 0.30))
-		# 人物：殖民者白/征召浅蓝，袭击者红，商人金
+		# 人物：殖民者白/征召浅蓝，袭击者红，商人金；越狱者在红/白间闪烁（v2.9）
+		var now_ms := Time.get_ticks_msec()
 		for p in w.pawn_list:
 			if p.dead:
 				continue
-			var col := Color(0.95, 0.95, 0.95)
-			if int(p.faction) == 1:
-				col = Color(0.95, 0.25, 0.20)
-			elif int(p.faction) == 2:
-				col = Color(0.95, 0.85, 0.30)
-			elif p.drafted:
-				col = Color(0.55, 0.85, 1.0)
+			var col: Color = unit_color(p, now_ms)
 			if p.cell.x >= 0 and p.cell.y >= 0 and p.cell.x < mw and p.cell.y < mh:
 				img.set_pixel(p.cell.x, p.cell.y, col)
 	tex.update(img)
 	queue_redraw()
+
+## 小地图上的人物配色（v2.9 抽成静态函数便于无头断言）：
+## 殖民者白 / 征召浅蓝 / 袭击者红 / 商人金；越狱逃跑中的袭击者在红白间闪烁。
+static func unit_color(p, now_ms: int) -> Color:
+	if int(p.faction) == 1:
+		if bool(p.leaving):
+			return Color(1.0, 0.95, 0.85) if int(now_ms / 300) % 2 == 0 else Color(1.0, 0.25, 0.15)
+		return Color(0.95, 0.25, 0.20)
+	if int(p.faction) == 2:
+		return Color(0.95, 0.85, 0.30)
+	if bool(p.drafted):
+		return Color(0.55, 0.85, 1.0)
+	return Color(0.95, 0.95, 0.95)
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.03, 0.92))

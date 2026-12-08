@@ -342,6 +342,26 @@ func _initialize() -> void:
 		for i in 4:
 			await process_frame
 		_check(w0.pending_choices.is_empty(), "抉择：清理后不应残留待决事件")
+		# v2.9：部落请托（派系任务）三选一弹窗
+		var F9 = load("res://scripts/sim/factions.gd")
+		F9.meet(w0, "tribe")
+		F9.add_rel(w0, "tribe", 40.0)
+		w0.stats.erase("faction_task_at")
+		w0.pending_choices.clear()
+		var pushed9: bool = F9.maybe_task(w0)
+		for i in 6:
+			await process_frame
+		var cd9 = main.hud.choice_dialog
+		_check(pushed9 and cd9 != null and cd9.visible,
+			"v2.9 请托：有待决事件时应自动弹窗")
+		if cd9 != null and cd9.visible:
+			_check(cd9.opt_box.get_child_count() == 3,
+				"v2.9 请托：应显示三个选项（实际 %d）" % cd9.opt_box.get_child_count())
+			cd9.dismiss()
+		while not w0.pending_choices.is_empty():
+			w0.drop_choice(int(w0.pending_choices[0].id))
+		for i in 3:
+			await process_frame
 	# v2.3：公网联机（UPnP）
 	var mm0 = main.menu
 	_check(mm0 != null and mm0.upnp_check != null and mm0.upnp_status != null,
@@ -478,6 +498,23 @@ func _initialize() -> void:
 	_check(str(wm2.home_alert_l.tooltip_text).contains("营地"), "v2.7 大地图：营地告急应有提示文案")
 	_check(wm2.node_btns["market"].modulate != Color.WHITE,
 		"v2.7 大地图：商队来访应高亮市场节点")
+	# v2.9：派系态势（友善部落 / 西班牙 / 请托）
+	var Fw = load("res://scripts/sim/factions.gd")
+	Fw.meet(ww, "tribe")
+	Fw.add_rel(ww, "tribe", 30.0)
+	Fw.meet(ww, "spanish")
+	var task_cid: int = ww.push_choice("faction_task", "部落请托", "测试用请托。",
+		[{"key": "grain", "text": "送粮"}])
+	wm2.refresh()
+	for i in 2:
+		await process_frame
+	_check(wm2.alert_l.text.contains("部落请托"), "v2.9 大地图：请托态势应显示")
+	_check(wm2.alert_l.text.contains("部落友善"), "v2.9 大地图：友善部落态势应显示")
+	_check(wm2.alert_l.text.contains("西班牙"), "v2.9 大地图：西班牙接触态势应显示")
+	_check(wm2.node_btns["serpent"].modulate != Color.WHITE,
+		"v2.9 大地图：请托/友善应高亮羽蛇节点")
+	ww.drop_choice(task_cid)
+	wm2.refresh()
 	# 清理
 	ww.fires.clear()
 	pv.diseases.clear()

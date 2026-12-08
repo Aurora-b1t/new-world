@@ -198,6 +198,12 @@ static func _shipwreck(w) -> void:
 		w.add_item("cloth", 2, c)
 
 static func minor_event(w) -> void:
+	# v2.9：关系足够好时部落会请托（待决期间不再生成其它小事件）
+	if w.pending_choices.is_empty() and Factions.maybe_task(w):
+		return
+	# v2.9：请托后续回礼（到期后优先于普通小事件）
+	if Factions.maybe_followup(w):
+		return
 	var r: float = w.rng.randf()
 	var contact_p: float = float(Defs.BIOMES.get(w.biome, {}).get("contact", 0.18))
 	if not Factions.met(w, "spanish") and r < contact_p:

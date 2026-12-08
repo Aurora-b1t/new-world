@@ -170,7 +170,8 @@ func refresh() -> void:
 ## 静态快照函数：UI 回归测试可直接断言，不依赖窗口实例。
 static func situation(w) -> Dictionary:
 	var s := {"raiders": 0, "fires": 0, "plague": 0, "famine": false, "traders": 0,
-		"caravans": 0, "ambushed": 0, "empire": false, "ruins": false}
+		"caravans": 0, "ambushed": 0, "empire": false, "ruins": false,
+		"task": false, "tribe_friendly": false, "spanish": false, "faction_task": ""}
 	if w == null:
 		return s
 	s["raiders"] = w.count_faction(1)
@@ -194,6 +195,13 @@ static func situation(w) -> Dictionary:
 			s["empire"] = true
 		elif kind == "ruins":
 			s["ruins"] = true
+		elif kind == "faction_task":
+			s["task"] = true
+			s["faction_task"] = str(ch.get("title", ""))
+	# v2.9：派系交情态势（友善部落 / 已接触西班牙），高亮对应目的地
+	var F = load("res://scripts/sim/factions.gd")
+	s["tribe_friendly"] = F.met(w, "tribe") and F.rel(w, "tribe") >= 20.0
+	s["spanish"] = F.met(w, "spanish")
 	return s
 
 func _update_alerts(w) -> void:
@@ -213,6 +221,12 @@ func _update_alerts(w) -> void:
 		parts.append("💰 商队来访 ×%d" % int(sit.traders))
 	if int(sit.ambushed) > 0:
 		parts.append("⚔ 远征遇伏 ×%d" % int(sit.ambushed))
+	if bool(sit.task):
+		parts.append("部落请托待抉择")
+	if bool(sit.tribe_friendly):
+		parts.append("部落友善")
+	if bool(sit.spanish):
+		parts.append("西班牙已接触")
 	if bool(sit.empire):
 		parts.append("帝国来信待抉择")
 	if bool(sit.ruins):
@@ -231,6 +245,13 @@ func _update_alerts(w) -> void:
 	var mkt: Button = node_btns.get("market")
 	if mkt != null and int(sit.traders) > 0:
 		mkt.modulate = Color(0.95, 0.85, 0.35)
+	# v2.9：部落请托/友善高亮羽蛇节点；已接触西班牙高亮西属节点
+	var serp: Button = node_btns.get("serpent")
+	if serp != null and (bool(sit.task) or bool(sit.tribe_friendly)):
+		serp.modulate = Color(1.0, 0.85, 0.40)
+	var span: Button = node_btns.get("spanish")
+	if span != null and bool(sit.spanish):
+		span.modulate = Color(0.70, 0.90, 1.0)
 	# 远征遇伏：把对应目的地节点标红（与 ▲ 位置呼应）
 	for cv in w.caravans:
 		if not bool(cv.get("ambushed", false)):

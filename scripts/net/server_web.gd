@@ -238,24 +238,39 @@ static func html_page(status: Dictionary, history: Array = [], auth := false) ->
 	rows += _html_row("敌对单位", "%d" % int(status.get("raiders", 0)))
 	rows += _html_row("房间密码", "有" if bool(status.get("password", false)) else "无")
 	rows += _html_row("结局状态", "已结算" if bool(status.get("over", false)) else "进行中")
-	# 历史曲线（最近 30 天快照）
+	# 历史曲线（最近 30 天快照）：存粮 / 心情 / 人口 / 财富（v2.9 扩展后两项）
 	if not history.is_empty():
 		var food_vals: Array = []
 		var mood_vals: Array = []
+		var pop_vals: Array = []
+		var wealth_vals: Array = []
 		for e in history:
 			if typeof(e) != TYPE_DICTIONARY:
 				continue
 			food_vals.append(float(e.get("food", 0.0)))
 			mood_vals.append(float(e.get("mood", 0.0)))
+			pop_vals.append(float(e.get("pop", 0.0)))
+			wealth_vals.append(float(e.get("wealth", 0.0)))
 		if food_vals.size() > 30:
-			food_vals = food_vals.slice(food_vals.size() - 30)
-			mood_vals = mood_vals.slice(mood_vals.size() - 30)
+			var cut := food_vals.size() - 30
+			food_vals = food_vals.slice(cut)
+			mood_vals = mood_vals.slice(cut)
+			pop_vals = pop_vals.slice(cut)
+			wealth_vals = wealth_vals.slice(cut)
 		var fmax := 1.0
 		for v in food_vals:
 			fmax = maxf(fmax, float(v))
+		var pmax := 1.0
+		for v2 in pop_vals:
+			pmax = maxf(pmax, float(v2))
+		var wmax := 1.0
+		for v3 in wealth_vals:
+			wmax = maxf(wmax, float(v3))
 		var chart := "<div class=\"chart\">"
 		chart += "<div><span class=\"k\">存粮</span>" + _sparkline(food_vals, fmax, "#e8c86a") + "</div>"
 		chart += "<div><span class=\"k\">心情</span>" + _sparkline(mood_vals, 100.0, "#8ac060") + "</div>"
+		chart += "<div><span class=\"k\">人口</span>" + _sparkline(pop_vals, pmax, "#8ab4e8") + "</div>"
+		chart += "<div><span class=\"k\">财富</span>" + _sparkline(wealth_vals, wmax, "#c8a0e8") + "</div>"
 		chart += "</div>"
 		rows += "<tr><td class=\"k\">历史趋势</td><td>" + chart + "</td></tr>"
 	var events: Array = status.get("events", [])

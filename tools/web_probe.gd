@@ -69,7 +69,10 @@ func _initialize() -> void:
 		_check((hdata as Dictionary).has("history") and (hdata.history as Array).size() >= 1,
 			"history.json 应至少包含 1 条每日快照")
 		_check(str(hist.get("body", "")).contains("mood"), "history.json 应包含心情字段")
+		_check(str(hist.get("body", "")).contains("pop") and str(hist.get("body", "")).contains("wealth"),
+			"history.json 应包含人口与财富字段")
 	_check(str(html.get("body", "")).contains("<svg"), "首页应包含趋势图 SVG")
+	_check(str(html.get("body", "")).count("<svg") >= 4, "首页应包含存粮/心情/人口/财富四条曲线")
 	if token != "":
 		var no_tok := await _request("GET", "/status.json", false)
 		_check(int(no_tok.get("code", 0)) == 401, "配置口令后无 token 应返回 401（实际 %d）" % int(no_tok.get("code", 0)))

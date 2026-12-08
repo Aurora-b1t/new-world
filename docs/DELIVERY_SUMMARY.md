@@ -1,17 +1,17 @@
-# 交付总结（v2.8.0 · 收尾）
+# 交付总结（v2.9.0 · 收尾）
 
 > 项目：**新世界：失落的远征**（Godot 4.7.2，GDScript，GL Compatibility）
-> 收尾版本：**v2.8.0**（2026-12-08） · 分支 `main` · 最新 tag `v2.8.0`
+> 收尾版本：**v2.9.0**（2026-12-08） · 分支 `main` · 最新 tag `v2.9.0`
 > 对照规划：[DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) · 过程记录：[PROGRESS_REPORT.md](PROGRESS_REPORT.md) · 变更历史：[../CHANGELOG.md](../CHANGELOG.md)
 
 ## 一、结论
 
-`DEVELOPMENT_PLAN.md` 中列出的 **Sprint A/B/C、Phase 4、Phase 5、Phase 6 与 v2.7/v2.8 展望条目** 已完成或按计划给出结论；
+`DEVELOPMENT_PLAN.md` 中列出的 **Sprint A/B/C、Phase 4、Phase 5、Phase 6 与 v2.7–v2.9 展望条目** 已完成或按计划给出结论；
 当前工程处于**可运行、可联机、可运维、可扩展、门禁齐全**的交付状态。
 
-- 版本：`2.8.0`（`project.godot` / 主菜单 / Mod 模板一致）
-- 门禁：**9 套自动化门禁 + 双进程联机 + 专用服务器（含只读 Web 19 项探针）+ 30 日挂机**，本机全部通过
-- 代码：`scripts/` 77 文件 / 24,473 行；`tests/` 13 文件 / 7,536 行；`tools/` 6 文件 / 858 行
+- 版本：`2.9.0`（`project.godot` / 主菜单 / Mod 模板一致）
+- 门禁：**9 套自动化门禁 + 双进程联机 + 专用服务器（含只读 Web 21 项探针）+ 30 日挂机**，本机全部通过
+- 代码：`scripts/` 79 文件 / 24,652 行；`tests/` 13 文件 / 7,723 行；`tools/` 6 文件 / 872 行
 - 素材：程序化图集 **179 键**（512×384，支持逐键 / 分层 / 整张 `atlas.png` 外部覆盖）
 - 文档：本目录 8 篇（本总结 + 7 篇专题，含公网验收清单）
 
@@ -28,6 +28,7 @@
 | v2.6.0 | `v2.6.0` | 氛围与态势 | 房间氛围 0–3 级、地图动态态势条与节点高亮、编织地毯/部落旗帜 |
 | v2.7.0 | `v2.7.0` | 表现·内容·运维 | 医师手术动画、押送/越狱交互、地图态势扩展（9 类）、药膳+药膳学+香炉+2 随机事件、专用服务器只读 Web/日志镜像 |
 | v2.8.0 | `v2.8.0` | 动画·追捕·内容·Web 历史 | 押送/救援动画、越狱追捕、装饰组合与边界装饰、熏鱼、派系专属事件、Web 历史曲线+访问口令、`world.gd` 收债、公网验收清单 |
+| v2.9.0 | `v2.9.0` | 追捕可视化·派系任务链·Web 四曲线 | 小地图追捕标记、部落请托+回礼、地图派系态势、Web 人口/财富曲线与 NW_WEB_TOKEN、`world_ops.gd` 拆债 |
 
 ## 三、规划条目完成情况
 
@@ -40,6 +41,7 @@
 | Phase 6（表现/叙事/生态） | ✅ | 外部像素覆盖、分层角色、Mod 生态、帝国剧情、季节灾害、情感羁绊与纪念碑、公网联机调研 |
 | v2.7 收尾条目 | ✅ | 手术动画、押送交互、内容扩展、只读 Web/日志镜像 |
 | v2.8 展望条目 | ✅ | 押送动画、越狱追捕、装饰组合、熏鱼、派系事件、Web 历史/口令、`world.gd` 收债 |
+| v2.9 展望条目 | ✅ | 越狱追捕可视化、部落请托事件链/回礼、地图派系态势、Web 四曲线与环境变量口令、`world_ops.gd` 收债 |
 | 公网长局验收 | 🟡 清单化 | [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) 已给出可执行步骤，真实公网执行留待发版前 |
 
 ## 四、系统一览
@@ -50,11 +52,11 @@
 
 **战斗与秩序**：袭击者 4 兵种、城防（墙/门/沙袋/拒马/箭孔/陷阱/瞭望塔）、征召与自动迎敌、俘虏押送/劝降/审讯/赎金/越狱（囚床可视化、越狱警报、看守追捕）、尸体与安葬。
 
-**经济与科技**：16 类建筑与加工配方（熏制/制皮/熬药/锻造/烤炉/药膳/熏鱼）、20 项科技、贸易与商队、远征（5 目的地 + 遗迹分支抉择 + 驮畜）、派系外交（4 派系 + 帝国三幕主线 + 季节灾害 + 部落节庆/西班牙巡逻队）。
+**经济与科技**：16 类建筑与加工配方（熏制/制皮/熬药/锻造/烤炉/药膳/熏鱼）、20 项科技、贸易与商队、远征（5 目的地 + 遗迹分支抉择 + 驮畜）、派系外交（4 派系 + 帝国三幕主线 + 季节灾害 + 部落节庆/西班牙巡逻队 + **部落请托→回礼任务链**）。
 
 **表现**：程序化图集 179 键、角色五层拼装、押送/救援「背着走」、天气/光照/粒子、世界地图（地形底图 + 9 类态势 + 远征节点 + 营地告警）、小地图、统计与结局。
 
-**联机**：ENet 主机权威 4 人共治、局域网发现、房间密码/踢人/变速锁定、断线重连、UPnP 公网映射、无头专用服务器（自动存档/读档/状态查询/只读监控面板/**只读 Web：历史曲线 + 访问口令 + 日志镜像**）。
+**联机**：ENet 主机权威 4 人共治、局域网发现、房间密码/踢人/变速锁定、断线重连、UPnP 公网映射、无头专用服务器（自动存档/读档/状态查询/只读监控面板/**只读 Web：存粮/心情/人口/财富四曲线 + 访问口令（CLI/环境变量）+ 日志镜像**）。
 
 **扩展**：`res://data/*.json` 外置数据 + `user://mods/` 深合并、Mod 校验 CLI/模板/`samples/mod_sample` 示例包、逐键/分层/整张图集外部覆盖。
 
@@ -64,15 +66,15 @@
 |---|---|
 | `tests/check_assets.gd` | ✅ **762 项**（图集 179 键 / 512×384、图块唯一性、配方/科技/建筑引用、外置数据、Mod 叠加、随包示例） |
 | `tests/save_compat_test.gd` | ✅ 375 项（v2 无损、真 v1 剥离、裸 v1、RNG/远征/删除索引） |
-| `tests/run_unit_tests.gd` | ✅ **547 项**（P0/P1 复现 + v2.2–v2.8 全部新回归） |
+| `tests/run_unit_tests.gd` | ✅ **582 项**（P0/P1 复现 + v2.2–v2.9 全部新回归） |
 | `tests/run_tests.gd` | ✅ 271 项（完整玩法链 + 顾问提示 + 存档/联机增量） |
 | `tests/net_sync_test.gd` | ✅ 31 项（删除索引/回收/优先级/腐坏等增量边界） |
-| `tests/ui_regress_test.gd` | ✅ 100 项（布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率/大地图/态势/危险警报/牢房状态） |
+| `tests/ui_regress_test.gd` | ✅ **106 项**（布局/层级/滑杆/右键/科技树/自动存档/ESC/Intro/键位/小地图/多分辨率/大地图/态势/危险警报/牢房状态/请托弹窗） |
 | `tests/smoke_ui_test.gd` / `tests/pri_hud_test.gd` | ✅ 退出码 0（零 ObjectDB 泄漏 / 优先级交互） |
-| `tests/bench_perf.gd` | ✅ 4/4（1000 tick **541.8 ms** < 800 ms；增量均值 3.6 KB；全量 420.8 KB） |
-| `tests/stability_test.gd` | ✅ quick **83 项 / 51.4s**；full **95 项 / 1042.4s**（12 组合跑满 31 天，终点人口 2–9） |
+| `tests/bench_perf.gd` | ✅ 4/4（1000 tick **500.6 ms** < 800 ms；增量均值 3.6 KB；全量 420.8 KB） |
+| `tests/stability_test.gd` | ✅ quick **83 项 / 57.9s**；full **96 项 / 1092.9s**（12 组合跑满 31 天，终点人口 2–9） |
 | `tests/net_test.gd`（双进程） | ✅ 真实 HUD 联机、快照/增量、光标/标记、删除同步、断线处理 |
-| 专用服务器冒烟 | ✅ 客户端加入 `authority=false pop=4`；`QUERY_OK`；`SERVER_PANEL_OK`；**`WEB_OK` 19 项**（/status.json、/history.json、SVG 趋势、/log、404、405、401）；stderr **0 B** |
+| 专用服务器冒烟 | ✅ 客户端加入 `authority=false pop=4`；`QUERY_OK`；`SERVER_PANEL_OK`；**`WEB_OK` 21 项**（/status.json、/history.json、四曲线、/log、404、405、401、环境变量口令）；stderr **0 B** |
 
 ## 六、运行、测试与构建
 
@@ -85,6 +87,7 @@ godot --headless --path . -s tools/dedicated_server.gd -- --port 7777 --slot ded
 godot --headless --path . -s tools/dedicated_server.gd -- \
   --port 7777 --slot dedicated --web-port 7931 --web-token "change-me" \
   --log-file user://logs/dedicated.log
+# 或用环境变量提供口令（不出现在进程参数里）：NW_WEB_TOKEN="change-me" godot ... --web-port 7931
 
 # 单套门禁
 godot --headless --path . -s tests/run_unit_tests.gd
@@ -106,7 +109,7 @@ godot --headless --path . -s tools/export_defs.gd
 3. 联机为 ENet 主机权威：局域网直连、UPnP 公网映射（约 60–75% 家用路由器）、专用服务器三条路径；CGNAT 需专用服务器或端口转发。
 4. 透明 UDP 中继受引擎约束（主机无法在 ENet 端口向中继出站），本版不做，结论见 [RESEARCH_PUBLIC_NET.md](RESEARCH_PUBLIC_NET.md)。
 5. 美术为程序化像素图集；已支持逐键/分层/整张覆盖，手绘替换无需改代码（整张图集尺寸须为 512×384）。
-6. 只读 Web 面板可启用 `--web-token` 口令；未启用时无鉴权，公网暴露请用防火墙/反代限制来源，或 `--web-bind 127.0.0.1` 仅本机访问。
+6. 只读 Web 面板可用 `--web-token` 或 `NW_WEB_TOKEN` 环境变量启用口令；未启用时无鉴权，公网暴露请用防火墙/反代限制来源，或 `--web-bind 127.0.0.1` 仅本机访问。
 7. 公网长局与真实断线重连需按 [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) 在真实公网执行一次（本机已复验双进程联机与专用服务器全链路）。
 
 ## 八、交接提示

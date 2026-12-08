@@ -104,6 +104,12 @@ func _initialize() -> void:
 	_test_v28_faction_events()
 	_test_v28_web_token_history()
 	_test_v28_module_refactor()
+	# ── v2.9：追捕可视化 / 派系任务 / 地图派系态势 / Web 四曲线与环境口令 / 工单模块 ──
+	_test_v29_minimap_pursuit()
+	_test_v29_faction_task()
+	_test_v29_map_faction_situation()
+	_test_v29_web_curves_env_token()
+	_test_v29_module_bills_trade()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -3058,3 +3064,147 @@ func _test_v28_module_refactor() -> void:
 	_check("v2.8 模块化：顾问模块可独立运行", w.advisors.has("nobed"))
 	_check("v2.8 模块化：顾问冷却不会一秒内重复",
 		int(w.advisors.get("nobed", 0)) == int(w.t))
+
+# ================================================================ v2.9：追捕可视化 / 派系任务 / 地图态势 / Web / 工单模块
+func _test_v29_minimap_pursuit() -> void:
+	var MM = load("res://scripts/ui/minimap.gd")
+	var EN = load("res://scripts/render/entity_node.gd")
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var w = _mk_world(8401)
+	var colonist = w.entities[w.colonists[0]]
+	colonist.drafted = false
+	_check("v2.9 小地图：殖民者白色", MM.unit_color(colonist, 0) == Color(0.95, 0.95, 0.95))
+	colonist.drafted = true
+	_check("v2.9 小地图：征召浅蓝", MM.unit_color(colonist, 0) == Color(0.55, 0.85, 1.0))
+	colonist.drafted = false
+	var raider = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(5, 0), 3), 0)
+	w.adopt_entity(raider)
+	_check("v2.9 小地图：袭击者红色", MM.unit_color(raider, 0) == Color(0.95, 0.25, 0.20))
+	raider.leaving = true
+	var blink_a: Color = MM.unit_color(raider, 0)
+	var blink_b: Color = MM.unit_color(raider, 300)
+	_check("v2.9 小地图：越狱者在红白间闪烁", blink_a != blink_b)
+	_check("v2.9 气泡：逃跑中的袭击者显示奔跑标记", EN.bubble_for(raider, w) == "🏃")
+	raider.leaving = false
+	var trader = gen.gen_trader(w.rng, w, w.find_nearby_passable(w.home + Vector2i(-5, 0), 3))
+	w.adopt_entity(trader)
+	_check("v2.9 小地图：商人金色", MM.unit_color(trader, 0) == Color(0.95, 0.85, 0.30))
+
+func _test_v29_faction_task() -> void:
+	var F = load("res://scripts/sim/factions.gd")
+	var w = _mk_world(8402)
+	F.meet(w, "tribe")
+	F.add_rel(w, "tribe", 50.0)
+	w.stats.erase("faction_task_at")
+	w.pending_choices.clear()
+	_check("v2.9 请托：关系足够时推送待决事件", F.maybe_task(w))
+	_check("v2.9 请托：事件类型与三选项",
+		w.pending_choices.size() == 1
+		and str(w.pending_choices[0].kind) == "faction_task"
+		and (w.pending_choices[0].options as Array).size() == 3)
+	_check("v2.9 请托：冷却期内不会重复推送", not F.maybe_task(w))
+	var ch = w.pending_choices[0]
+	# 送粮：有 5 份炖菜时关系 +8 且扣粮
+	w.add_item("meal", 10, w.find_nearby_passable(w.home + Vector2i(1, 1), 2))
+	var rel0: float = F.rel(w, "tribe")
+	var meal0: int = w.count_item("meal")
+	w.exec_op({"op": "choose", "id": int(ch.id), "option": "grain"})
+	_check("v2.9 请托：送粮提升关系并扣 5 份口粮",
+		F.rel(w, "tribe") >= rel0 + 7.5 and w.count_item("meal") == meal0 - 5)
+	_check("v2.9 请托：结算后待决事件被清除", w.pending_choices.is_empty())
+	# 请托后续：两天后部落回礼
+	_check("v2.9 请托：送粮后排定回礼", int(w.stats.get("tribe_gift_at", 0)) > int(w.t))
+	w.t = int(w.stats.get("tribe_gift_at", 0))
+	var herbs0: int = w.count_item("herbs")
+	var hides0: int = w.count_item("hide")
+	_check("v2.9 请托：到期触发回礼事件", F.maybe_followup(w))
+	_check("v2.9 请托：回礼送来草药与兽皮",
+		w.count_item("herbs") > herbs0 and w.count_item("hide") > hides0)
+	_check("v2.9 请托：回礼后清空排期", int(w.stats.get("tribe_gift_at", 0)) == 0)
+	# 护送：冷却结束后再次请托，选护送 → 关系 +12、两人擦伤
+	w.t += int(w.DAY_TICKS) * 9
+	F.maybe_task(w)
+	_check("v2.9 请托：冷却后再次推送", w.pending_choices.size() == 1)
+	if w.pending_choices.size() == 1:
+		var ch2 = w.pending_choices[0]
+		var hp0: float = float(w.entities[w.colonists[0]].hp)
+		var rel1: float = F.rel(w, "tribe")
+		w.exec_op({"op": "choose", "id": int(ch2.id), "option": "escort"})
+		_check("v2.9 请托：护送提升关系 12",
+			F.rel(w, "tribe") >= rel1 + 11.5)
+		var hurt := false
+		for cid in w.colonists:
+			var c = w.entities.get(int(cid))
+			if c != null and float(c.hp) < float(c.max_hp) - 0.5:
+				hurt = true
+		_check("v2.9 请托：护送会让队员擦伤", hurt)
+	# 拒绝：关系 -4
+	w.t += int(w.DAY_TICKS) * 9
+	F.maybe_task(w)
+	if w.pending_choices.size() == 1:
+		var ch3 = w.pending_choices[0]
+		var rel2: float = F.rel(w, "tribe")
+		w.exec_op({"op": "choose", "id": int(ch3.id), "option": "refuse"})
+		_check("v2.9 请托：拒绝降低关系 4", F.rel(w, "tribe") <= rel2 - 3.5)
+	# 关系不足时不会请托
+	var w2 = _mk_world(8403)
+	F.meet(w2, "tribe")
+	F.add_rel(w2, "tribe", 5.0)
+	w2.stats.erase("faction_task_at")
+	_check("v2.9 请托：关系不足时不推送", not F.maybe_task(w2))
+
+func _test_v29_map_faction_situation() -> void:
+	var WM = load("res://scripts/ui/world_map_window.gd")
+	var F = load("res://scripts/sim/factions.gd")
+	var w = _mk_world(8404)
+	F.meet(w, "tribe")
+	F.add_rel(w, "tribe", 30.0)
+	F.meet(w, "spanish")
+	w.pending_choices.clear()
+	w.push_choice("faction_task", "部落请托", "测试用请托。", [{"key": "grain", "text": "送粮"}])
+	var sit: Dictionary = WM.situation(w)
+	_check("v2.9 态势：部落请托待抉择标记", bool(sit.get("task", false))
+		and str(sit.get("faction_task", "")).contains("请托"))
+	_check("v2.9 态势：友善部落标记", bool(sit.get("tribe_friendly", false)))
+	_check("v2.9 态势：西班牙已接触标记", bool(sit.get("spanish", false)))
+
+func _test_v29_web_curves_env_token() -> void:
+	var SW = load("res://scripts/net/server_web.gd")
+	var DS = load("res://tools/dedicated_server.gd")
+	var html: Dictionary = SW.response_for({"method": "GET", "path": "/"}, {"room": "测试房"},
+		[], [
+			{"d": 1, "food": 12, "mood": 50, "pop": 3, "wealth": 40},
+			{"d": 2, "food": 22, "mood": 60, "pop": 4, "wealth": 55},
+		], "")
+	var hb := str(html.get("body", ""))
+	_check("v2.9 Web：首页含人口/财富曲线", hb.contains("人口") and hb.contains("财富"))
+	_check("v2.9 Web：四条曲线共 4 个 SVG", hb.count("<svg") >= 4)
+	# 环境变量口令（命令行优先）
+	OS.set_environment("NW_WEB_TOKEN", "env_tok")
+	var c_env: Dictionary = DS.apply_env_token({"web_token": ""})
+	_check("v2.9 口令：环境变量可提供口令", str(c_env.get("web_token", "")) == "env_tok")
+	var c_arg: Dictionary = DS.apply_env_token({"web_token": "arg_tok"})
+	_check("v2.9 口令：命令行优先于环境变量", str(c_arg.get("web_token", "")) == "arg_tok")
+	OS.set_environment("NW_WEB_TOKEN", "")
+	_check("v2.9 口令：无参数无环境变量时不启用",
+		str(DS.apply_env_token({"web_token": ""}).get("web_token", "")) == "")
+
+func _test_v29_module_bills_trade() -> void:
+	var WB = load("res://scripts/sim/world_bills.gd")
+	var WT = load("res://scripts/sim/world_trade.gd")
+	var w = _mk_world(8405)
+	_check("v2.9 工程：工单模块可独立加载", WB.has_method("apply"))
+	_check("v2.9 工程：交易模块可独立加载", WT.has_method("do_trade"))
+	w.research_done.append("s_smoke")
+	var sm = w.spawn_building("smoker", w.find_nearby_passable(w.home + Vector2i(3, 0), 3), true)
+	_check("v2.9 工程：熏制台就位", sm != null)
+	if sm != null:
+		w.exec_op({"op": "bill_add", "bld": int(sm.id), "recipe": "smoke", "mode": "times", "qty": 2})
+		_check("v2.9 工程：工单添加仍生效", (sm.bills as Array).size() == 1
+			and str(sm.bills[0].mode) == "times" and int(sm.bills[0].qty) == 2)
+		w.exec_op({"op": "bill_set", "bld": int(sm.id), "idx": 0, "paused": true, "qty": 3})
+		_check("v2.9 工程：工单修改仍生效", bool(sm.bills[0].paused) and int(sm.bills[0].qty) == 3)
+		w.exec_op({"op": "bill_move", "bld": int(sm.id), "idx": 0, "dir": 1})
+		_check("v2.9 工程：越界排序安全", (sm.bills as Array).size() == 1)
+		w.exec_op({"op": "bill_del", "bld": int(sm.id), "idx": 0})
+		_check("v2.9 工程：工单删除仍生效", (sm.bills as Array).is_empty())
