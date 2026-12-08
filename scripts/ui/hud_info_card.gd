@@ -114,9 +114,15 @@ func _info_pawn(p) -> void:
 	var is_col: bool = int(p.faction) == 0
 	var title: String = ("★ 总督 " if p.governor else "") + str(p.pname)
 	hud_ref.info_box.add_child(TU.title(title, 19))
-	# Phase 5：牢房里的俘虏状态与狱政操作
+	# Phase 5：牢房里的俘虏状态与狱政操作（v2.7：越狱风险 / 押送中即时可见）
 	if not is_col and Session.world != null and Session.world.captives.has(int(p.id)):
-		hud_ref.info_box.add_child(TU.label("囚犯：关在牢房里，每日接受劝降（也可直接放走）", 12, TU.COL_WARN))
+		var sw = Session.world
+		var room_ok: bool = sw.prison_room_ok(p.cell)
+		if room_ok:
+			hud_ref.info_box.add_child(TU.label("囚犯：关在牢房里，每日接受劝降（也可直接放走）", 12, TU.COL_WARN))
+		else:
+			hud_ref.info_box.add_child(TU.label(
+				"囚犯：牢房不封闭——随时可能越狱！请补上围墙与门。", 12, TU.COL_DANGER))
 		var prow := TU.hbox(6)
 		var cpid := int(p.id)
 		prow.add_child(TU.btn("劝降", func() -> void:
@@ -124,6 +130,9 @@ func _info_pawn(p) -> void:
 		prow.add_child(TU.btn("放走", func() -> void:
 			Session.request_command({"op": "release", "id": cpid}), Vector2(84, 26)))
 		hud_ref.info_box.add_child(prow)
+	elif not is_col and Session.world != null and Session.world.escort_orders.has(int(p.id)):
+		hud_ref.info_box.add_child(TU.label(
+			"押送令已下达：看守会把这名俘虏押进牢房的囚床。", 12, TU.COL_WARN))
 	hud_ref.info_box.add_child(TU.label("%s · %d岁 · %s · 生命 %d/%d" % [
 		"男" if p.gender == "m" else "女", p.age,
 		"总督" if p.governor else str(p.title), int(ceil(p.hp)), int(p.max_hp)], 13))
@@ -176,11 +185,17 @@ func _info_pawn(p) -> void:
 			var pid_s := int(p.id)
 			var part_s := str(ml_part)
 			var queued_part: String = ""
+			var sstate: Dictionary = {}
 			if Session.world != null:
 				queued_part = str(Session.world.surgery_order_part(int(p.id)))
+				sstate = Session.world.surgery_state(int(p.id))
 			if queued_part == part_s:
-				# Phase 5：手术已改为「医师到手术台施工」，这里显示排队状态
-				srow.add_child(TU.label("已排定手术，等待医师…", 12, TU.COL_WARN))
+				# Phase 5：手术已改为「医师到手术台施工」，这里显示排队/施工进度（v2.7）
+				if str(sstate.get("stage", "")) == "operate":
+					srow.add_child(TU.label("手术中…… %d%%（医师正在主刀）"
+						% int(float(sstate.get("prog", 0.0)) * 100.0), 12, TU.COL_OK))
+				else:
+					srow.add_child(TU.label("已排定手术，等待医师…", 12, TU.COL_WARN))
 			else:
 				srow.add_child(TU.btn("安装" + pname + "义肢", func() -> void:
 					Session.request_command({"op": "surgery", "pawn": pid_s, "part": part_s}),

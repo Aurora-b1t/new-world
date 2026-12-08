@@ -44,6 +44,23 @@
     ],
     "work": 4.5
   },
+  "herbal_broth": {
+    "bld": "bake_oven",
+    "name": "煨药膳肉汤",
+    "in": {
+      "raw_meat": 2,
+      "herbs": 1
+    },
+    "out": {
+      "herbal_broth": 1
+    },
+    "mood": [
+      "药膳调养",
+      5.0,
+      0.6
+    ],
+    "work": 5.0
+  },
   "tan": {
     "bld": "tannery",
     "name": "鞣皮",

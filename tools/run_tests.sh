@@ -89,7 +89,8 @@ if [[ "$WITH_NET" -eq 1 ]]; then
     dslog="$(mktemp)"; dserr="$(mktemp)"; dclog="$(mktemp)"; dcerr="$(mktemp)"
     dqlog="$(mktemp)"; dqerr="$(mktemp)"
     "$GODOT" --headless --path . -s tools/dedicated_server.gd -- \
-        --port 7911 --fresh --exit-after 24 --slot __ci_dedicated --autosave 6 \
+        --port 7911 --fresh --exit-after 30 --slot __ci_dedicated --autosave 6 \
+        --web-port 7931 --log-file user://__ci_dedicated.log \
         >"$dslog" 2>"$dserr" &
     DS_PID=$!
     DS_READY=0
@@ -130,6 +131,27 @@ if [[ "$WITH_NET" -eq 1 ]]; then
             echo "!! 专用服务器监控面板失败（退出码 $DP_RC）"
             cat "$dqerr"
             FAILED=1
+        fi
+        # 只读 Web 面板（v2.7）：/status.json、/log、首页、404 与只读 405
+        if ! grep -q "DEDICATED_WEB" "$dslog"; then
+            echo "!! 专用服务器未开启只读 Web 面板"
+            cat "$dslog" "$dserr"
+            FAILED=1
+        else
+            "$GODOT" --headless --path . -s tools/web_probe.gd -- --port 7931 \
+                >"$dqlog" 2>"$dqerr"
+            DW_RC=$?
+            cat "$dqlog"
+            if [[ $DW_RC -ne 0 ]] || ! grep -q "WEB_OK" "$dqlog"; then
+                echo "!! 只读 Web 面板探针失败（退出码 $DW_RC）"
+                cat "$dqerr"
+                FAILED=1
+            fi
+            # 日志镜像：内存环形缓冲与 --log-file 同源，探针已校验 /log 含启动行
+            if ! grep -q "只读面板" "$dslog"; then
+                echo "!! Web 面板启动行缺失"
+                FAILED=1
+            fi
         fi
     fi
     wait $DS_PID

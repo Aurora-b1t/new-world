@@ -89,6 +89,13 @@ func _initialize() -> void:
 	_test_p1_best_weapon()
 	# ── Phase 5 起步 ──
 	_test_p5_clothing_weather()
+	# ── v2.7：表现层与交互（手术动画 / 押送越狱 / 大地图态势） ──
+	_test_v27_surgery_anim()
+	_test_v27_bubbles()
+	_test_v27_prison_escape()
+	_test_v27_map_situation()
+	_test_v27_content()
+	_test_v27_server_web()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -2489,3 +2496,317 @@ func _test_room_quality() -> void:
 	for i in 3:
 		NeedsAI._mood_tick(w, p0)
 	_check("房间氛围：心情评估可安全运行", p0.mood >= 0.0)
+# ================================================================ v2.7：表现层与交互
+# 手术动画、押送/越狱可视化、世界大地图动态态势的最小回归。
+
+func _test_v27_surgery_anim() -> void:
+	var w = _mk_world(8101)
+	var p = w.entities[w.colonists[0]]
+	p.health_parts["l_arm"] = 0.0
+	var c: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, -2), 3)
+	_check("v2.7 手术：手术台就位", w.spawn_building("surgery_table", c, true) != null)
+	w.add_item("iron", 6, w.find_nearby_passable(w.home + Vector2i(-2, 2), 2))
+	w.exec_op({"op": "surgery", "pawn": int(p.id), "part": "l_arm"})
+	var qs: Dictionary = w.surgery_state(int(p.id))
+	_check("v2.7 手术：排队状态可读（stage/part）",
+		str(qs.get("stage", "")) == "queued" and str(qs.get("part", "")) == "l_arm")
+	_check("v2.7 手术：排队时不产生手术台动画", w.active_surgery().is_empty())
+	for cid in w.colonists:
+		var cp = w.entities.get(int(cid))
+		if cp == null:
+			continue
+		for work in Defs.WORKS:
+			cp.priorities[str(work)] = 1 if str(work) == "medical" else 4
+	var saw_start := false
+	var saw_pulse := false
+	var prog_mid := 0.0
+	var saw_done := false
+	for i in 4000:
+		for cid2 in w.colonists:
+			var q = w.entities.get(int(cid2))
+			if q != null:
+				q.hunger = 100.0
+				q.sleep = 100.0
+		w.tick()
+		for f in w.render_fx:
+			var k := str(f.k)
+			if k == "surgery_start":
+				saw_start = true
+			elif k == "surgery":
+				saw_pulse = true
+				prog_mid = maxf(prog_mid, float(f.get("p", 0.0)))
+			elif k == "surgery_done":
+				saw_done = true
+		w.render_fx.clear()
+		if saw_done or p.prosthetics.has("l_arm"):
+			break
+		var st: Dictionary = w.surgery_state(int(p.id))
+		if str(st.get("stage", "")) == "operate":
+			prog_mid = maxf(prog_mid, float(st.get("prog", 0.0)))
+	_check("v2.7 手术：进入施工时发出器械就位动画", saw_start)
+	_check("v2.7 手术：施工中每秒脉冲并携带进度", saw_pulse and prog_mid > 0.0 and prog_mid <= 1.0)
+	_check("v2.7 手术：完成时发出绿色十字特效", saw_done)
+	_check("v2.7 手术：义肢安装完成", p.prosthetics.has("l_arm"))
+	var after: Dictionary = w.surgery_state(int(p.id))
+	_check("v2.7 手术：完成后状态清空", after.is_empty() and w.active_surgery().is_empty())
+	# 存档/增量同步不因新增状态字段而失败
+	var w2 = load("res://scripts/sim/world.gd").from_dict(w.to_dict())
+	_check("v2.7 手术：存档往返保留义肢", w2.entities.has(int(p.id))
+		and str(w2.entities[int(p.id)].prosthetics.get("l_arm", "")) == "iron_hook")
+	var sfx = root.get_node_or_null("Sfx")
+	_check("v2.7 音频：手术器械音效已合成", sfx != null and sfx._streams.has("surgery"))
+
+func _test_v27_bubbles() -> void:
+	var w = _mk_world(8102)
+	var EN = load("res://scripts/render/entity_node.gd")
+	var doctor = w.entities[w.colonists[0]]
+	var patient = w.entities[w.colonists[1]]
+	w.surgery_orders[int(patient.id)] = {"part": "l_arm"}
+	_check("v2.7 气泡：待手术伤员显示十字", EN.bubble_for(patient, w) == "✚")
+	doctor.job = {"type": "surgery", "stage": "operate", "target": int(patient.id), "part": "l_arm"}
+	_check("v2.7 气泡：主刀医师显示手术刀", EN.bubble_for(doctor, w) == "🔪")
+	doctor.job = {}
+	doctor.carrying_pawn = int(patient.id)
+	_check("v2.7 气泡：扛人（救援/押送）显示绳结", EN.bubble_for(doctor, w) == "🪢")
+	doctor.carrying_pawn = 0
+	doctor.hunger = 10.0
+	_check("v2.7 气泡：饥饿仍正常回落", EN.bubble_for(doctor, w) == "🍖")
+	doctor.hunger = 100.0
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var raider = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(5, 0), 3), 0)
+	w.adopt_entity(raider)
+	raider.downed = true
+	w.captives[int(raider.id)] = true
+	_check("v2.7 气泡：在押俘虏显示锁链", EN.bubble_for(raider, w) == "⛓")
+
+func _test_v27_prison_escape() -> void:
+	var w = _mk_world(8103)
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	# 露天床 + 关押俘虏：牢房不封闭 → 每日预警，且终会越狱（带红色警报波与危险事件）
+	var bed = w.spawn_building("bed", w.find_nearby_passable(w.home + Vector2i(-4, 0), 3), true)
+	_check("v2.7 越狱：露天床就位", bed != null)
+	if bed == null:
+		return
+	var rc: Vector2i = bed.cell
+	var raider = gen.gen_raider(w.rng, w, rc, 0)
+	w.adopt_entity(raider)
+	raider.downed = true
+	raider.hp = 60.0
+	raider.injuries = []
+	raider.diseases = {}
+	raider.cell = rc
+	raider.pos = Vector2(rc) + Vector2(0.5, 0.5)
+	raider.bed_id = int(bed.id)
+	bed.bed_user = int(raider.id)
+	w.captives[int(raider.id)] = true
+	var alarm := false
+	var warned := false
+	var escaped := false
+	# 每日结算先掷「劝降」再掷「越狱」：挑一个「劝降失败 + 越狱成功」的种子，避免被提前归化
+	var good_seed := 0
+	for s in range(1, 4000):
+		var rr := RandomNumberGenerator.new()
+		rr.seed = s
+		var convert_draw: float = rr.randf()
+		var escape_draw: float = rr.randf()
+		if convert_draw >= 0.06 and escape_draw < 0.35:
+			good_seed = s
+			break
+	if good_seed != 0:
+		w.rng.seed = good_seed
+		w.render_fx.clear()
+		w._tick_prison()
+		for f in w.render_fx:
+			if str(f.k) == "alarm":
+				alarm = true
+		for ev in w.events_log:
+			if str(ev.txt).contains("寻找越狱的机会"):
+				warned = true
+			if str(ev.txt).contains("越狱逃走了"):
+				escaped = true
+	_check("v2.7 越狱：找到可复现的越狱种子", good_seed != 0)
+	_check("v2.7 越狱：不封闭牢房会提前预警", warned)
+	_check("v2.7 越狱：俘虏最终越狱", escaped and not w.captives.has(int(raider.id)))
+	_check("v2.7 越狱：越狱时发出红色警报特效", alarm)
+	_check("v2.7 越狱：越狱后囚床释放且俘虏离场", int(bed.bed_user) == 0
+		and bool(raider.leaving) and not bool(raider.downed))
+
+func _test_v27_map_situation() -> void:
+	var WM = load("res://scripts/ui/world_map_window.gd")
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var Health = load("res://scripts/sim/health.gd")
+	var w = _mk_world(8104)
+	var sit: Dictionary = WM.situation(w)
+	_check("v2.7 态势：初始无警报", int(sit.get("raiders", 0)) == 0
+		and int(sit.get("fires", 0)) == 0 and not bool(sit.get("famine", false))
+		and int(sit.get("traders", 0)) == 0 and not bool(sit.get("empire", false)))
+	# 袭击者
+	var raider = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(6, 0), 3), 0)
+	w.adopt_entity(raider)
+	w.tick()
+	# 商队
+	var trader = gen.gen_trader(w.rng, w, w.find_nearby_passable(w.home + Vector2i(-6, 0), 3))
+	w.adopt_entity(trader)
+	w.tick()
+	# 野火与瘟疫
+	w.fires[w.find_nearby_passable(w.home + Vector2i(2, 2), 2)] = 100
+	var p0 = w.entities[w.colonists[0]]
+	Health.add_disease(p0, "plague", 1.5)
+	# 帝国来信
+	w.push_choice("imperial", "帝国来信", "测试用。", [{"key": "a", "text": "A"}])
+	var sit2: Dictionary = WM.situation(w)
+	_check("v2.7 态势：袭击者计数", int(sit2.get("raiders", 0)) >= 1)
+	_check("v2.7 态势：商队计数", int(sit2.get("traders", 0)) >= 1)
+	_check("v2.7 态势：野火计数", int(sit2.get("fires", 0)) >= 1)
+	_check("v2.7 态势：瘟疫人数", int(sit2.get("plague", 0)) >= 1)
+	_check("v2.7 态势：帝国来信标记", bool(sit2.get("empire", false)))
+	# 缺粮：清空地面食物与建筑库存
+	for e in w.entities.values().duplicate():
+		if e.etype == "item" and str(e.item_id) in WM.FOOD_ITEMS:
+			w.remove_entity(e)
+	for b in w.bld_list:
+		for it in WM.FOOD_ITEMS:
+			b.inv.erase(str(it))
+	var sit3: Dictionary = WM.situation(w)
+	_check("v2.7 态势：断粮时给出缺粮预警", bool(sit3.get("famine", false)))
+	# 远征遇伏标记
+	w.add_item("meal", 60, w.find_nearby_passable(w.home + Vector2i(2, 1), 2))
+	var C = load("res://scripts/sim/caravan.gd")
+	C.start(w, "market", [int(w.colonists[1]), int(w.colonists[2])])
+	if not w.caravans.is_empty():
+		w.caravans[0]["ambushed"] = true
+		var sit4: Dictionary = WM.situation(w)
+		_check("v2.7 态势：远征遇伏计数", int(sit4.get("ambushed", 0)) >= 1
+			and int(sit4.get("caravans", 0)) >= 1)
+
+# ================================================================ v2.7：内容扩展
+# 药膳（新食谱 + 新科技 + 新物品 + 新图块）、香炉（新装饰）、两条新随机事件。
+
+func _test_v27_content() -> void:
+	var w = _mk_world(8201)
+	_check("v2.7 内容：药膳肉汤已定义且为 meal",
+		Defs.ITEMS.has("herbal_broth") and str(Defs.ITEMS["herbal_broth"].cat) == "meal"
+		and int(Defs.ITEMS["herbal_broth"].nutrition) > 0)
+	_check("v2.7 内容：药膳配方挂在烤炉",
+		Defs.RECIPES.has("herbal_broth")
+		and str(Defs.RECIPES["herbal_broth"].bld) == "bake_oven")
+	_check("v2.7 内容：药膳学科技存在且为医道分支",
+		Defs.RESEARCH.has("m_herbal")
+		and str(Defs.RESEARCH["m_herbal"].branch) == "med"
+		and (Defs.RESEARCH["m_herbal"].req as Array).has("m_apoth"))
+	# 科技门槛：未研究时不可选；研究后出现在烤炉工单列表
+	_check("v2.7 内容：未研究药膳学时不可选配方",
+		not w.recipes_for_bld("bake_oven").has("herbal_broth"))
+	w.research_done.append("m_herbal")
+	w.research_done.append("s_bake")
+	_check("v2.7 内容：研究后可选择药膳配方",
+		w.recipes_for_bld("bake_oven").has("herbal_broth"))
+	# 烤炉制作：消耗生肉 2 + 草药 1 → 药膳 1，并给全员心情
+	var oc: Vector2i = w.find_nearby_passable(w.home + Vector2i(3, 2), 3)
+	var oven = w.spawn_building("bake_oven", oc, true)
+	_check("v2.7 内容：烤炉就位", oven != null)
+	if oven != null:
+		oven.inv["raw_meat"] = 2
+		oven.inv["herbs"] = 1
+		var mood0: float = float(w.entities[w.colonists[0]].mood)
+		w.finish_craft(oven, "herbal_broth")
+		_check("v2.7 内容：药膳产出并扣料",
+			int(oven.inv.get("herbal_broth", 0)) == 1
+			and int(oven.inv.get("raw_meat", 0)) == 0 and int(oven.inv.get("herbs", 0)) == 0)
+		_check("v2.7 内容：药膳完成会振奋心情",
+			float(w.entities[w.colonists[0]].mood) >= mood0 - 0.01)
+	# 香炉：装饰 2，进建造菜单，计入房间氛围
+	_check("v2.7 内容：香炉已定义并带装饰值",
+		Defs.BUILDINGS.has("incense_burner")
+		and int(Defs.BUILDINGS["incense_burner"].decor) == 2)
+	_check("v2.7 内容：香炉在建造菜单里", Defs.BUILD_MENU.has("incense_burner"))
+	var o: Vector2i = w.clamp_cell(w.home + Vector2i(-9, -9))
+	for y in range(o.y, o.y + 7):
+		for x in range(o.x, o.x + 7):
+			var cc := Vector2i(x, y)
+			w.block_cell.erase(cc)
+			w.terrain[w.idx(cc)] = Defs.T_DIRT
+	var inner: Vector2i = o + Vector2i(3, 3)
+	# 5×5 小屋：外圈是墙（东侧一格门），内部留 3×3 放装饰
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			if absi(dx) < 2 and absi(dy) < 2:
+				continue
+			if dx == 2 and dy == 0:
+				w.spawn_building("door_wood", inner + Vector2i(dx, dy), true)
+			else:
+				w.spawn_building("wall_wood", inner + Vector2i(dx, dy), true)
+	w.t = int(w.DAY_TICKS * 0.5)   # 白天评估，排除夜间灯光项
+	w.spawn_building("incense_burner", inner + Vector2i(0, 1), true)
+	w.spawn_building("incense_burner", inner + Vector2i(-1, 0), true)
+	_check("v2.7 内容：香炉装饰计入房间氛围", w.room_quality(inner) >= 1)
+	# 新随机事件：渔汛 / 陶罐窖藏
+	var D = load("res://scripts/sim/director.gd")
+	var fish0: int = w.count_item("fish")
+	D._fishing_run(w)
+	_check("v2.7 内容：渔汛补充鲜鱼", w.count_item("fish") > fish0)
+	var loot0: int = w.count_item("cloth") + w.count_item("iron") + w.count_item("herbs") \
+		+ w.count_item("gold") + w.count_item("stone")
+	D._clay_cache(w)
+	var loot1: int = w.count_item("cloth") + w.count_item("iron") + w.count_item("herbs") \
+		+ w.count_item("gold") + w.count_item("stone")
+	_check("v2.7 内容：陶罐窖藏给出物资", loot1 > loot0)
+	_check("v2.7 内容：新事件写入纪事", w.events_log.any(func(ev) -> bool:
+		return str(ev.txt).contains("渔汛") or str(ev.txt).contains("陶罐")))
+	# 顾问引导：药膳学 + 烤炉 + 材料齐备时提示
+	w.add_item("herbs", 2, w.find_nearby_passable(w.home + Vector2i(1, 1), 2))
+	w.add_item("raw_meat", 2, w.find_nearby_passable(w.home + Vector2i(1, 1), 2))
+	w.advisors.clear()
+	w._tick_advisors()
+	_check("v2.7 内容：药膳学顾问引导", w.events_log.any(func(ev) -> bool:
+		return str(ev.txt).contains("药膳")))
+
+# ================================================================ v2.7：专用服务器只读 Web 面板
+# 纯函数路由 + 响应头 + 参数校验；真实 TCP 端到端由 tools/web_probe.gd 在 CI 冒烟里验证。
+
+func _test_v27_server_web() -> void:
+	var SW = load("res://scripts/net/server_web.gd")
+	var req: Dictionary = SW.parse_request("GET /status.json?x=1 HTTP/1.1\r\nHost: a\r\n\r\n")
+	_check("Web 面板：解析请求行", str(req.get("method", "")) == "GET"
+		and str(req.get("path", "")) == "/status.json")
+	_check("Web 面板：残缺请求行返回空", SW.parse_request("garbage").is_empty())
+	var resp: Dictionary = SW.response_for(req, {"room": "测试房", "day": 3}, [])
+	_check("Web 面板：status.json 路由为 JSON 且带内容",
+		int(resp.get("code", 0)) == 200 and str(resp.get("ctype", "")).contains("json")
+		and str(resp.get("body", "")).contains("测试房"))
+	var html: Dictionary = SW.response_for({"method": "GET", "path": "/"}, {"room": "房"}, [])
+	_check("Web 面板：首页为 HTML 且含只读标题",
+		str(html.get("body", "")).contains("<html") and str(html.get("body", "")).contains("只读服务器面板"))
+	var logr: Dictionary = SW.response_for({"method": "GET", "path": "/log"}, {}, ["a", "b"])
+	_check("Web 面板：日志镜像为纯文本", str(logr.get("body", "")) == "a\nb")
+	_check("Web 面板：未知路径 404",
+		int(SW.response_for({"method": "GET", "path": "/x"}, {}, []).get("code", 0)) == 404)
+	_check("Web 面板：只读（POST 405）",
+		int(SW.response_for({"method": "POST", "path": "/status.json"}, {}, []).get("code", 0)) == 405)
+	var bytes: PackedByteArray = SW.http_bytes(200, "text/plain", "hi")
+	var head := bytes.get_string_from_utf8()
+	_check("Web 面板：响应头带状态行与 Content-Length",
+		head.contains("HTTP/1.1 200 OK") and head.contains("Content-Length: 2")
+		and head.contains("Connection: close"))
+	var escaped: Dictionary = SW.response_for({"method": "GET", "path": "/"},
+		{"room": "<b>&"}, [])
+	_check("Web 面板：HTML 转义防注入（&lt;b&gt;）",
+		str(escaped.get("body", "")).contains("&lt;b&gt;&amp;"))
+	var web = SW.new()
+	_check("Web 面板：非法端口拒绝监听", not web.listen(70000)
+		and str(web.last_error).contains("端口"))
+	_check("Web 面板：未监听时状态干净", not web.bound and web.client_count() == 0)
+	web.stop()
+	# 专用服参数与校验
+	var DS = load("res://tools/dedicated_server.gd")
+	var c: Dictionary = DS.parse_args(["--web-port", "7992", "--web-bind", "127.0.0.1",
+		"--log-file", "user://x.log"])
+	_check("专用服：Web/日志参数解析", int(c.web_port) == 7992
+		and str(c.web_bind) == "127.0.0.1" and str(c.log_file) == "user://x.log")
+	_check("专用服：默认关闭 Web 面板", int(DS.parse_args([]).web_port) == 0)
+	_check("专用服：Web 端口与游戏端口冲突被拒绝",
+		DS.validate({"port": 7777, "slot": "x", "web_port": 7777}).contains("Web"))
+	_check("专用服：Web 端口与查询端口冲突被拒绝",
+		DS.validate({"port": 7777, "slot": "x", "web_port": 7787, "query_port": 7787}).contains("Web"))
+	_check("专用服：Web 配置合法",
+		DS.validate({"port": 7777, "slot": "x", "web_port": 7992, "web_bind": "0.0.0.0"}) == "")

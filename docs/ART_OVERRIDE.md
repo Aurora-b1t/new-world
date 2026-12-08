@@ -77,7 +77,7 @@ godot --headless --path . -s tests/check_assets.gd
 逐键覆盖只作用于**实体/建筑/作物/特效**；地形与地板走的是 `TileMapLayer` 图块，
 单个键的 PNG 无法替换。要连地形一起换，就用**整张图集**：
 
-1. 复制 `assets/sprites/atlas.png` 作为画布（512×352，16 列 × 11 行，每格 32×32）；
+1. 复制 `assets/sprites/atlas.png` 作为画布（512×384，16 列 × 12 行，每格 32×32）；
 2. 按 `assets/sprites/atlas.json` 的坐标重绘任意格子（保持排版不变）；
 3. 保存为：
    * `user://assets/override/atlas.png`（玩家/Mod，优先）
@@ -88,7 +88,7 @@ godot --headless --path . -s tests/check_assets.gd
 
 | 情况 | 行为 |
 |---|---|
-| 尺寸与内置一致（512×352） | 整体替换，`resolve_atlas()` 返回覆盖图集 |
+| 尺寸与内置一致（512×384） | 整体替换，`resolve_atlas()` 返回覆盖图集 |
 | 尺寸不一致 | **整体拒绝**并记录错误（TileMap 图块坐标会错位），回退内置图集 |
 | 同时存在逐键覆盖 | 逐键覆盖优先于整张图集（用于微调个别图块） |
 | 排版与原图不同 | 能显示，但 `atlas.json` 的坐标映射仍是原排版，会错位——必须保持排版 |

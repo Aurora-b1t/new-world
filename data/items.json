@@ -196,6 +196,14 @@
     "shelf": 2.0,
     "desc": "热腾腾的鱼汤，喝完浑身发暖（两天内喝完）"
   },
+  "herbal_broth": {
+    "name": "药膳肉汤",
+    "stack": 20,
+    "cat": "meal",
+    "nutrition": 72,
+    "shelf": 2.2,
+    "desc": "草药与生肉慢煨的药膳，补身又暖心（需药膳学）"
+  },
   "sweet_potato": {
     "name": "红薯",
     "stack": 40,

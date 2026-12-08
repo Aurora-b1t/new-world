@@ -695,8 +695,9 @@ func _apply_fx(delta: float) -> void:
 	# 权威端/副本端的新特效进入本地队列（render_fx 与联机 net_fx 分离消费）
 	if w != null:
 		for f in w.render_fx:
-			fx_local.append({"k": f.k, "a": f.a * TILE, "b": f.b * TILE if f.has("b") else Vector2.ZERO, "born": Time.get_ticks_msec()})
-			# 战斗/建造音效：带节流，避免齐射刷爆音轨
+			fx_local.append({"k": f.k, "a": f.a * TILE, "b": f.b * TILE if f.has("b") else Vector2.ZERO,
+				"p": float(f.get("p", 0.0)), "born": Time.get_ticks_msec()})
+			# 战斗/建造/手术音效：带节流，避免齐射刷爆音轨
 			match str(f.k):
 				"shot":
 					Sfx.play_fx("shot")
@@ -707,9 +708,13 @@ func _apply_fx(delta: float) -> void:
 				"build":
 					# P1-21：建造音效此前从未播放（合成好了却没人调用）
 					Sfx.play("build", 0.9)
+				"surgery", "surgery_start":
+					Sfx.play_fx("surgery", 0.65)
+				"surgery_done":
+					Sfx.play("ok", 0.7)
 		w.render_fx.clear()
 	var now := Time.get_ticks_msec()
-	while fx_local.size() > 0 and now - int(fx_local[0].born) > 600:
+	while fx_local.size() > 0 and now - int(fx_local[0].born) > 900:
 		fx_local.pop_front()
 
 func push_local_fx(kind: String, at: Vector2, to := Vector2.ZERO) -> void:
@@ -810,6 +815,24 @@ class ZoneLayer extends Node2D:
 				var pos2 := Vector2(b.cell) * TILE
 				draw_line(pos2 + Vector2(5, 5), pos2 + Vector2(27, 27), Color(0.9, 0.3, 0.25, 0.9), 2.0)
 				draw_line(pos2 + Vector2(27, 5), pos2 + Vector2(5, 27), Color(0.9, 0.3, 0.25, 0.9), 2.0)
+		# v2.7 牢房与押送：囚床（暗红底 + 铁栏）与在押俘虏（红色脉冲圈）
+		for bid2 in w.prison_beds:
+			var pb = w.entities.get(int(bid2))
+			if pb == null or pb.etype != "bld":
+				continue
+			var bp := Vector2(pb.cell) * TILE
+			draw_rect(Rect2(bp, Vector2(TILE, TILE)), Color(0.55, 0.12, 0.12, 0.20), true)
+			draw_rect(Rect2(bp, Vector2(TILE, TILE)), Color(0.85, 0.35, 0.28, 0.65), false, 1.4)
+			for i in 3:
+				var bx: float = bp.x + 7.0 + float(i) * 9.0
+				draw_line(Vector2(bx, bp.y + 5.0), Vector2(bx, bp.y + 27.0), Color(0.9, 0.85, 0.75, 0.5), 1.5)
+		var cpulse := 0.5 + 0.25 * sin(Time.get_ticks_msec() * 0.004)
+		for cpid in w.captives:
+			var ce = w.entities.get(int(cpid))
+			if ce == null or ce.dead:
+				continue
+			var ccp := Vector2(ce.rpos.x * TILE + TILE * 0.5, ce.rpos.y * TILE + TILE * 0.5)
+			draw_arc(ccp, TILE * 0.55, 0, TAU, 20, Color(0.95, 0.35, 0.25, cpulse), 1.8)
 	func _mark(c: Vector2i, col: Color) -> void:
 		var pos := Vector2(c) * TILE
 		draw_rect(Rect2(pos + Vector2(2, 2), Vector2(10, 3)), col)
@@ -847,6 +870,31 @@ class FxLayer extends Node2D:
 				"order_atk":
 					if age < 0.6:
 						draw_arc(f.a, 9.0 + age * 12.0, 0, TAU, 12, Color(0.95, 0.3, 0.25, maxf(0.0, 0.8 - age * 1.4)), 2.0)
+				# v2.7 手术动画：器械就位 → 每秒脉冲（带进度弧）→ 绿色完成十字
+				"surgery_start":
+					var ss2: float = maxf(0.0, 1.0 - age * 1.6)
+					draw_arc(f.a, 8.0 + age * 26.0, 0, TAU, 20, Color(0.85, 0.95, 1.0, ss2), 2.0)
+					draw_line(f.a + Vector2(-8, 0), f.a + Vector2(8, 0), Color(1, 1, 1, ss2), 2.2)
+					draw_line(f.a + Vector2(0, -8), f.a + Vector2(0, 8), Color(1, 1, 1, ss2), 2.2)
+				"surgery":
+					var sa: float = maxf(0.0, 1.0 - age * 1.7)
+					var spr: float = clampf(float(f.get("p", 0.0)), 0.0, 1.0)
+					draw_line(f.a + Vector2(-5, 0), f.a + Vector2(5, 0), Color(0.95, 0.97, 1.0, sa), 2.0)
+					draw_line(f.a + Vector2(0, -5), f.a + Vector2(0, 5), Color(0.95, 0.97, 1.0, sa), 2.0)
+					draw_arc(f.a, 14.0 + age * 10.0, 0, TAU, 18, Color(0.80, 0.88, 1.0, sa * 0.7), 1.2)
+					if spr > 0.0:
+						draw_arc(f.a, 17.0, -PI / 2.0, -PI / 2.0 + TAU * spr, 24,
+							Color(0.45, 0.90, 0.55, 0.9), 2.4)
+				"surgery_done":
+					var sd: float = maxf(0.0, 1.0 - age * 1.3)
+					draw_arc(f.a, 10.0 + age * 22.0, 0, TAU, 22, Color(0.40, 0.95, 0.50, sd), 2.6)
+					draw_line(f.a + Vector2(-7, 0), f.a + Vector2(7, 0), Color(0.6, 1.0, 0.65, sd), 3.0)
+					draw_line(f.a + Vector2(0, -7), f.a + Vector2(0, 7), Color(0.6, 1.0, 0.65, sd), 3.0)
+				# v2.7 越狱/危险警报：双重红色扩散波
+				"alarm":
+					var al: float = maxf(0.0, 1.0 - age * 1.15)
+					draw_arc(f.a, 10.0 + age * 30.0, 0, TAU, 24, Color(1.0, 0.30, 0.20, al), 2.6)
+					draw_arc(f.a, 6.0 + age * 18.0, 0, TAU, 20, Color(1.0, 0.50, 0.25, al * 0.7), 1.6)
 
 class CursorLayer extends Node2D:
 	var view

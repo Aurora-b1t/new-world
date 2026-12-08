@@ -62,6 +62,7 @@ const DEF_ITEMS := {
 	"egg": {"name": "蛋", "stack": 30, "cat": "food", "nutrition": 25, "shelf": 6.0, "desc": "火鸡下的蛋，可以直接吃也能入炖菜"},
 	"corn_bread": {"name": "玉米饼", "stack": 20, "cat": "food", "nutrition": 55, "shelf": 4.0, "desc": "烤炉烘出的玉米饼，顶饱又耐放"},
 	"fish_soup": {"name": "鲜鱼汤", "stack": 20, "cat": "food", "nutrition": 70, "shelf": 2.0, "desc": "热腾腾的鱼汤，喝完浑身发暖（两天内喝完）"},
+	"herbal_broth": {"name": "药膳肉汤", "stack": 20, "cat": "meal", "nutrition": 72, "shelf": 2.2, "desc": "草药与生肉慢煨的药膳，补身又暖心（需药膳学）"},
 	"sweet_potato": {"name": "红薯", "stack": 40, "cat": "food", "nutrition": 45, "shelf": 18.0, "desc": "耐旱高产的红薯，生吃烤着吃都行，放半个月不坏"},
 	"rotten": {"name": "腐坏食物", "stack": 40, "cat": "waste", "desc": "已经变质，不能再吃（可堆在倾倒区）"},
 	"relic": {"name": "古物", "stack": 10, "cat": "luxury", "desc": "失落遗迹里的羽蛇神像与金饰，商人愿意出高价"},
@@ -99,7 +100,7 @@ const SPRITE_OF_ITEM := {
 	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
 	"fish": "it_fish", "egg": "it_egg", "rotten": "it_rotten",
 	"corn_bread": "it_corn_bread", "fish_soup": "it_fish_soup",
-	"sweet_potato": "it_sweet_potato",
+	"sweet_potato": "it_sweet_potato", "herbal_broth": "it_herbal_broth",
 	"work_clothes": "it_work_clothes", "leather_coat": "it_leather_coat",
 	"leather_armor": "it_leather_armor", "iron_breastplate": "it_iron_breastplate",
 	"morion": "it_morion", "relic": "it_relic",
@@ -169,11 +170,13 @@ const DEF_BUILDINGS := {
 	"flower_bed": {"name": "花坛", "cost": {"wood": 2, "berries": 1}, "hp": 30, "passable": true, "sight": false, "decor": 1, "work": 1.5},
 	"totem": {"name": "图腾柱", "cost": {"wood": 8, "hide": 2}, "hp": 60, "passable": false, "sight": false, "decor": 2, "work": 4.0},
 	"fountain": {"name": "石喷泉", "cost": {"stone": 10}, "hp": 100, "passable": false, "sight": false, "decor": 3, "work": 6.0},
+	"incense_burner": {"name": "香炉", "cost": {"stone": 3, "herbs": 1}, "hp": 40, "passable": true, "sight": false,
+		"decor": 2, "light": 0, "work": 2.0, "tech": "b_light"},
 	"monument": {"name": "纪念碑", "cost": {"stone": 12, "gold": 2}, "hp": 220, "passable": false, "sight": false, "monument": true, "work": 8.0},
 	"beacon": {"name": "帝国信标", "cost": {"wood": 20, "stone": 15, "gold": 12, "cloth": 5}, "hp": 260, "passable": false, "sight": false, "light": 3, "beacon": true, "work": 14.0, "tech": "x_camp"},
 }
 const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "sandbags", "stakes", "arrow_slit", "caltrops", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon", "monument", "flower_bed", "totem", "fountain", "bake_oven",
-	"rug", "banner"]
+	"rug", "banner", "incense_burner"]
 
 const SPRITE_OF_BUILDING := {
 	"wall_wood": "b_wall_wood", "wall_stone": "b_wall_stone", "door_wood": "b_door",
@@ -189,6 +192,7 @@ const SPRITE_OF_BUILDING := {
 	"dice_table": "b_dice", "lute": "b_lute", "monument": "b_monument",
 	"flower_bed": "b_flower_bed", "totem": "b_totem", "fountain": "b_fountain",
 	"rug": "b_rug", "banner": "b_banner",
+	"incense_burner": "b_incense",
 	"bake_oven": "b_bake_oven",
 }
 
@@ -199,6 +203,8 @@ const DEF_RECIPES := {
 		"mood": ["吃到玉米饼", 3.0, 0.75], "work": 4.0},
 	"fish_soup": {"bld": "bake_oven", "name": "煮鱼汤", "in": {"fish": 2, "cassava": 1}, "out": {"fish_soup": 2},
 		"mood": ["喝到热鱼汤", 4.0, 0.5], "work": 4.5},
+	"herbal_broth": {"bld": "bake_oven", "name": "煨药膳肉汤", "in": {"raw_meat": 2, "herbs": 1},
+		"out": {"herbal_broth": 1}, "mood": ["药膳调养", 5.0, 0.6], "work": 5.0},
 	"tan": {"bld": "tannery", "name": "鞣皮", "in": {"hide": 2}, "out": {"leather": 1}, "work": 3.0},
 	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {"work_clothes": 1},
 		"mood": ["穿上新衣", 6.0, 1.0], "work": 5.0},
@@ -214,7 +220,7 @@ const DEF_RECIPES := {
 const RECIPE_TECH := {
 	"smoke": "s_smoke", "tan": "s_tan", "clothes": "s_tan",
 	"leather_coat": "s_tan", "leather_armor": "s_tan",
-	"bake_bread": "s_bake", "fish_soup": "s_bake",
+	"bake_bread": "s_bake", "fish_soup": "s_bake", "herbal_broth": "m_herbal",
 	"apothecary": "m_apoth", "forge_sword": "i_forge", "forge_crossbow": "i_forge",
 	"forge_arquebus": "i_powder", "forge_breastplate": "i_forge", "forge_morion": "i_forge",
 }
@@ -324,6 +330,8 @@ const DEF_RESEARCH := {
 		"desc": "解锁药剂台：草药与布匹熬制药剂，疗效远胜草药"},
 	"m_surgery": {"name": "外科术", "branch": "med", "cost": 250.0, "req": ["m_apoth"],
 		"desc": "医师优先用「药剂」治疗（疗效远胜草药），卧床伤员恢复更快"},
+	"m_herbal": {"name": "药膳学", "branch": "med", "cost": 200.0, "req": ["m_apoth"],
+		"desc": "解锁烤炉药膳配方：生肉配草药煨成药膳肉汤，补身又暖心"},
 	"i_iron": {"name": "铁器", "branch": "iron", "cost": 180.0, "req": [],
 		"desc": "在矿脉中辨认出铁矿：可开采铁矿石"},
 	"i_forge": {"name": "锻炉", "branch": "iron", "cost": 220.0, "req": ["i_iron"],

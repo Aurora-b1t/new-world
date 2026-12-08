@@ -268,22 +268,40 @@ func _update_gear(e, facing_left: bool = false) -> void:
 	gear.modulate = Color(1, 1, 1, 0.9)
 
 func _update_bubble(e, w) -> void:
-	var txt := ""
-	var bub: String = str(e.bubble_txt)
+	var txt := bubble_for(e, w)
+	_update_bubble_label(txt)
+
+## 情境气泡（v2.7 抽成静态函数：无需实例化即可在无头门禁里断言）
+## 优先级：临时对白 > 崩溃 > 囚禁 > 手术/押送 > 需求 > 战斗/研究 > 征召
+static func bubble_for(e, w) -> String:
+	var bub := str(e.bubble_txt)
 	if bub != "" and int(e.bubble_until) > int(w.t):
-		txt = bub
-	elif bool(e.breaking):
-		txt = "💢"
-	elif int(e.faction) == 0 and float(e.hunger) < 25.0:
-		txt = "🍖"
-	elif int(e.faction) == 0 and float(e.sleep) < 25.0:
-		txt = "💤"
-	elif int(e.faction) == 0 and str(e.job.get("type", "")) == "firefight":
-		txt = "🔥"
-	elif int(e.faction) == 0 and str(e.job.get("type", "")) == "research":
-		txt = "💡"
-	elif bool(e.drafted):
-		txt = "⚔"
+		return bub
+	if bool(e.breaking):
+		return "💢"
+	var fid := int(e.faction)
+	# 牢里的俘虏：锁链；被扛在肩上的囚犯/伤员：绳结；主刀医师：刀；待手术伤员：十字
+	if fid == 1 and w != null and w.captives.has(int(e.id)):
+		return "⛓"
+	if fid == 0 and str(e.job.get("type", "")) == "surgery" and str(e.job.get("stage", "")) == "operate":
+		return "🔪"
+	if w != null and w.surgery_orders.has(int(e.id)):
+		return "✚"
+	if int(e.carrying_pawn) != 0:
+		return "🪢"
+	if fid == 0 and float(e.hunger) < 25.0:
+		return "🍖"
+	if fid == 0 and float(e.sleep) < 25.0:
+		return "💤"
+	if fid == 0 and str(e.job.get("type", "")) == "firefight":
+		return "🔥"
+	if fid == 0 and str(e.job.get("type", "")) == "research":
+		return "💡"
+	if bool(e.drafted):
+		return "⚔"
+	return ""
+
+func _update_bubble_label(txt: String) -> void:
 	if txt == _bubble_sig:
 		return
 	_bubble_sig = txt
@@ -379,18 +397,24 @@ func _update_bld(e, w) -> void:
 		light.energy = 0.5 + (lv - 1) * 0.25 + sin(Time.get_ticks_msec() * 0.008 + float(e.id)) * 0.07
 	elif light != null:
 		light.enabled = false
-	# 床铺认领人名牌
+	# 床铺认领人名牌 + 囚床标记（v2.7：牢房与押送在场景里一眼可辨）
 	var show_owner := false
 	var owner_txt := ""
-	if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("bed", false)) \
-			and int(e.bed_owner) != 0:
-		var w2 = Session.world
-		if w2 != null and w2.entities.has(int(e.bed_owner)):
+	var w2 = Session.world
+	var prison_bed: bool = e.state == "ok" and w2 != null and w2.prison_beds.has(int(e.id))
+	if e.state == "ok" and bool(Defs.BUILDINGS[e.def_id].get("bed", false)):
+		if prison_bed:
+			show_owner = true
+			owner_txt = "🔒囚床"
+		if int(e.bed_owner) != 0 and w2 != null and w2.entities.has(int(e.bed_owner)):
 			var op = w2.entities[int(e.bed_owner)]
 			if op != null and not op.get("dead"):
 				show_owner = true
 				owner_txt = "🛏" + str(op.pname)
-	_set_label(show_owner, owner_txt, Color(0.72, 0.85, 1.0, 0.92))
+				if prison_bed:
+					owner_txt = "🔒" + str(op.pname)
+	_set_label(show_owner, owner_txt,
+		Color(0.95, 0.55, 0.45, 0.92) if prison_bed else Color(0.72, 0.85, 1.0, 0.92))
 
 func _draw() -> void:
 	var w = Session.world

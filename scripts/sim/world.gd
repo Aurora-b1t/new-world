@@ -1453,7 +1453,7 @@ func find_food(pos: Vector2) -> int:
 	for e in bld_list:
 		if e.state != "ok":
 			continue
-		for fid in ["meal", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "fish", "egg"]:
+		for fid in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "fish", "egg"]:
 			if int(e.inv.get(fid, 0)) > 0:
 				var d2: float = e.pos.distance_to(pos) + (0.0 if fid == "meal" else 30.0)
 				if d2 < bd:
@@ -1746,6 +1746,10 @@ func _tick_advisors() -> void:
 		_advise("interro", "牢里关着俘虏：可以审讯换取研究点，也可以收赎金或劝降。", "info")
 	if day() >= 8 and count_decor() == 0:
 		_advise("decor", "营地还缺少装饰：花坛、图腾柱、石喷泉能提升附近殖民者的心情。", "info")
+	# v2.7：药膳学解锁后的引导
+	if tech_done("m_herbal") and count_built("bake_oven") > 0 \
+			and count_item("herbs") >= 1 and count_item("raw_meat") >= 2:
+		_advise("herbal", "药膳学已解锁：在烤炉的工单里加一条「煨药膳肉汤」，补身又暖心。", "info")
 
 func _advise(kind: String, txt: String, kind2: String) -> void:
 	if t - int(advisors.get(kind, -DAY_TICKS)) < DAY_TICKS:
@@ -2534,7 +2538,7 @@ func perf_ms(tag: String) -> float:
 func record_history() -> void:
 	var pop: int = colonists.size()
 	var food: int = 0
-	for iid in ["meal", "smoked_meat", "berries", "corn", "cassava", "raw_meat", "fish", "egg"]:
+	for iid in ["meal", "herbal_broth", "smoked_meat", "berries", "corn", "cassava", "raw_meat", "fish", "egg"]:
 		food += count_item(str(iid))
 	var mood_sum := 0.0
 	for pid in colonists:
@@ -3018,3 +3022,11 @@ func surgery_cost(part: String) -> Dictionary:
 
 func surgery_order_part(patient_id: int) -> String:
 	return WorldMedical.surgery_order_part(self, patient_id)
+
+## 进行中的手术（渲染/UI 共用）：table_id -> {patient, part, prog, stage, doctor}
+func active_surgery() -> Dictionary:
+	return WorldMedical.active_surgery(self)
+
+## 某名伤员的当前手术状态（无则空字典）
+func surgery_state(patient_id: int) -> Dictionary:
+	return WorldMedical.surgery_state(self, patient_id)

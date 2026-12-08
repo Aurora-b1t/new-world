@@ -352,16 +352,20 @@ func _rebuild(w) -> void:
 			"sk": sk, "rel": rel, "pri_btns": pri_btns, "bed": bed_opt,
 			"sched_btns": sched_btns, "sched_opt": sched_opt}
 
-## 牢房与俘虏区签名：俘虏集合 / 囚床集合 / 床位占用变化时重建
+## 牢房与俘虏区签名：俘虏集合（含牢房封闭性）/ 囚床集合 / 押送令变化时重建
 func _prison_sig_of(w) -> String:
 	var parts: Array = []
 	for pid in w.captives:
-		parts.append("c%d" % int(pid))
+		var ce = w.entities.get(int(pid))
+		var ok_room: bool = ce != null and w.prison_room_ok(ce.cell)
+		parts.append("c%d:%s" % [int(pid), "1" if ok_room else "0"])
 	for bid in w.prison_beds:
 		parts.append("b%d" % int(bid))
+	for eid in w.escort_orders:
+		parts.append("e%d" % int(eid))
 	return "|".join(parts)
 
-## 重建「牢房与俘虏」区：列出在押俘虏（可劝降/放走）与空缺囚床
+## 重建「牢房与俘虏」区：列出在押俘虏（可劝降/放走/审讯/赎金）、押送状态与空缺囚床
 func _rebuild_prison(w) -> void:
 	if prison_box == null:
 		return
@@ -382,6 +386,15 @@ func _rebuild_prison(w) -> void:
 			free_beds += 1
 	prison_box.add_child(TU.label("── 牢房与俘虏（在押 %d ／ 空闲囚床 %d）──" % [captive_ids.size(), free_beds],
 		12, TU.COL_ACCENT))
+	var unsafe := 0
+	for cid0 in captive_ids:
+		var ce0 = w.entities.get(int(cid0))
+		if ce0 != null and not w.prison_room_ok(ce0.cell):
+			unsafe += 1
+	if unsafe > 0:
+		prison_box.add_child(TU.label(
+			"⚠ %d 名俘虏的牢房不封闭——补齐围墙与门，否则他们随时会越狱！" % unsafe,
+			11, TU.COL_DANGER))
 	if captive_ids.is_empty():
 		var hint := "暂无俘虏。把封闭房间里的床设为囚床后，右键倒地的袭击者即可押送。"
 		if free_beds == 0:
@@ -394,9 +407,16 @@ func _rebuild_prison(w) -> void:
 		var pr = w.entities.get(int(cpid))
 		if pr == null:
 			continue
+		var room_ok: bool = w.prison_room_ok(pr.cell)
+		var st := "在押"
+		if w.escort_orders.has(int(cpid)):
+			st = "押送中"
+		elif not room_ok:
+			st = "在押·牢房不封闭"
 		var row := TU.hbox(8)
 		prison_box.add_child(row)
-		var nm := TU.label("%s（%s）" % [str(pr.pname), "在押"], 12, TU.COL_WARN)
+		var nm := TU.label("%s（%s）" % [str(pr.pname), st], 12,
+			TU.COL_DANGER if not room_ok else TU.COL_WARN)
 		nm.custom_minimum_size = Vector2(220, 0)
 		nm.clip_text = true
 		row.add_child(nm)

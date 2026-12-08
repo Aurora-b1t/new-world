@@ -26,8 +26,12 @@ static var _query_port := 0
 static var _timeout := DEFAULT_TIMEOUT
 
 ## 解析服务器回包（也用于单测）
+## 先做「必须是 JSON 对象」的前置校验：直接对垃圾字节调 JSON.parse_string 会让引擎
+## 往 stderr 打 ERROR，CI 的「stderr 零错误」门禁会因此误报（v2.7 修正）。
 static func parse_reply(data: PackedByteArray) -> Dictionary:
-	var txt := data.get_string_from_utf8()
+	var txt := data.get_string_from_utf8().strip_edges()
+	if not txt.begins_with("{"):
+		return {}
 	var parsed = JSON.parse_string(txt)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return {}

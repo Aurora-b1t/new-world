@@ -62,6 +62,8 @@ static func _do_surgery(w, p) -> void:
 		p.job.stage = "operate"
 		p.job.wt = 0.0
 		p.job.need = 6.0
+		# v2.7 手术动画：器械就位（白色十字闪一下）
+		w.push_fx({"k": "surgery_start", "a": Vector2(tbl.cell) + Vector2(0.5, 0.5)})
 		return
 	# ---- operate：站台边 → 伤员上台 → 手术进度 ----
 	if not (w.is_adjacent(p.cell, tbl.cell) or p.cell == tbl.cell):
@@ -90,8 +92,14 @@ static func _do_surgery(w, p) -> void:
 		w.mark_dirty(int(pat.id))
 		w.push_event("%s 把 %s 扶上了手术台。" % [p.display_name(), pat.display_name()], "info", false)
 		return
-	p.job.wt = float(p.job.get("wt", 0.0)) + AI._work_rate(w, p) * 0.1
-	if float(p.job.wt) < float(p.job.get("need", 6.0)):
+	# 手术动画：每满一秒在手术台打一发脉冲（带当前进度，供 FxLayer 画进度弧）
+	var before_wt := float(p.job.get("wt", 0.0))
+	var need_wt := maxf(0.1, float(p.job.get("need", 6.0)))
+	p.job.wt = before_wt + AI._work_rate(w, p) * 0.1
+	if int(float(p.job.wt)) > int(before_wt):
+		w.push_fx({"k": "surgery", "a": Vector2(tbl.cell) + Vector2(0.5, 0.5),
+			"p": clampf(float(p.job.wt) / need_wt, 0.0, 1.0)})
+	if float(p.job.wt) < need_wt:
 		return
 	if w.finish_surgery(p, pat, part):
 		AI._finish(w, p)

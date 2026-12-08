@@ -1794,6 +1794,45 @@ for _k in ['morion', 'wide']:
         return lambda img=None: _pawn_hat(k)
     sprites.append(('pawn_layer_hat_%s' % _k, _hat_factory(_k)))
 
+# ---------------------------------------------------------------- v2.7 内容扩展
+@reg('it_herbal_broth')
+def _(img=None):
+    """药膳肉汤：陶碗 + 琥珀色汤底 + 肉块与药草，冒热气。"""
+    img, d = new_img()
+    d.ellipse([5, 16, 27, 29], fill=C('#7a5a3a'))
+    d.ellipse([7, 15, 25, 25], fill=C('#b89464'))
+    d.ellipse([8, 16, 24, 23], fill=C('#a8843c'))
+    d.ellipse([9, 17, 23, 21], fill=C('#c8a454'))
+    # 肉块与药草叶
+    d.ellipse([11, 17, 17, 21], fill=C('#9a5f42'))
+    px(d, 19, 18, C('#5f8f3a')); px(d, 21, 19, C('#6da04a')); px(d, 18, 20, C('#4f7f32'))
+    # 蒸汽
+    px(d, 11, 12, CA('#ffffff', 110)); px(d, 15, 10, CA('#ffffff', 120))
+    px(d, 20, 11, CA('#ffffff', 100))
+    return img
+
+@reg('b_incense')
+def _(img=None):
+    """香炉：三足石炉 + 香灰与药草 + 青烟（装饰 2 级）。"""
+    img, d = new_img()
+    d.ellipse([5, 24, 27, 31], fill=CA('#000000', 50))
+    rect(d, 8, 14, 24, 22, STONE)
+    rect(d, 8, 14, 24, 16, STONE_L)
+    rect(d, 9, 22, 23, 25, STONE_D)
+    # 三足
+    rect(d, 10, 25, 12, 30, STONE_D)
+    rect(d, 16, 25, 18, 30, STONE_D)
+    rect(d, 22, 25, 24, 30, STONE_D)
+    # 香灰与药草
+    rect(d, 10, 14, 22, 15, C('#c8c0b0'))
+    d.line([(12, 14), (16, 10)], fill=C('#4f7f32'))
+    d.line([(16, 14), (19, 9)], fill=C('#6da04a'))
+    px(d, 16, 10, C('#8ac060')); px(d, 19, 9, C('#c8d070'))
+    # 青烟
+    for i, (sx, sy) in enumerate(((14, 9), (16, 7), (15, 4), (18, 3))):
+        px(d, sx, sy, CA('#d8e8f0', 150 - i * 30))
+    return img
+
 # ---------------------------------------------------------------- assemble
 def main():
     COLS = 16

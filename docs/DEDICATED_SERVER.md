@@ -1,6 +1,6 @@
-# 专用服务器（无头联机）· v2.3
+# 专用服务器（无头联机）· v2.7
 
-> 适用版本：v2.3 及以后 · 工具：`tools/dedicated_server.gd` · 冒烟客户端：`tests/dedicated_client.gd`
+> 适用版本：v2.3 及以后（Web/日志镜像自 v2.7 起） · 工具：`tools/dedicated_server.gd` · 冒烟客户端：`tests/dedicated_client.gd`
 
 局域网联机由一名玩家当主机即可；但**公网长期开服**更适合用一台常开的机器（VPS、家里的旧电脑、NAS）跑无头专用服务器：
 它自己生成/读档世界、按 10 TPS 推进、广播快照与增量，玩家随时加入，不依赖房主的机器和网络。
@@ -41,6 +41,10 @@ DEDICATED_READY 客户端在主菜单输入 <本机IP> 与端口 7777 即可加�
 | `--autosave <秒>` | 120 | 自动存档间隔（0=关闭）；进程被杀最多丢这么久进度 |
 | `--upnp` | 关 | 有公网路由器时尝试 UPnP 自动映射端口 |
 | `--max-clients <1-3>` | 3 | 允许加入的副总督数量（4 人共治设计；调低可做双人服） |
+| `--query-port <n>` | 游戏端口+10 | 状态查询 UDP 端口（0=自动；`--no-query` 关闭） |
+| `--web-port <n>` | 0（关） | 只读 Web 面板 TCP 端口；不能与游戏/查询端口相同 |
+| `--web-bind <addr>` | 0.0.0.0 | Web 面板绑定地址；本机自用可填 127.0.0.1 |
+| `--log-file <path>` | 空 | 运行日志镜像文件（如 `user://logs/dedicated.log`） |
 | `--exit-after <秒>` | 0 | 运行指定秒数后存档退出（0=常驻；CI/自检用） |
 
 ## 三、客户端加入
@@ -95,6 +99,32 @@ SERVER_PANEL_OK
 
 只读、无需密码、不加入对局；服务器未开或查询端口未放行时打印 `SERVER_PANEL_FAIL` 并以退出码 1 结束。
 
+
+### 只读 Web 面板与日志镜像（v2.7）
+
+除 UDP 查询与 CLI 面板外，专用服务器可再开一个**只读 HTTP 面板**，用浏览器即可远程查看：
+
+```bash
+godot4 --headless --path . -s tools/dedicated_server.gd -- \
+    --port 7777 --slot dedicated \
+    --web-port 7931 --web-bind 0.0.0.0 \
+    --log-file user://logs/dedicated.log
+```
+
+启动成功会多打印一行 `DEDICATED_WEB 只读面板 http://<本机IP>:7931/ （/status.json、/log）`。
+
+| 端点 | 内容 |
+|---|---|
+| `GET /` | HTML 状态页（房间/版本/天数/速度/人口/玩家/食物/心情/科技/敌对/结局/最近事件），每 5 秒自动刷新 |
+| `GET /status.json` | 与 UDP 状态查询同构的 JSON（额外带 `"web": true`） |
+| `GET /log` | 运行日志镜像：启动信息、世界事件（每秒同步）、自动存档、正常退出等，最多保留 200 行 |
+| 其他路径 | `404` |
+| 非 GET | `405`（只读，无任何写接口） |
+
+- **日志镜像**：内存环形缓冲与 `--log-file` 同源；配置文件后每行同时写入文件，适合交给 logrotate / 采集器。
+- **安全**：面板只读、无鉴权；暴露到公网时请用防火墙或反向代理限制来源，或 `--web-bind 127.0.0.1` 仅本机访问。
+- **探针**：CI 用 `tools/web_probe.gd -- --port 7931` 校验 `/status.json` 字段、`/log` 启动行、首页 HTML、404 与只读 405（12 项断言）。
+- **端口**：TCP 端口可与 UDP 同号，但建议分开（示例用「游戏端口 + 若干」）；面板端口不能与游戏/查询端口相同。
 ## 四、存档与恢复
 
 - 服务器每 `--autosave` 秒写一次 `user://saves/colony_<slot>.json`（与单机存档同一目录，但不在主菜单存档列表里）；

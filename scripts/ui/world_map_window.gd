@@ -29,7 +29,12 @@ var markers := {}
 var terrain_rect: TextureRect
 var terrain_tex: ImageTexture
 var alert_l: Label
+var home_alert_l: Label = null
 var _built := false
+
+## 存粮口径（v2.7 缺粮预警）：能直接吃、或能进灶台做成饭的东西
+const FOOD_ITEMS := ["meal", "corn_bread", "fish_soup", "herbal_broth", "smoked_meat", "berries",
+	"corn", "cassava", "sweet_potato", "raw_meat", "fish", "egg"]
 
 func _ready() -> void:
 	super()
@@ -94,6 +99,11 @@ func _build_map() -> void:
 	var home_l := TU.label("⛺ 营地", 13, TU.COL_ACCENT)
 	home_l.position = HOME_PX + Vector2(-14, 6)
 	map_area.add_child(home_l)
+	# v2.7：营地级的动态警示（野火/瘟疫/缺粮），贴在营地旁
+	home_alert_l = TU.label("", 12, TU.COL_DANGER)
+	home_alert_l.position = HOME_PX + Vector2(-14, 24)
+	home_alert_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_area.add_child(home_alert_l)
 	for id2 in Caravan.DEST_ORDER:
 		var d: Dictionary = Caravan.DESTS.get(str(id2), {})
 		var b := TU.btn(str(d.get("name", id2)), func() -> void: _select(str(id2)), Vector2(118, 30))
@@ -155,37 +165,91 @@ func refresh() -> void:
 		int(float(dsel.get("risk", 0.0)) * 100.0), "、".join(loot_parts), extra,
 		"　驮畜随行：%d 头（负重 +%d）" % [pack, pack * 4] if pack > 0 else ""]
 
-## 动态态势（v2.6）：袭击 / 帝国来信 / 遗迹抉择 / 在途远征，直接标在地图顶部并高亮相关节点
-func _update_alerts(w) -> void:
-	if alert_l == null:
-		return
-	var parts: Array = []
-	var raiders: int = w.count_faction(1)
-	if raiders > 0:
-		parts.append("⚠ 袭击中 ×%d" % raiders)
-	var empire_pending := false
-	var ruins_pending := false
+## 动态态势（v2.6 起，v2.7 扩展）：袭击 / 野火 / 瘟疫 / 缺粮 / 商队来访 / 远征遇伏 /
+## 帝国来信 / 遗迹抉择 / 在途远征，直接标在地图顶部并高亮相关节点。
+## 静态快照函数：UI 回归测试可直接断言，不依赖窗口实例。
+static func situation(w) -> Dictionary:
+	var s := {"raiders": 0, "fires": 0, "plague": 0, "famine": false, "traders": 0,
+		"caravans": 0, "ambushed": 0, "empire": false, "ruins": false}
+	if w == null:
+		return s
+	s["raiders"] = w.count_faction(1)
+	s["fires"] = (w.fires as Dictionary).size()
+	for cid in w.colonists:
+		var c = w.entities.get(int(cid))
+		if c != null and not c.dead and (c.diseases as Dictionary).has("plague"):
+			s["plague"] = int(s["plague"]) + 1
+	var food := 0
+	for it in FOOD_ITEMS:
+		food += w.count_item(str(it))
+	s["famine"] = food <= 0 and w.colonists.size() > 0
+	s["traders"] = w.count_faction(2)
+	s["caravans"] = (w.caravans as Array).size()
+	for cv in w.caravans:
+		if bool(cv.get("ambushed", false)):
+			s["ambushed"] = int(s["ambushed"]) + 1
 	for ch in w.pending_choices:
 		var kind := str(ch.get("kind", ""))
 		if kind == "imperial":
-			empire_pending = true
+			s["empire"] = true
 		elif kind == "ruins":
-			ruins_pending = true
-	if empire_pending:
+			s["ruins"] = true
+	return s
+
+func _update_alerts(w) -> void:
+	if alert_l == null:
+		return
+	var sit: Dictionary = situation(w)
+	var parts: Array = []
+	if int(sit.raiders) > 0:
+		parts.append("⚠ 袭击中 ×%d" % int(sit.raiders))
+	if int(sit.fires) > 0:
+		parts.append("🔥 野火 ×%d" % int(sit.fires))
+	if int(sit.plague) > 0:
+		parts.append("☠ 瘟疫 %d 人" % int(sit.plague))
+	if bool(sit.famine):
+		parts.append("🍖 存粮告急")
+	if int(sit.traders) > 0:
+		parts.append("💰 商队来访 ×%d" % int(sit.traders))
+	if int(sit.ambushed) > 0:
+		parts.append("⚔ 远征遇伏 ×%d" % int(sit.ambushed))
+	if bool(sit.empire):
 		parts.append("帝国来信待抉择")
-	if ruins_pending:
+	if bool(sit.ruins):
 		parts.append("遗迹探索待抉择")
-	if not w.caravans.is_empty():
-		parts.append("远征队 ×%d" % w.caravans.size())
+	if int(sit.caravans) > 0:
+		parts.append("远征队 ×%d" % int(sit.caravans))
 	alert_l.text = " ｜ ".join(parts)
 	alert_l.visible = not parts.is_empty()
 	# 高亮相关目的地节点（在 refresh 已设置的状态色上叠加强调）
 	var emp: Button = node_btns.get("empire")
-	if emp != null and empire_pending:
+	if emp != null and bool(sit.empire):
 		emp.modulate = Color(1.0, 0.85, 0.40)
 	var rui: Button = node_btns.get("ruins")
-	if rui != null and ruins_pending:
+	if rui != null and bool(sit.ruins):
 		rui.modulate = Color(1.0, 0.85, 0.40)
+	var mkt: Button = node_btns.get("market")
+	if mkt != null and int(sit.traders) > 0:
+		mkt.modulate = Color(0.95, 0.85, 0.35)
+	# 远征遇伏：把对应目的地节点标红（与 ▲ 位置呼应）
+	for cv in w.caravans:
+		if not bool(cv.get("ambushed", false)):
+			continue
+		var nb: Button = node_btns.get(str(cv.get("dest", "")))
+		if nb != null:
+			nb.modulate = Color(1.0, 0.45, 0.35)
+	# 营地级警示：野火/瘟疫/缺粮贴在 ⛺ 旁
+	if home_alert_l != null:
+		var home_bits: Array = []
+		if int(sit.fires) > 0:
+			home_bits.append("🔥")
+		if int(sit.plague) > 0:
+			home_bits.append("☠")
+		if bool(sit.famine):
+			home_bits.append("🍖")
+		home_alert_l.text = ("⚠ " + " ".join(home_bits)) if not home_bits.is_empty() else ""
+		home_alert_l.visible = not home_bits.is_empty()
+		home_alert_l.tooltip_text = "营地告急：野火 / 瘟疫 / 缺粮" if not home_bits.is_empty() else ""
 
 ## 把殖民地的真实地形采样成小图（羊皮纸色），让世界地图有地理底图
 func _redraw_terrain(w) -> void:
@@ -243,9 +307,12 @@ func _update_markers(w) -> void:
 			total = maxi(1, arrive - depart)
 			prog = clampf(float(int(w.t) - depart) / float(total), 0.0, 1.0)
 		var pos: Vector2 = HOME_PX.lerp(_node_px(id), prog)
-		var mk := TU.label("▲", 14, TU.COL_WARN)
+		var amb: bool = bool(cv.get("ambushed", false))
+		var mk := TU.label("▲", 14, Color(1.0, 0.45, 0.35) if amb else TU.COL_WARN)
 		mk.position = pos - Vector2(6, 10)
 		mk.tooltip_text = "远征队：%d 人" % (cv.get("members", []) as Array).size()
+		if amb:
+			mk.tooltip_text += "（遭遇伏击）"
 		map_area.add_child(mk)
 		markers[int(cv.get("id", 0))] = mk
 

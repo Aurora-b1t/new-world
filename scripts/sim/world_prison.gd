@@ -98,16 +98,17 @@ static func _tick_prison(w) -> void:
 		var c = w.entities.get(int(cid))
 		if c != null and not c.dead and not c.downed:
 			best_social = maxi(best_social, int(c.skill("intellect")))
-	var food_ok: bool = w.count_item("meal") + w.count_item("corn_bread") + w.count_item("fish_soup") > 0
+	var food_ok: bool = w.count_item("meal") + w.count_item("corn_bread") + w.count_item("fish_soup") \
+		+ w.count_item("herbal_broth") > 0
 	for pid in w.captives.keys():
 		var pr = w.entities.get(int(pid))
 		if pr == null or pr.dead or int(pr.faction) != 1:
 			w.clear_prison_bed(int(pid))
 			continue
-		# ① 喂食：炖菜/玉米饼/鱼汤都行；没有则挨饿掉血
+		# ① 喂食：炖菜/玉米饼/鱼汤/药膳都行；没有则挨饿掉血
 		var fed_item := ""
 		if food_ok:
-			for it in ["meal", "corn_bread", "fish_soup"]:
+			for it in ["meal", "corn_bread", "fish_soup", "herbal_broth"]:
 				if w.remove_items(str(it), 1):
 					fed_item = str(it)
 					break
@@ -123,17 +124,22 @@ static func _tick_prison(w) -> void:
 		if w.rng.randf() < chance:
 			w.convert_prisoner(pr)
 			continue
-		# ③ 牢房被拆开/改成露天 → 有概率越狱
-		if not w.prison_room_ok(pr.cell) and w.rng.randf() < 0.35:
-			var bed = w.entities.get(int(pr.bed_id)) if int(pr.bed_id) != 0 else null
-			if bed != null:
-				bed.bed_user = 0
-			pr.bed_id = 0
-			w.captives.erase(int(pid))
-			pr.downed = false
-			pr.leaving = true
-			pr.order_cell = w.nearest_edge_cell(pr.cell)
-			w.push_event("牢房不封闭，俘虏「%s」越狱逃走了！" % str(pr.pname), "danger")
+		# ③ 牢房被拆开/改成露天 → 先给出越狱预警，再按概率真逃
+		if not w.prison_room_ok(pr.cell):
+			w.push_event("牢房不封闭——俘虏「%s」正在寻找越狱的机会！" % str(pr.pname), "warn")
+			if w.rng.randf() < 0.35:
+				var bed = w.entities.get(int(pr.bed_id)) if int(pr.bed_id) != 0 else null
+				if bed != null:
+					bed.bed_user = 0
+				pr.bed_id = 0
+				w.captives.erase(int(pid))
+				pr.downed = false
+				pr.leaving = true
+				pr.order_cell = w.nearest_edge_cell(pr.cell)
+				# v2.7：越狱必须在画面与小地图上都看得见（红色警报波 + 危险事件）
+				w.push_fx({"k": "alarm", "a": Vector2(pr.cell) + Vector2(0.5, 0.5)})
+				w.push_event("牢房不封闭，俘虏「%s」越狱逃走了！" % str(pr.pname), "danger")
+				w.mark_dirty(int(pr.id))
 
 ## 审讯（v2.4）：从俘虏口中撬出情报，转化为研究点；每名俘虏一天只能审一次
 static func interrogate(w, pr_id: int) -> bool:

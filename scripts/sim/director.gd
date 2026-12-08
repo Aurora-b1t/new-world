@@ -216,16 +216,45 @@ static func minor_event(w) -> void:
 		_trader(w)
 	elif r < 0.78:
 		_imperial_scout(w)
-	elif r < 0.84:
+	elif r < 0.82:
 		_herd(w)
-	elif r < 0.88:
+	elif r < 0.85:
 		_hot_spring(w)
-	elif r < 0.92:
+	elif r < 0.88:
 		_meteor(w)
-	elif r < 0.96:
+	elif r < 0.91:
 		_deserter(w)
-	else:
+	elif r < 0.94:
 		_jaguar(w)
+	elif r < 0.97:
+		_clay_cache(w)
+	else:
+		_fishing_run(w)
+
+## 陶罐窖藏（v2.7）：挖出前人埋下的陶罐，附赠一批物资
+static func _clay_cache(w) -> void:
+	var c: Vector2i = w.find_nearby_passable(
+		w.home + Vector2i(w.rng.randi_range(-7, 7), w.rng.randi_range(-7, 7)), 4)
+	if c == Vector2i(-1, -1):
+		return
+	var pool := ["cloth", "iron", "herbs", "gold", "stone"]
+	var got: Array = []
+	for i in 2:
+		var it: String = str(pool[w.rng.randi_range(0, pool.size() - 1)])
+		var n: int = w.rng.randi_range(1, 3)
+		w.add_item(it, n, c)
+		got.append("%s×%d" % [str(Defs.ITEMS[it].name), n])
+	w.push_event("挖出一只前人的陶罐，里面有 %s。" % "、".join(got), "info")
+
+## 渔汛（v2.7）：近岸鱼群聚集，顺手捞回一批鲜鱼
+static func _fishing_run(w) -> void:
+	var c: Vector2i = w.find_nearby_passable(
+		w.home + Vector2i(w.rng.randi_range(-6, 6), w.rng.randi_range(-6, 6)), 4)
+	if c == Vector2i(-1, -1):
+		return
+	var n: int = w.rng.randi_range(6, 12)
+	w.add_item("fish", n, c)
+	w.push_event("近岸鱼群聚集（渔汛），顺手捞回 %d 条鲜鱼。" % n, "info")
 
 ## 温泉（v2.4）：众人泡温泉，伤病缓解、心情变好
 static func _hot_spring(w) -> void:

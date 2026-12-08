@@ -60,7 +60,55 @@ static func finish_surgery(w, doctor, patient, part: String) -> bool:
 	w.push_event("%s 的%s装上了%s。" % [patient.display_name(),
 		Health.PART_NAMES[part], Health.prosthetic_name(str(patient.prosthetics[part]))], "info")
 	w.surgery_orders.erase(int(patient.id))
+	# v2.7 手术动画：完成时在伤员身上打一发绿色十字（主机推送、客户端经 net_fx 收到）
+	w.push_fx({"k": "surgery_done", "a": Vector2(patient.cell) + Vector2(0.5, 0.5)})
+	if patient.has_meta("surgery_table"):
+		patient.remove_meta("surgery_table")
+	# 术后短暂休息：避免刚装好义肢就冲去干活
+	if doctor != null and not doctor.dead:
+		doctor.set_meta("surgery_done_at", int(w.t))
 	return true
+
+## 进行中的手术（渲染 / UI 共用）：table_id -> {patient, part, prog, stage, doctor}
+## prog 是「operate」阶段的 0..1 进度；goto_table / fetch 阶段为 0。
+static func active_surgery(w) -> Dictionary:
+	var out := {}
+	if w == null:
+		return out
+	for p in w.pawn_list:
+		if p == null or p.dead or p.etype != "pawn":
+			continue
+		if str(p.job.get("type", "")) != "surgery":
+			continue
+		var tid := int(p.job.get("table", 0))
+		if tid == 0:
+			continue
+		var need := maxf(0.1, float(p.job.get("need", 6.0)))
+		out[tid] = {
+			"patient": int(p.job.get("target", 0)),
+			"part": str(p.job.get("part", "")),
+			"prog": clampf(float(p.job.get("wt", 0.0)) / need, 0.0, 1.0),
+			"stage": str(p.job.get("stage", "")),
+			"doctor": int(p.id),
+		}
+	return out
+
+## 某名伤员的当前手术状态：{stage: "operate"/"queued", prog, part, doctor, table}；无则空字典。
+## HUD 信息卡用它显示「已排定 / 手术中 xx%」。
+static func surgery_state(w, patient_id: int) -> Dictionary:
+	var pid := int(patient_id)
+	if w == null:
+		return {}
+	var act: Dictionary = active_surgery(w)
+	for tid in act:
+		if int(act[tid].get("patient", 0)) == pid:
+			var d: Dictionary = act[tid].duplicate()
+			d["table"] = int(tid)
+			return d
+	if w.surgery_orders.has(pid):
+		return {"stage": "queued", "prog": 0.0,
+			"part": str(w.surgery_orders[pid].get("part", "")), "doctor": 0, "table": 0}
+	return {}
 
 # ---------------------------------------------------------------- 监狱与俘虏（Phase 5）
 ## 真实牢房：玩家把封闭房间里的床标记为囚床，殖民者把倒地俘虏押进去，

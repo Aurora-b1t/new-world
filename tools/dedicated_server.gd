@@ -21,15 +21,20 @@ extends SceneTree
 ##   --max-clients <1-3> 允许加入的副总督数量（默认 3）
 ##   --query-port <n>   状态查询 UDP 端口（默认游戏端口 + 10；0=自动）
 ##   --no-query         关闭状态查询
+##   --web-port <n>     只读 Web 面板 TCP 端口（默认 0=关闭；与游戏/查询端口互不相同）
+##   --web-bind <addr>  Web 面板绑定地址（默认 0.0.0.0；本机自用可填 127.0.0.1）
+##   --log-file <path>  运行日志镜像文件（如 user://logs/dedicated.log；默认关闭）
 ##   --exit-after <秒>  运行指定秒数后存档退出（CI/自检用）
 ##
 ## 说明：
 ##   * 服务器没有本地玩家：总督仍由第一批殖民者中的队长担任，客户端都是「副总督」；
 ##   * 任意客户端都可以暂停/变速（服务器默认不锁权限）；
 ##   * 中途加入的客户端会自动收到全量快照；
-##   * 进程被强制结束时只损失最后一次自动存档之后的进度（默认 2 分钟）。
+##   * 进程被强制结束时只损失最后一次自动存档之后的进度（默认 2 分钟）；
+##   * Web 面板为只读：GET /（HTML）、/status.json（JSON）、/log（日志镜像）。
 
 const SAVE_DIR := "user://saves"
+const ServerWeb := preload("res://scripts/net/server_web.gd")
 var _session
 var _net
 var _cfg: Dictionary = {}
@@ -38,6 +43,13 @@ var _status_timer: Timer = null
 var _exit_timer: Timer = null
 var _query_udp: PacketPeerUDP = null
 var _query_timer: Timer = null
+var _web = null
+var _web_timer: Timer = null
+var _log_timer: Timer = null
+var _log_lines: Array = []
+var _log_seen_seq := -1
+var _mirror: FileAccess = null
+var _started_ms := 0
 
 ## 解析命令行（拆出来便于单测）
 static func parse_args(args: Array) -> Dictionary:
@@ -46,6 +58,7 @@ static func parse_args(args: Array) -> Dictionary:
 		"fresh": false, "seed": 20261207, "biome": "rainforest", "difficulty": 1,
 		"speed": 1, "autosave": 120.0, "upnp": false, "exit_after": 0.0,
 		"max_clients": 3, "query_port": 0, "no_query": false,
+		"web_port": 0, "web_bind": "0.0.0.0", "log_file": "",
 	}
 	var i := 0
 	while i < args.size():
@@ -89,6 +102,15 @@ static func parse_args(args: Array) -> Dictionary:
 			"--query-port":
 				out.query_port = int(v)
 				i += 2
+			"--web-port":
+				out.web_port = int(v)
+				i += 2
+			"--web-bind":
+				out.web_bind = v
+				i += 2
+			"--log-file":
+				out.log_file = v
+				i += 2
 			"--no-query":
 				out.no_query = true
 				i += 1
@@ -122,6 +144,16 @@ static func validate(cfg: Dictionary) -> String:
 		return "查询端口不合法：%d" % qp
 	if qp != 0 and qp == port:
 		return "查询端口不能与游戏端口相同"
+	var wp := int(cfg.get("web_port", 0))
+	if wp != 0 and (wp < 1 or wp >= 65536):
+		return "Web 面板端口不合法：%d" % wp
+	if wp != 0 and wp == port:
+		return "Web 面板端口不能与游戏端口相同"
+	if wp != 0 and qp != 0 and wp == qp:
+		return "Web 面板端口不能与查询端口相同"
+	var bind := str(cfg.get("web_bind", "0.0.0.0"))
+	if bind.strip_edges() == "":
+		return "Web 面板绑定地址不能为空"
 	return ""
 
 func _initialize() -> void:
@@ -163,6 +195,8 @@ func _initialize() -> void:
 	if float(_cfg.exit_after) > 0.0:
 		_exit_timer = _make_timer(float(_cfg.exit_after), _graceful_exit)
 	_setup_query()
+	_setup_log()
+	_setup_web()
 	print("DEDICATED_OK 端口=%d 房间=「%s」 存档槽=%s 读档=%s 群系=%s 难度=%d 玩家上限=%d" % [
 		int(_cfg.port), str(_cfg.room), slot, str(loaded), str(_session.world.biome),
 		int(_session.world.difficulty), int(_cfg.max_clients)])
@@ -211,36 +245,116 @@ func _poll_query() -> void:
 		var from_port := _query_udp.get_packet_port()
 		if data.get_string_from_utf8().strip_edges() != "NWQ1":
 			continue
-		var w = _session.world if _session != null else null
-		var events: Array = []
-		if w != null:
-			# 只读面板：最近 5 条事件文本（供远程监控，不含存档/玩家名等敏感信息）
-			var logs: Array = w.events_log
-			var from: int = maxi(0, logs.size() - 5)
-			for i in range(from, logs.size()):
-				var ev = logs[i]
-				if typeof(ev) == TYPE_DICTIONARY:
-					events.append(str(ev.get("txt", "")))
-				else:
-					events.append(str(ev))
-		var reply := {
-			"magic": "NWQ1",
-			"room": str(_cfg.room),
-			"day": int(w.day()) if w != null else 0,
-			"pop": w.colonists.size() if w != null else 0,
-			"players": _net.players.size() if _net != null else 0,
-			"max": int(_cfg.max_clients),
-			"password": str(_cfg.password) != "",
-			"speed": int(w.speed) if w != null else 0,
-			"version": str(ProjectSettings.get_setting("application/config/version", "")),
-			"food_days": snappedf(float(w.food_days()), 0.1) if w != null else 0.0,
-			"avg_mood": _avg_mood(w),
-			"techs": w.research_done.size() if w != null else 0,
-			"raiders": w.count_faction(1) if w != null else 0,
-			"events": events,
-		}
+		var reply: Dictionary = _status_reply()
 		_query_udp.set_dest_address(from_ip, from_port)
 		_query_udp.put_packet(JSON.stringify(reply).to_utf8_buffer())
+
+## 只读状态快照（v2.7：UDP 状态查询与 Web /status.json 共用同一份字段，避免两套口径）
+func _status_reply() -> Dictionary:
+	var w = _session.world if _session != null else null
+	var events: Array = []
+	if w != null:
+		# 只读面板：最近 5 条事件文本（供远程监控，不含存档/玩家名等敏感信息）
+		var logs: Array = w.events_log
+		var from: int = maxi(0, logs.size() - 5)
+		for i in range(from, logs.size()):
+			var ev = logs[i]
+			if typeof(ev) == TYPE_DICTIONARY:
+				events.append(str(ev.get("txt", "")))
+			else:
+				events.append(str(ev))
+	return {
+		"magic": "NWQ1",
+		"room": str(_cfg.room),
+		"day": int(w.day()) if w != null else 0,
+		"pop": w.colonists.size() if w != null else 0,
+		"players": _net.players.size() if _net != null else 0,
+		"max": int(_cfg.max_clients),
+		"password": str(_cfg.password) != "",
+		"speed": int(w.speed) if w != null else 0,
+		"version": str(ProjectSettings.get_setting("application/config/version", "")),
+		"food_days": snappedf(float(w.food_days()), 0.1) if w != null else 0.0,
+		"avg_mood": _avg_mood(w),
+		"techs": w.research_done.size() if w != null else 0,
+		"raiders": w.count_faction(1) if w != null else 0,
+		"over": bool(w.over) if w != null else false,
+		"web": int(_cfg.get("web_port", 0)) > 0,
+		"events": events,
+	}
+
+# ---------------------------------------------------------------- v2.7：日志镜像与只读 Web
+func _query_port_used() -> int:
+	if bool(_cfg.get("no_query", false)):
+		return 0
+	var qp := int(_cfg.get("query_port", 0))
+	return qp if qp > 0 else int(_cfg.get("port", 0)) + 10
+
+func _setup_log() -> void:
+	_started_ms = Time.get_ticks_msec()
+	var path := str(_cfg.get("log_file", ""))
+	if path != "":
+		_mirror = FileAccess.open(path, FileAccess.WRITE)
+		if _mirror == null:
+			print("DEDICATED_WARN 无法写入日志镜像 %s（错误码 %d），仅保留内存日志"
+				% [path, FileAccess.get_open_error()])
+	_log_line("服务器启动：房间「%s」 game=udp/%d query=udp/%d web=tcp/%d" % [
+		str(_cfg.room), int(_cfg.port), _query_port_used(), int(_cfg.get("web_port", 0))])
+	_log_timer = _make_timer(1.0, _collect_world_log)
+
+## 追加一行到内存环形日志（同时写镜像文件；Web /log 与 --log-file 内容一致）
+func _log_line(txt: String) -> void:
+	var w = _session.world if _session != null else null
+	var stamp := "d%d" % int(w.day()) if w != null else "d0"
+	var line := "[%s %s] %s" % [stamp, Time.get_time_string_from_system(), txt]
+	_log_lines.append(line)
+	if _log_lines.size() > 200:
+		_log_lines.pop_front()
+	if _mirror != null:
+		_mirror.store_line(line)
+		_mirror.flush()
+
+func log_lines() -> Array:
+	return _log_lines.duplicate()
+
+## 每秒把世界新事件同步进日志镜像（避免日志被"最近 30 条"截断后遗漏）
+func _collect_world_log() -> void:
+	if _session == null or _session.world == null:
+		return
+	var w = _session.world
+	var logs: Array = w.events_log
+	if logs.is_empty():
+		return
+	var last_ev = logs[logs.size() - 1]
+	var last_seq := int(last_ev.get("seq", -1)) if typeof(last_ev) == TYPE_DICTIONARY else -1
+	if _log_seen_seq < 0 or last_seq < _log_seen_seq:
+		_log_seen_seq = last_seq
+		return
+	for ev in logs:
+		if typeof(ev) != TYPE_DICTIONARY:
+			continue
+		var sq := int(ev.get("seq", -1))
+		if sq <= _log_seen_seq:
+			continue
+		_log_line(str(ev.get("txt", "")))
+	_log_seen_seq = last_seq
+
+func _setup_web() -> void:
+	var wp := int(_cfg.get("web_port", 0))
+	if wp <= 0:
+		return
+	_web = ServerWeb.new()
+	if not _web.listen(wp, str(_cfg.get("web_bind", "0.0.0.0"))):
+		print("DEDICATED_WEB_FAIL ", str(_web.last_error))
+		_web = null
+		return
+	_web_timer = _make_timer(0.1, _poll_web)
+	print("DEDICATED_WEB 只读面板 http://<本机IP>:%d/ （/status.json、/log）" % wp)
+	_log_line("Web 只读面板已监听 tcp/%d" % wp)
+
+func _poll_web() -> void:
+	if _web == null:
+		return
+	_web.poll(_status_reply, func() -> Array: return _log_lines.duplicate())
 
 func _make_timer(secs: float, cb: Callable) -> Timer:
 	var t := Timer.new()
@@ -255,9 +369,11 @@ func _autosave() -> void:
 	if _session == null or _session.world == null:
 		return
 	var ok: bool = _session.save_game(str(_cfg.slot), true)
-	print("DEDICATED_AUTOSAVE %s day=%d pop=%d size=%d" % [
-		"ok" if ok else "fail", int(_session.world.day()), _session.world.colonists.size(),
-		FileAccess.get_file_as_bytes("%s/colony_%s.json" % [SAVE_DIR, str(_cfg.slot)]).size()])
+	var line := "自动存档 %s day=%d pop=%d size=%d" % [
+		"成功" if ok else "失败", int(_session.world.day()), _session.world.colonists.size(),
+		FileAccess.get_file_as_bytes("%s/colony_%s.json" % [SAVE_DIR, str(_cfg.slot)]).size()]
+	print("DEDICATED_AUTOSAVE ", line)
+	_log_line(line)
 
 func _print_status() -> void:
 	if _session == null or _session.world == null:
@@ -271,5 +387,16 @@ func _graceful_exit() -> void:
 	if _query_udp != null:
 		_query_udp.close()
 		_query_udp = null
+	var served := 0
+	if _web != null:
+		served = int(_web.served_total)
+		_web.stop()
+		_web = null
+	_log_line("服务器正常退出（运行 %.1f 秒，Web 响应 %d 次）" % [
+		float(Time.get_ticks_msec() - _started_ms) / 1000.0, served])
+	if _mirror != null:
+		_mirror.flush()
+		_mirror.close()
+		_mirror = null
 	print("DEDICATED_EXIT 存档完成，退出")
 	quit(0)

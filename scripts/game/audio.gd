@@ -34,6 +34,7 @@ func _ready() -> void:
 	_streams["hit"] = _synth_hit()
 	_streams["arrow"] = _synth_arrow()
 	_streams["build"] = _synth_build()
+	_streams["surgery"] = _synth_surgery()
 	for i in 6:
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"
@@ -352,6 +353,15 @@ func _synth_build() -> AudioStreamWAV:
 	_mix_into(buf, _tone(220.0, 0.09, 0.30, 0.03), 0.0)
 	_mix_into(buf, _tone(180.0, 0.10, 0.26, 0.035), 0.11)
 	_mix_into(buf, _noise(0.10, 0.15, 0.7), 0.0)
+	return _to_wav(buf)
+
+## 手术器械音（v2.7）：金属轻响 + 布料摩擦，音量低、不刺耳
+func _synth_surgery() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(int(RATE * 0.30))
+	_mix_into(buf, _tone(1320.0, 0.10, 0.14, 0.022), 0.0)
+	_mix_into(buf, _noise(0.12, 0.09, 0.78), 0.015)
+	_mix_into(buf, _tone(988.0, 0.12, 0.10, 0.030), 0.12)
 	return _to_wav(buf)
 
 # ---- 音乐：四个情景（和平/夜晚/袭击/胜利），共用低音+旋律+回声基底

@@ -162,6 +162,8 @@ func _refresh_log() -> void:
 		return
 	var evs: Array = w.events_recent(30)
 	var last_seq: int = int(evs[evs.size() - 1].seq) if not evs.is_empty() else -1
+	# v2.7：新的危险事件（越狱/袭击/野火/灾害）必须弹出右上角警报，不能只躺在纪事里
+	_alert_new_danger(evs, last_seq)
 	# 展开/收起状态也纳入缓存键：否则点「展开」后因序列号未变而不会立即重绘
 	var sig := "%d|%s" % [last_seq, str(hud_ref.log_expanded)]
 	if sig == str(hud_ref.log_box.get_meta("sig", "")) and hud_ref.log_box.get_child_count() > 0:
@@ -190,6 +192,24 @@ func _refresh_log() -> void:
 		if hud_ref.log_expanded and shown == recent.size() - 1:
 			l.add_theme_color_override("font_color", TU.COL_ACCENT)
 		shown += 1
+
+## v2.7：把「本次刷新新增」的危险事件转成右上角弹出的警报（最多 3 条，防止刷屏）。
+## 首次刷新只记录游标不弹窗——读档/进局时不应把历史事件重播成警报。
+func _alert_new_danger(evs: Array, last_seq: int) -> void:
+	if int(hud_ref._log_alert_seq) < 0 or last_seq < int(hud_ref._log_alert_seq):
+		hud_ref._log_alert_seq = last_seq
+		return
+	var shown := 0
+	for ev in evs:
+		if int(ev.seq) <= int(hud_ref._log_alert_seq):
+			continue
+		if str(ev.kind) != "danger":
+			continue
+		hud_ref._on_alert(str(ev.txt), "danger")
+		shown += 1
+		if shown >= 3:
+			break
+	hud_ref._log_alert_seq = last_seq
 
 func _build_chat(root: Control) -> void:
 	hud_ref.chat_panel = PanelContainer.new()

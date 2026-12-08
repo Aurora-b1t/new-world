@@ -92,6 +92,7 @@ var _net_loss := -1
 var _settings_cb: Callable
 var _alerts := []
 var _log_last_seq := -1
+var _log_alert_seq := -1   # v2.7：危险事件弹窗去重游标（越狱/袭击/野火/灾害）
 var _info_was_visible := false
 var _mode_prev := -2
 

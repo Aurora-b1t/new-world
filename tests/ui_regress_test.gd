@@ -383,6 +383,112 @@ func _initialize() -> void:
 	cw.close_win()
 	for i in 2:
 		await process_frame
+	# ---------- v2.7：危险事件自动弹警报 ----------
+	var pop = hud.ui_popups
+	pop.hud_ref._log_alert_seq = 100
+	var ab0: int = hud.alert_box.get_child_count()
+	pop._alert_new_danger([
+		{"seq": 101, "t": 0, "txt": "v2.7 测试：越狱警报", "kind": "danger"},
+		{"seq": 102, "t": 0, "txt": "v2.7 测试：普通信息", "kind": "info"},
+	], 102)
+	_check(hud.alert_box.get_child_count() == ab0 + 1,
+		"v2.7 危险事件应弹警报且普通信息不弹窗（%d → %d）"
+			% [ab0, hud.alert_box.get_child_count()])
+	# 真实链路：世界推送 danger 事件后，下一次日志刷新应弹出警报
+	var w7 = s.world
+	pop.hud_ref._log_alert_seq = -1
+	hud._refresh_log()   # 先对齐游标，避免把历史事件当新事件
+	var ab1: int = hud.alert_box.get_child_count()
+	w7.push_event("v2.7 测试：牢房不封闭，俘虏越狱逃走了！", "danger")
+	await create_timer(0.45).timeout
+	_check(hud.alert_box.get_child_count() > ab1,
+		"v2.7 世界危险事件应经 HUD 刷新弹出警报（%d → %d）"
+			% [ab1, hud.alert_box.get_child_count()])
+	# ---------- v2.7：牢房区押送/不封闭状态 ----------
+	var cw2 = main.hud.colonist_window
+	cw2.toggle()
+	for i in 3:
+		await process_frame
+	var w8 = s.world
+	# 暂停世界推进：否则看守可能在断言前就把俘虏押到床上（escort_orders 被清空 → 状态变「在押」）
+	var prev_speed8: int = int(w8.speed)
+	w8.speed = 0
+	var bed8 = w8.spawn_building("bed", w8.find_nearby_passable(w8.home + Vector2i(-3, 0), 3), true)
+	if bed8 != null:
+		w8.prison_beds[int(bed8.id)] = true
+		var r8 = load("res://scripts/sim/pawn_gen.gd").gen_raider(w8.rng, w8, bed8.cell, 0)
+		w8.adopt_entity(r8)
+		r8.downed = true
+		r8.cell = bed8.cell
+		r8.pos = Vector2(bed8.cell) + Vector2(0.5, 0.5)
+		w8.captives[int(r8.id)] = true
+		w8.escort_orders[int(r8.id)] = int(bed8.id)
+		cw2.refresh()
+		for i in 3:
+			await process_frame
+		var ptext := ""
+		for ch3 in cw2.prison_box.get_children():
+			if ch3 is Label:
+				ptext += str((ch3 as Label).text) + "|"
+			elif ch3 is HBoxContainer:
+				for cc in ch3.get_children():
+					if cc is Label:
+						ptext += str((cc as Label).text) + "|"
+		_check(ptext.contains("押送中"), "v2.7 牢房区：应显示「押送中」状态")
+		_check(ptext.contains("不封闭"), "v2.7 牢房区：应提示牢房不封闭（越狱风险）")
+		w8.escort_orders.erase(int(r8.id))
+		w8.captives.erase(int(r8.id))
+		w8.remove_entity(r8)
+		w8.prison_beds.erase(int(bed8.id))
+		w8.remove_entity(bed8)
+		w8.speed = prev_speed8
+		cw2.refresh()
+		cw2.close_win()
+		for i in 2:
+			await process_frame
+	# ---------- v2.7：大地图动态态势扩展 ----------
+	var wms = load("res://scripts/ui/world_map_window.gd")
+	var wm2 = main.hud.world_map_window
+	wm2.toggle()
+	for i in 3:
+		await process_frame
+	var ww = s.world
+	var H2 = load("res://scripts/sim/health.gd")
+	var fire_c: Vector2i = ww.find_nearby_passable(ww.home + Vector2i(2, 2), 2)
+	ww.fires[fire_c] = 100
+	var pv = ww.entities[int(ww.colonists[0])]
+	H2.add_disease(pv, "plague", 1.5)
+	var trader2 = load("res://scripts/sim/pawn_gen.gd").gen_trader(ww.rng,
+		ww, ww.find_nearby_passable(ww.home + Vector2i(-6, 0), 3))
+	ww.adopt_entity(trader2)
+	ww.tick()
+	var sitv: Dictionary = wms.situation(ww)
+	_check(int(sitv.get("fires", 0)) >= 1 and int(sitv.get("plague", 0)) >= 1
+		and int(sitv.get("traders", 0)) >= 1,
+		"v2.7 大地图：野火/瘟疫/商队态势应被识别")
+	_check(not bool(sitv.get("famine", false)), "v2.7 大地图：存粮充足时不应报缺粮")
+	wm2.refresh()
+	for i in 2:
+		await process_frame
+	_check(wm2.alert_l.text.contains("野火"), "v2.7 大地图：态势条应显示野火")
+	_check(wm2.alert_l.text.contains("瘟疫"), "v2.7 大地图：态势条应显示瘟疫")
+	_check(wm2.alert_l.text.contains("商队"), "v2.7 大地图：态势条应显示商队来访")
+	_check(wm2.home_alert_l != null and wm2.home_alert_l.visible,
+		"v2.7 大地图：营地告急标记应可见")
+	_check(str(wm2.home_alert_l.tooltip_text).contains("营地"), "v2.7 大地图：营地告急应有提示文案")
+	_check(wm2.node_btns["market"].modulate != Color.WHITE,
+		"v2.7 大地图：商队来访应高亮市场节点")
+	# 清理
+	ww.fires.clear()
+	pv.diseases.clear()
+	ww.remove_entity(trader2)
+	wm2.refresh()
+	for i in 2:
+		await process_frame
+	_check(not wm2.home_alert_l.visible, "v2.7 大地图：告警解除后营地标记应隐藏")
+	wm2.close_win()
+	for i in 2:
+		await process_frame
 	_report()
 
 func _report() -> void:

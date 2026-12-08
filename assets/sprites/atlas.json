@@ -702,5 +702,13 @@
  "pawn_layer_hat_wide": [
   15,
   10
+ ],
+ "it_herbal_broth": [
+  0,
+  11
+ ],
+ "b_incense": [
+  1,
+  11
  ]
 }

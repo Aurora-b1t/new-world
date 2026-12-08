@@ -403,6 +403,20 @@
     "decor": 3,
     "work": 6.0
   },
+  "incense_burner": {
+    "name": "香炉",
+    "cost": {
+      "stone": 3,
+      "herbs": 1
+    },
+    "hp": 40,
+    "passable": true,
+    "sight": false,
+    "decor": 2,
+    "light": 0,
+    "work": 2.0,
+    "tech": "b_light"
+  },
   "monument": {
     "name": "纪念碑",
     "cost": {
