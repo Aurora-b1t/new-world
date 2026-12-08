@@ -326,7 +326,7 @@ func _pick_recipe(e) -> String:
 				return rid
 		return ""
 	var order := {
-		"smoker": ["smoke"], "tannery": ["tan", "clothes", "leather_coat", "leather_armor"],
+		"smoker": ["smoke", "smoke_fish"], "tannery": ["tan", "clothes", "leather_coat", "leather_armor"],
 		"apothecary": ["apothecary"], "forge": ["forge_sword", "forge_crossbow", "forge_arquebus",
 			"forge_breastplate", "forge_morion"],
 	}

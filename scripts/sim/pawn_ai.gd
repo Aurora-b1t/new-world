@@ -108,7 +108,7 @@ static func _job_tick(w, p) -> void:
 					var src = w.entities.get(-fid)
 					var item_id := ""
 					if src != null and src.etype == "bld":
-						for fid2 in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "fish", "egg"]:
+						for fid2 in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "smoked_fish", "fish", "egg"]:
 							if int(src.inv.get(fid2, 0)) > 0:
 								item_id = fid2
 								break

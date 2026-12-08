@@ -90,7 +90,7 @@ if [[ "$WITH_NET" -eq 1 ]]; then
     dqlog="$(mktemp)"; dqerr="$(mktemp)"
     "$GODOT" --headless --path . -s tools/dedicated_server.gd -- \
         --port 7911 --fresh --exit-after 30 --slot __ci_dedicated --autosave 6 \
-        --web-port 7931 --log-file user://__ci_dedicated.log \
+        --web-port 7931 --web-token ci_web_token --log-file user://__ci_dedicated.log \
         >"$dslog" 2>"$dserr" &
     DS_PID=$!
     DS_READY=0
@@ -138,7 +138,7 @@ if [[ "$WITH_NET" -eq 1 ]]; then
             cat "$dslog" "$dserr"
             FAILED=1
         else
-            "$GODOT" --headless --path . -s tools/web_probe.gd -- --port 7931 \
+            "$GODOT" --headless --path . -s tools/web_probe.gd -- --port 7931 --token ci_web_token \
                 >"$dqlog" 2>"$dqerr"
             DW_RC=$?
             cat "$dqlog"

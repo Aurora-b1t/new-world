@@ -29,6 +29,8 @@ const WorldCombat := preload("res://scripts/sim/world_combat.gd")
 const WorldPrison := preload("res://scripts/sim/world_prison.gd")
 const WorldEvents := preload("res://scripts/sim/world_events.gd")
 const WorldMedical := preload("res://scripts/sim/world_medical.gd")
+const WorldMilestones := preload("res://scripts/sim/world_milestones.gd")
+const WorldAdvisors := preload("res://scripts/sim/world_advisors.gd")
 const Story := preload("res://scripts/sim/story.gd")
 const SocialAI := preload("res://scripts/sim/ai/pawn_social.gd")
 
@@ -1453,7 +1455,7 @@ func find_food(pos: Vector2) -> int:
 	for e in bld_list:
 		if e.state != "ok":
 			continue
-		for fid in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "fish", "egg"]:
+		for fid in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "smoked_fish", "fish", "egg"]:
 			if int(e.inv.get(fid, 0)) > 0:
 				var d2: float = e.pos.distance_to(pos) + (0.0 if fid == "meal" else 30.0)
 				if d2 < bd:
@@ -1616,105 +1618,18 @@ func food_days() -> float:
 
 # ---------------------------------------------------------------- 目标链
 func current_milestone() -> Dictionary:
-	if milestone_idx >= MILESTONES.size():
-		return {}
-	return MILESTONES[milestone_idx]
+	return WorldMilestones.current(self)
 
 ## 目标进度 [已达成, 需要]，供 HUD 目标卡画进度条
 func milestone_progress() -> Array:
-	var ms: Dictionary = current_milestone()
-	if ms.is_empty():
-		return []
-	match str(ms.id):
-		"beds":
-			return [mini(count_built("bed"), 2), 2]
-		"stove":
-			return [mini(count_built("stove"), 1), 1]
-		"farm":
-			return [mini(farm_zones.size(), 6), 6]
-		"bedroom":
-			return [1 if _ms_check("bedroom") else 0, 1]
-		"research":
-			var n: int = (1 if count_built("research_table") >= 1 else 0) \
-					+ (1 if research_done.size() >= 1 else 0)
-			return [n, 2]
-		"food":
-			return [roundi(minf(food_days(), 4.0) * 10.0) / 10.0, 4]
-		"walls":
-			return [mini(count_built_any(["wall_wood", "wall_stone"]), 12), 12]
-		"defend":
-			return [mini(int(stats.get("raiders_slain", 0)), 3), 3]
-		"iron":
-			var n2: int = (1 if tech_done("i_iron") else 0) + (1 if count_built("forge") >= 1 else 0)
-			return [n2, 2]
-		"livestock":
-			return [1 if _ms_check("livestock") else 0, 1]
-		"fun":
-			return [mini(int(stats.get("fun_n", 0)), 8), 8]
-		"attire":
-			return [mini(int(stats.get("clothes_n", 0)), 3), 3]
-		"beacon":
-			var n3: int = (1 if tech_done("x_camp") else 0) + (1 if count_built("beacon") >= 1 else 0)
-			return [n3, 2]
-	return []
+	return WorldMilestones.progress(self)
 
 func _ms_check(id: String) -> bool:
-	match id:
-		"beds":
-			return count_built("bed") >= 2
-		"stove":
-			return count_built("stove") >= 1
-		"farm":
-			return farm_zones.size() >= 6
-		"bedroom":
-			for e in entities.values():
-				if e.etype == "bld" and e.state == "ok" \
-						and bool(Defs.BUILDINGS[e.def_id].get("bed", false)):
-					if room_at(e.cell).enclosed and has_light_near(e.cell, 2):
-						return true
-			return false
-		"research":
-			return count_built("research_table") >= 1 and research_done.size() >= 1
-		"food":
-			return food_days() >= 4.0
-		"walls":
-			return count_built_any(["wall_wood", "wall_stone"]) >= 12
-		"defend":
-			return int(stats.get("raiders_slain", 0)) >= 3
-		"iron":
-			return tech_done("i_iron") and count_built("forge") >= 1
-		"livestock":
-			for e in entities.values():
-				if e.etype == "animal" and bool(e.domestic):
-					return true
-			return fish_des.size() >= 2
-		"fun":
-			var has_rec := false
-			for bid in bld_cell.values():
-				var b = entities.get(bid)
-				if b != null and b.etype == "bld" and b.state == "ok" \
-						and str(Defs.BUILDINGS[b.def_id].get("entertain", "")) != "":
-					has_rec = true
-					break
-			return has_rec and int(stats.get("fun_n", 0)) >= 8
-		"attire":
-			return int(stats.get("clothes_n", 0)) >= 3
-		"beacon":
-			return tech_done("x_camp") and count_built("beacon") >= 1
-	return false
+	return WorldMilestones.check(self, id)
 
 ## 慢tick：检查当前目标是否达成 → 推进目标链并广播
 func _tick_milestones() -> void:
-	var ms: Dictionary = current_milestone()
-	if ms.is_empty() or not _ms_check(str(ms.id)):
-		return
-	milestone_idx += 1
-	apply_mood_all("目标达成：" + str(ms.name), 8.0, 1.0)
-	if milestone_idx < MILESTONES.size():
-		var nxt: Dictionary = MILESTONES[milestone_idx]
-		push_event("目标达成：「%s」——%s。当前目标：%s" % [ms.name, ms.goal, nxt.goal], "info")
-	else:
-		push_event("所有目标都已达成——殖民地在这片大陆上站稳了脚跟！", "info")
+	WorldMilestones.tick(self)
 
 ## 已建成的装饰建筑数量（v2.4 顾问提示用）
 func count_decor() -> int:
@@ -1726,36 +1641,10 @@ func count_decor() -> int:
 
 ## 慢tick：顾问警报（重要状态异常时定期提醒，带各自冷却）
 func _tick_advisors() -> void:
-	if food_days() < 1.0 and not colonists.is_empty():
-		_advise("food_low", "物资告急：食物储备不足一天！赶紧狩猎、收割或烹饪。", "danger")
-	for pid in colonists:
-		var p = entities.get(pid)
-		if p != null and not p.dead and float(p.hunger) < 10.0:
-			_advise("starving", "%s 快饿晕了，而营地里几乎没有能吃的东西！" % p.display_name(), "danger")
-			break
-	if unburied_corpse_near_home():
-		_advise("corpse", "营地里还有未安葬的逝者（全员士气受损）——建一座坟墓让他们入土为安。", "danger")
-	if colonists.size() > count_built("bed"):
-		_advise("nobed", "还有人没有床——夜里只能蜷在地上打盹，恢复又慢又伤心。", "info")
-	if day() >= 2 and count_built("stove") == 0:
-		_advise("nostove", "还没有灶台：生食没法炖成炖菜，殖民者只能生吞凑合。", "info")
-	# v2.4：新系统的引导提示
-	if tech_done("s_bake") and count_built("bake_oven") == 0:
-		_advise("nobake", "已经研究出烘烤技艺，却还没建烤炉——玉米饼和鱼汤能大幅改善伙食。", "info")
-	if not captives.is_empty():
-		_advise("interro", "牢里关着俘虏：可以审讯换取研究点，也可以收赎金或劝降。", "info")
-	if day() >= 8 and count_decor() == 0:
-		_advise("decor", "营地还缺少装饰：花坛、图腾柱、石喷泉能提升附近殖民者的心情。", "info")
-	# v2.7：药膳学解锁后的引导
-	if tech_done("m_herbal") and count_built("bake_oven") > 0 \
-			and count_item("herbs") >= 1 and count_item("raw_meat") >= 2:
-		_advise("herbal", "药膳学已解锁：在烤炉的工单里加一条「煨药膳肉汤」，补身又暖心。", "info")
+	WorldAdvisors.tick(self)
 
 func _advise(kind: String, txt: String, kind2: String) -> void:
-	if t - int(advisors.get(kind, -DAY_TICKS)) < DAY_TICKS:
-		return
-	advisors[kind] = t
-	push_event(txt, kind2)
+	WorldAdvisors.advise(self, kind, txt, kind2)
 
 ## 慢tick：信标点燃后帝国远征军抵达 → 进入自由沙盒（可继续经营，随时撤离）
 func _tick_win() -> void:
@@ -2538,7 +2427,7 @@ func perf_ms(tag: String) -> float:
 func record_history() -> void:
 	var pop: int = colonists.size()
 	var food: int = 0
-	for iid in ["meal", "herbal_broth", "smoked_meat", "berries", "corn", "cassava", "raw_meat", "fish", "egg"]:
+	for iid in ["meal", "herbal_broth", "smoked_meat", "smoked_fish", "berries", "corn", "cassava", "raw_meat", "fish", "egg"]:
 		food += count_item(str(iid))
 	var mood_sum := 0.0
 	for pid in colonists:
@@ -2983,6 +2872,10 @@ func find_free_prison_bed():
 
 func is_prison_bed(bed_id: int) -> bool:
 	return WorldPrison.is_prison_bed(self, bed_id)
+
+## 越狱追捕（v2.8）：最近的征召看守（渲染/测试用）
+func nearest_drafted_guard(pos: Vector2, max_dist: float = 8.0):
+	return WorldPrison.nearest_drafted_guard(self, pos, max_dist)
 
 func prison_room_ok(cell_v: Vector2i) -> bool:
 	return WorldPrison.prison_room_ok(self, cell_v)

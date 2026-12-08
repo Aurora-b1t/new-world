@@ -101,7 +101,7 @@ static func start(w, dest_id: String, member_ids: Array) -> Dictionary:
 	var days: int = maxi(1, int(d.get("days", 2)))
 	var need: int = ids.size() * 2 * days
 	var cargo := {}
-	for fid in ["meal", "smoked_meat", "berries", "corn", "cassava", "fish", "egg"]:
+	for fid in ["meal", "smoked_meat", "smoked_fish", "berries", "corn", "cassava", "fish", "egg"]:
 		var take: int = mini(need, w.count_item(fid))
 		if take > 0:
 			w.remove_items(fid, take)
@@ -266,7 +266,7 @@ static func _resolve_arrival(w, cv) -> void:
 	var need_food: int = n * 2 * maxi(1, int(d.get("days", 2)))
 	var cargo: Dictionary = cv.cargo
 	var shortage := false
-	for fid in ["meal", "smoked_meat", "berries", "corn", "cassava", "fish", "egg"]:
+	for fid in ["meal", "smoked_meat", "smoked_fish", "berries", "corn", "cassava", "fish", "egg"]:
 		if need_food <= 0:
 			break
 		var take: int = mini(need_food, int(cargo.get(fid, 0)))

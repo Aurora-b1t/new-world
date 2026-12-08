@@ -685,10 +685,34 @@ func _sync_entities(w, delta: float) -> void:
 		else:
 			e.rpos = e.rpos.lerp(e.pos, minf(1.0, delta * 9.0))
 		node.update_from(e, w, walk_t)
+	# v2.8：被扛在肩上的人（救援/押送）跟随搬运者并探出半个身位，画出「背着走」的观感
+	var carried: Dictionary = carried_map(w)
+	for cid in carried:
+		var cn = ent_nodes.get(int(cid))
+		var kn = ent_nodes.get(int(carried[cid]))
+		if cn == null or kn == null:
+			continue
+		cn.position = kn.position + carry_offset(float(kn.vel.x))
 	for id in ent_nodes.keys():
 		if not w.entities.has(id):
 			ent_nodes[id].queue_free()
 			ent_nodes.erase(id)
+
+## 被搬运者 id -> 搬运者 id（救援与押送共用 carrying_pawn）
+static func carried_map(w) -> Dictionary:
+	var out := {}
+	if w == null:
+		return out
+	for p in w.pawn_list:
+		if p == null or p.dead:
+			continue
+		if int(p.carrying_pawn) != 0:
+			out[int(p.carrying_pawn)] = int(p.id)
+	return out
+
+## 被扛者的相对偏移：朝右走时背在左侧，朝左走时背在右侧
+static func carry_offset(carrier_vel_x: float) -> Vector2:
+	return Vector2(-11.0 if carrier_vel_x >= 0.0 else 11.0, 4.0)
 
 func _apply_fx(delta: float) -> void:
 	var w = Session.world

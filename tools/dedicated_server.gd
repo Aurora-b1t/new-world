@@ -23,6 +23,7 @@ extends SceneTree
 ##   --no-query         关闭状态查询
 ##   --web-port <n>     只读 Web 面板 TCP 端口（默认 0=关闭；与游戏/查询端口互不相同）
 ##   --web-bind <addr>  Web 面板绑定地址（默认 0.0.0.0；本机自用可填 127.0.0.1）
+##   --web-token <s>    只读 Web 访问口令（默认空=不校验；配置后需 ?token=...）
 ##   --log-file <path>  运行日志镜像文件（如 user://logs/dedicated.log；默认关闭）
 ##   --exit-after <秒>  运行指定秒数后存档退出（CI/自检用）
 ##
@@ -58,7 +59,7 @@ static func parse_args(args: Array) -> Dictionary:
 		"fresh": false, "seed": 20261207, "biome": "rainforest", "difficulty": 1,
 		"speed": 1, "autosave": 120.0, "upnp": false, "exit_after": 0.0,
 		"max_clients": 3, "query_port": 0, "no_query": false,
-		"web_port": 0, "web_bind": "0.0.0.0", "log_file": "",
+		"web_port": 0, "web_bind": "0.0.0.0", "log_file": "", "web_token": "",
 	}
 	var i := 0
 	while i < args.size():
@@ -111,6 +112,9 @@ static func parse_args(args: Array) -> Dictionary:
 			"--log-file":
 				out.log_file = v
 				i += 2
+			"--web-token":
+				out.web_token = v
+				i += 2
 			"--no-query":
 				out.no_query = true
 				i += 1
@@ -154,6 +158,11 @@ static func validate(cfg: Dictionary) -> String:
 	var bind := str(cfg.get("web_bind", "0.0.0.0"))
 	if bind.strip_edges() == "":
 		return "Web 面板绑定地址不能为空"
+	var tok := str(cfg.get("web_token", ""))
+	if tok.length() > 64:
+		return "Web 访问口令过长（≤64 字符）"
+	if tok.contains("&") or tok.contains("#") or tok.contains(" "):
+		return "Web 访问口令不能包含空格、& 或 #"
 	return ""
 
 func _initialize() -> void:
@@ -279,6 +288,7 @@ func _status_reply() -> Dictionary:
 		"raiders": w.count_faction(1) if w != null else 0,
 		"over": bool(w.over) if w != null else false,
 		"web": int(_cfg.get("web_port", 0)) > 0,
+		"auth": str(_cfg.get("web_token", "")) != "",
 		"events": events,
 	}
 
@@ -347,14 +357,32 @@ func _setup_web() -> void:
 		print("DEDICATED_WEB_FAIL ", str(_web.last_error))
 		_web = null
 		return
+	_web.token = str(_cfg.get("web_token", ""))
 	_web_timer = _make_timer(0.1, _poll_web)
-	print("DEDICATED_WEB 只读面板 http://<本机IP>:%d/ （/status.json、/log）" % wp)
-	_log_line("Web 只读面板已监听 tcp/%d" % wp)
+	print("DEDICATED_WEB 只读面板 http://<本机IP>:%d/ （/status.json、/history.json、/log%s）" % [
+		wp, "，需口令" if _web.token != "" else ""])
+	_log_line("Web 只读面板已监听 tcp/%d%s" % [wp, "（已启用访问口令）" if _web.token != "" else ""])
 
 func _poll_web() -> void:
 	if _web == null:
 		return
-	_web.poll(_status_reply, func() -> Array: return _log_lines.duplicate())
+	_web.poll(_status_reply, func() -> Array: return _log_lines.duplicate(), _history_snapshot)
+
+## 历史快照（v2.8）：最近 60 个每日统计，供 /history.json 与首页趋势图
+func _history_snapshot() -> Array:
+	var w = _session.world if _session != null else null
+	if w == null:
+		return []
+	var out: Array = []
+	var hist: Array = w.history
+	for i in range(maxi(0, hist.size() - 60), hist.size()):
+		var e = hist[i]
+		if typeof(e) != TYPE_DICTIONARY:
+			continue
+		out.append({"d": int(e.get("d", 0)), "pop": int(e.get("pop", 0)),
+			"food": float(e.get("food", 0)), "mood": int(e.get("mood", 0)),
+			"wealth": int(e.get("wealth", 0))})
+	return out
 
 func _make_timer(secs: float, cb: Callable) -> Timer:
 	var t := Timer.new()

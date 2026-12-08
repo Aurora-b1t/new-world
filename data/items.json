@@ -127,6 +127,14 @@
     "shelf": 30.0,
     "desc": "熏制过的肉，能存一个月，吃着也香"
   },
+  "smoked_fish": {
+    "name": "熏鱼",
+    "stack": 40,
+    "cat": "food",
+    "nutrition": 55,
+    "shelf": 20.0,
+    "desc": "熏制台上的鱼干，耐存放，是远征路上的好口粮"
+  },
   "leather": {
     "name": "皮革",
     "stack": 40,

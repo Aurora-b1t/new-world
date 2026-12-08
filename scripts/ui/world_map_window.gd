@@ -33,7 +33,7 @@ var home_alert_l: Label = null
 var _built := false
 
 ## 存粮口径（v2.7 缺粮预警）：能直接吃、或能进灶台做成饭的东西
-const FOOD_ITEMS := ["meal", "corn_bread", "fish_soup", "herbal_broth", "smoked_meat", "berries",
+const FOOD_ITEMS := ["meal", "corn_bread", "fish_soup", "herbal_broth", "smoked_meat", "smoked_fish", "berries",
 	"corn", "cassava", "sweet_potato", "raw_meat", "fish", "egg"]
 
 func _ready() -> void:

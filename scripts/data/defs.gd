@@ -52,6 +52,7 @@ const DEF_ITEMS := {
 	"corpse_animal": {"name": "兽尸", "stack": 1, "cat": "corpse", "meat": 35, "hides": 1, "desc": "搬至灶台可屠宰"},
 	"corpse_human": {"name": "尸体", "stack": 1, "cat": "corpse", "human": true, "desc": "逝者应入土为安（右键安葬）"},
 	"smoked_meat": {"name": "熏肉", "stack": 40, "cat": "food", "nutrition": 60, "shelf": 30.0, "desc": "熏制过的肉，能存一个月，吃着也香"},
+	"smoked_fish": {"name": "熏鱼", "stack": 40, "cat": "food", "nutrition": 55, "shelf": 20.0, "desc": "熏制台上的鱼干，耐存放，是远征路上的好口粮"},
 	"leather": {"name": "皮革", "stack": 40, "cat": "mat", "desc": "鞣制过的兽皮，可缝制衣物"},
 	"cloth": {"name": "布匹", "stack": 40, "cat": "mat", "desc": "棉田收成织成的布匹，可做绷带与衣物"},
 	"medicine": {"name": "药剂", "stack": 20, "cat": "medicine", "desc": "熬制的伤药，疗效远胜生草药"},
@@ -96,7 +97,8 @@ const SPRITE_OF_ITEM := {
 	"club": "w_club", "spear": "w_spear", "sword": "w_sword",
 	"arquebus": "w_arquebus", "blowpipe": "w_blowpipe", "crossbow": "w_crossbow",
 	"corpse_animal": "corpse_animal", "corpse_human": "corpse_human",
-	"smoked_meat": "it_smoked_meat", "leather": "it_leather", "cloth": "it_cloth",
+	"smoked_meat": "it_smoked_meat", "smoked_fish": "it_smoked_fish",
+	"leather": "it_leather", "cloth": "it_cloth",
 	"medicine": "it_medicine", "iron": "it_iron", "tobacco": "it_tobacco",
 	"fish": "it_fish", "egg": "it_egg", "rotten": "it_rotten",
 	"corn_bread": "it_corn_bread", "fish_soup": "it_fish_soup",
@@ -199,6 +201,7 @@ const SPRITE_OF_BUILDING := {
 # 配方：带 craft 键的建筑可执行的加工（殖民者备齐原料→送到建筑→施工产出）
 const DEF_RECIPES := {
 	"smoke": {"bld": "smoker", "name": "熏肉", "in": {"raw_meat": 3, "wood": 1}, "out": {"smoked_meat": 2}, "work": 5.0},
+	"smoke_fish": {"bld": "smoker", "name": "熏鱼", "in": {"fish": 3, "wood": 1}, "out": {"smoked_fish": 2}, "work": 5.0},
 	"bake_bread": {"bld": "bake_oven", "name": "烤玉米饼", "in": {"corn": 3}, "out": {"corn_bread": 2},
 		"mood": ["吃到玉米饼", 3.0, 0.75], "work": 4.0},
 	"fish_soup": {"bld": "bake_oven", "name": "煮鱼汤", "in": {"fish": 2, "cassava": 1}, "out": {"fish_soup": 2},
@@ -218,7 +221,7 @@ const DEF_RECIPES := {
 	"forge_morion": {"bld": "forge", "name": "打制钢盔", "in": {"iron": 2}, "out": {"morion": 1}, "work": 6.0},
 }
 const RECIPE_TECH := {
-	"smoke": "s_smoke", "tan": "s_tan", "clothes": "s_tan",
+	"smoke": "s_smoke", "smoke_fish": "s_smoke", "tan": "s_tan", "clothes": "s_tan",
 	"leather_coat": "s_tan", "leather_armor": "s_tan",
 	"bake_bread": "s_bake", "fish_soup": "s_bake", "herbal_broth": "m_herbal",
 	"apothecary": "m_apoth", "forge_sword": "i_forge", "forge_crossbow": "i_forge",

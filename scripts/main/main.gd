@@ -107,6 +107,42 @@ func _shot_driver(dir: String) -> void:
 	game_view.hud_refresh_selection()
 	await _wait(0.4)
 	await _snap(dir + "/07_selected.png")
+	# v2.8：押送/救援扛人的「背着走」观感 + 牢房囚床可视化
+	var w_shot = Session.world
+	if w_shot != null and w_shot.colonists.size() >= 2:
+		var c1 = w_shot.entities.get(int(w_shot.colonists[0]))
+		var c2 = w_shot.entities.get(int(w_shot.colonists[1]))
+		if c1 != null and c2 != null:
+			c1.carrying_pawn = int(c2.id)
+			c2.downed = true
+			c2.cell = c1.cell
+			c2.pos = c1.pos
+			c2.rpos = c1.rpos
+			game_view.center_on(c1.cell)
+			await _wait(0.5)
+			await _snap(dir + "/07b_carry.png")
+			c1.carrying_pawn = 0
+			c2.downed = false
+	if w_shot != null:
+		var pb = w_shot.spawn_building("bed", w_shot.find_nearby_passable(
+			w_shot.home + Vector2i(1, 1), 3), true)
+		if pb != null:
+			w_shot.prison_beds[int(pb.id)] = true
+			var gen_shot = load("res://scripts/sim/pawn_gen.gd")
+			var pr_shot = gen_shot.gen_raider(w_shot.rng, w_shot, pb.cell, 0)
+			w_shot.adopt_entity(pr_shot)
+			pr_shot.downed = true
+			pr_shot.cell = pb.cell
+			pr_shot.pos = Vector2(pb.cell) + Vector2(0.5, 0.5)
+			pr_shot.rpos = pr_shot.pos
+			w_shot.captives[int(pr_shot.id)] = true
+			game_view.center_on(pb.cell)
+			await _wait(0.5)
+			await _snap(dir + "/07c_prison.png")
+			w_shot.captives.erase(int(pr_shot.id))
+			w_shot.prison_beds.erase(int(pb.id))
+			w_shot.remove_entity(pr_shot)
+			w_shot.remove_entity(pb)
 	# 优先级面板
 	hud.toggle_priority()
 	await _wait(0.3)

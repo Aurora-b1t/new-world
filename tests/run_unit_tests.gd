@@ -96,6 +96,14 @@ func _initialize() -> void:
 	_test_v27_map_situation()
 	_test_v27_content()
 	_test_v27_server_web()
+	# ── v2.8：押送动画 / 越狱追捕 / 装饰组合 / 熏鱼 / 派系事件 / Web 口令与历史 ──
+	_test_v28_escort_visual()
+	_test_v28_prison_chase()
+	_test_v28_decor_combo()
+	_test_v28_smoked_fish()
+	_test_v28_faction_events()
+	_test_v28_web_token_history()
+	_test_v28_module_refactor()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -2810,3 +2818,243 @@ func _test_v27_server_web() -> void:
 		DS.validate({"port": 7777, "slot": "x", "web_port": 7787, "query_port": 7787}).contains("Web"))
 	_check("专用服：Web 配置合法",
 		DS.validate({"port": 7777, "slot": "x", "web_port": 7992, "web_bind": "0.0.0.0"}) == "")
+
+# ================================================================ v2.8：押送动画 / 越狱追捕 / 装饰组合 / 熏鱼 / 派系事件 / Web
+func _test_v28_escort_visual() -> void:
+	var w = _mk_world(8301)
+	var GV = load("res://scripts/render/game_view.gd")
+	var a = w.entities[w.colonists[0]]
+	var b = w.entities[w.colonists[1]]
+	a.carrying_pawn = int(b.id)
+	var m: Dictionary = GV.carried_map(w)
+	_check("v2.8 押送：被扛者映射到搬运者", int(m.get(int(b.id), 0)) == int(a.id))
+	_check("v2.8 押送：向右走背在左侧", GV.carry_offset(1.0).x < 0.0)
+	_check("v2.8 押送：向左走背在右侧", GV.carry_offset(-1.0).x > 0.0)
+	_check("v2.8 押送：偏移动画抬离地面", GV.carry_offset(0.0).y > 0.0)
+	a.carrying_pawn = 0
+	_check("v2.8 押送：放下后映射清空", not GV.carried_map(w).has(int(b.id)))
+
+func _test_v28_prison_chase() -> void:
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	# ① 有征召看守在附近：可能被当场按回去
+	var w = _mk_world(8302)
+	var bed = w.spawn_building("bed", w.find_nearby_passable(w.home + Vector2i(-4, 0), 3), true)
+	var rc: Vector2i = bed.cell
+	var raider = gen.gen_raider(w.rng, w, rc, 0)
+	w.adopt_entity(raider)
+	raider.downed = true
+	raider.hp = 60.0
+	raider.injuries = []
+	raider.diseases = {}
+	raider.cell = rc
+	raider.pos = Vector2(rc) + Vector2(0.5, 0.5)
+	raider.bed_id = int(bed.id)
+	bed.bed_user = int(raider.id)
+	w.captives[int(raider.id)] = true
+	var guard = w.entities[w.colonists[0]]
+	guard.drafted = true
+	guard.cell = rc + Vector2i(1, 0)
+	guard.pos = Vector2(guard.cell) + Vector2(0.5, 0.5)
+	_check("v2.8 越狱追捕：附近有征召看守", w.nearest_drafted_guard(raider.pos, 8.0) != null)
+	# 挑「劝降失败 + 越狱命中 + 看守抓住」的种子
+	var good := 0
+	for s in range(1, 9000):
+		var rr := RandomNumberGenerator.new()
+		rr.seed = s
+		if rr.randf() >= 0.45 and rr.randf() < 0.35 and rr.randf() < 0.45:
+			good = s
+			break
+	_check("v2.8 越狱追捕：找到可复现种子", good != 0)
+	if good != 0:
+		w.rng.seed = good
+		w.render_fx.clear()
+		w._tick_prison()
+		_check("v2.8 越狱追捕：看守当场把俘虏按回去",
+			w.captives.has(int(raider.id)) and not bool(raider.leaving))
+		_check("v2.8 越狱追捕：写入告警事件", w.events_log.any(func(ev) -> bool:
+			return str(ev.txt).contains("按了回去")))
+		_check("v2.8 越狱追捕：越狱尝试有红色警报提示",
+			w.render_fx.any(func(f) -> bool: return str(f.k) == "alarm"))
+	_check("v2.8 越狱追捕：未征召者不算看守", _v28_no_guard(w))
+	# ② 无看守：同样的越狱种子必须真的逃走
+	var w2 = _mk_world(8303)
+	var bed2 = w2.spawn_building("bed", w2.find_nearby_passable(w2.home + Vector2i(-4, 0), 3), true)
+	var r2 = gen.gen_raider(w2.rng, w2, bed2.cell, 0)
+	w2.adopt_entity(r2)
+	r2.downed = true
+	r2.hp = 60.0
+	r2.injuries = []
+	r2.diseases = {}
+	r2.cell = bed2.cell
+	r2.pos = Vector2(bed2.cell) + Vector2(0.5, 0.5)
+	r2.bed_id = int(bed2.id)
+	bed2.bed_user = int(r2.id)
+	w2.captives[int(r2.id)] = true
+	var escape_seed := 0
+	for s2 in range(1, 9000):
+		var rr2 := RandomNumberGenerator.new()
+		rr2.seed = s2
+		if rr2.randf() >= 0.45 and rr2.randf() < 0.35:
+			escape_seed = s2
+			break
+	if escape_seed != 0:
+		w2.rng.seed = escape_seed
+		w2._tick_prison()
+		_check("v2.8 越狱追捕：无看守时照常越狱",
+			not w2.captives.has(int(r2.id)) and bool(r2.leaving))
+
+func _v28_no_guard(w) -> bool:
+	for cid in w.colonists:
+		var c = w.entities.get(int(cid))
+		if c != null:
+			c.drafted = false
+	return w.nearest_drafted_guard(Vector2(w.home) + Vector2(0.5, 0.5), 99.0) == null
+
+func _v28_build_room(w, c: Vector2i) -> void:
+	for y in range(c.y - 2, c.y + 3):
+		for x in range(c.x - 2, c.x + 3):
+			var cc := Vector2i(x, y)
+			w.block_cell.erase(cc)
+			w.terrain[w.idx(cc)] = Defs.T_DIRT
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			if absi(dx) < 2 and absi(dy) < 2:
+				continue
+			if dx == 2 and dy == 0:
+				w.spawn_building("door_wood", c + Vector2i(dx, dy), true)
+			else:
+				w.spawn_building("wall_wood", c + Vector2i(dx, dy), true)
+
+func _test_v28_decor_combo() -> void:
+	var w = _mk_world(8304)
+	w.t = int(w.DAY_TICKS * 0.5)   # 白天，排除夜间灯光项
+	var ca: Vector2i = w.clamp_cell(w.home + Vector2i(-11, -11))
+	var cb: Vector2i = w.clamp_cell(w.home + Vector2i(11, 11))
+	_v28_build_room(w, ca)
+	_v28_build_room(w, cb)
+	# A：5 个同种花坛（装饰 5，但只有 1 种）
+	for off in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		w.spawn_building("flower_bed", ca + off, true)
+	# B：花坛 + 香炉 ×2 + 图腾（装饰 8，3 种；图腾不可通行但落在房间边界上）
+	w.spawn_building("flower_bed", cb + Vector2i(0, 0), true)
+	w.spawn_building("incense_burner", cb + Vector2i(1, 0), true)
+	w.spawn_building("totem", cb + Vector2i(-1, 0), true)
+	w.spawn_building("incense_burner", cb + Vector2i(0, 1), true)
+	w.spawn_building("flower_bed", cb + Vector2i(0, -1), true)
+	var qa: int = w.room_quality(ca)
+	var qb: int = w.room_quality(cb)
+	_check("v2.8 装饰组合：单一装饰堆叠只有 +1 级（实际 %d）" % qa, qa == 2)
+	_check("v2.8 装饰组合：3 种混搭再 +1 级（实际 %d）" % qb, qb == 3)
+	_check("v2.8 装饰组合：混搭严格优于堆同款", qb > qa)
+	_check("v2.8 装饰组合：不可通行装饰（图腾）也计入氛围", qb >= 3)
+
+func _test_v28_smoked_fish() -> void:
+	var w = _mk_world(8305)
+	_check("v2.8 熏鱼：物品已定义且耐放",
+		Defs.ITEMS.has("smoked_fish") and float(Defs.ITEMS["smoked_fish"].shelf) >= 15.0
+		and int(Defs.ITEMS["smoked_fish"].nutrition) > 0)
+	_check("v2.8 熏鱼：配方挂在熏制台",
+		Defs.RECIPES.has("smoke_fish") and str(Defs.RECIPES["smoke_fish"].bld) == "smoker")
+	_check("v2.8 熏鱼：专属精灵映射存在", Defs.SPRITE_OF_ITEM.has("smoked_fish"))
+	_check("v2.8 熏鱼：未研究熏制前不可选",
+		not w.recipes_for_bld("smoker").has("smoke_fish"))
+	w.research_done.append("s_smoke")
+	_check("v2.8 熏鱼：研究熏制后进入熏制台工单",
+		w.recipes_for_bld("smoker").has("smoke_fish"))
+	var sm = w.spawn_building("smoker", w.find_nearby_passable(w.home + Vector2i(3, 1), 3), true)
+	_check("v2.8 熏鱼：熏制台就位", sm != null)
+	if sm != null:
+		sm.inv["fish"] = 3
+		sm.inv["wood"] = 1
+		w.finish_craft(sm, "smoke_fish")
+		_check("v2.8 熏鱼：产出熏鱼并扣料",
+			int(sm.inv.get("smoked_fish", 0)) == 2
+			and int(sm.inv.get("fish", 0)) == 0 and int(sm.inv.get("wood", 0)) == 0)
+
+func _test_v28_faction_events() -> void:
+	var w = _mk_world(8306)
+	var F = load("res://scripts/sim/factions.gd")
+	var D = load("res://scripts/sim/director.gd")
+	F.meet(w, "tribe")
+	var r0: float = F.rel(w, "tribe")
+	var fish0: int = w.count_item("smoked_fish")
+	_check("v2.8 派系：部落关系已建立", F.met(w, "tribe"))
+	D._tribe_festival(w)
+	_check("v2.8 派系：部落节庆提升关系", F.rel(w, "tribe") > r0)
+	_check("v2.8 派系：部落节庆送来熏鱼", w.count_item("smoked_fish") > fish0)
+	_check("v2.8 派系：部落节庆写入纪事", w.events_log.any(func(ev) -> bool:
+		return str(ev.txt).contains("节庆")))
+	F.meet(w, "spanish")
+	w.research_target = "s_smoke"
+	var prog0: float = w.research_progress("s_smoke")
+	D._spanish_patrol(w)
+	_check("v2.8 派系：西班牙巡逻队带来研究点",
+		w.research_progress("s_smoke") > prog0)
+	_check("v2.8 派系：西班牙巡逻队写入纪事", w.events_log.any(func(ev) -> bool:
+		return str(ev.txt).contains("巡逻队")))
+	# 路由：友好部落 → 节庆；已接触西班牙 → 巡逻；都不满足 → 豹袭
+	var w2 = _mk_world(8307)
+	F.meet(w2, "tribe")
+	F.add_rel(w2, "tribe", 30.0)
+	D._faction_event(w2)
+	_check("v2.8 派系：友好部落优先触发节庆", w2.events_log.any(func(ev) -> bool:
+		return str(ev.txt).contains("节庆")))
+	var w3 = _mk_world(8308)
+	F.meet(w3, "spanish")
+	F.add_rel(w3, "spanish", 5.0)
+	D._faction_event(w3)
+	_check("v2.8 派系：西班牙优先触发巡逻队", w3.events_log.any(func(ev) -> bool:
+		return str(ev.txt).contains("巡逻队")))
+	var w4 = _mk_world(8309)
+	var animals0: int = w4.animal_list.size()
+	D._faction_event(w4)
+	_check("v2.8 派系：无交情时退回豹袭", w4.animal_list.size() > animals0)
+
+func _test_v28_web_token_history() -> void:
+	var SW = load("res://scripts/net/server_web.gd")
+	var DS = load("res://tools/dedicated_server.gd")
+	var req: Dictionary = SW.parse_request("GET /history.json?token=a%20b&x=1 HTTP/1.1\r\n\r\n")
+	_check("Web 口令：解析 path 与 query", str(req.get("path", "")) == "/history.json"
+		and str(req.get("token", "")) == "a b")
+	_check("Web 口令：未带 token 时 401",
+		int(SW.response_for({"method": "GET", "path": "/status.json"}, {}, [], [], "secret").get("code", 0)) == 401)
+	_check("Web 口令：错误 token 时 401",
+		int(SW.response_for({"method": "GET", "path": "/status.json", "token": "bad"}, {}, [], [], "secret").get("code", 0)) == 401)
+	_check("Web 口令：正确 token 放行",
+		int(SW.response_for({"method": "GET", "path": "/status.json", "token": "secret"}, {}, [], [], "secret").get("code", 0)) == 200)
+	var hist: Dictionary = SW.response_for({"method": "GET", "path": "/history.json", "token": "secret"},
+		{}, [], [{"d": 1, "food": 12, "mood": 50}], "secret")
+	_check("Web 历史：/history.json 返回每日快照",
+		int(hist.get("code", 0)) == 200 and str(hist.get("body", "")).contains("\"history\"")
+		and str(hist.get("body", "")).contains("food"))
+	var html: Dictionary = SW.response_for({"method": "GET", "path": "/", "token": "secret"},
+		{"room": "测试房"}, [], [{"d": 1, "food": 12, "mood": 50}, {"d": 2, "food": 8, "mood": 55}], "secret")
+	var hb := str(html.get("body", ""))
+	_check("Web 历史：首页内联 SVG 趋势图", hb.contains("<svg") and hb.contains("<polyline"))
+	_check("Web 历史：首页显示存粮/心情与口令提示",
+		hb.contains("存粮") and hb.contains("心情") and hb.contains("访问口令"))
+	_check("Web 历史：1 个点也能画出折线", str(SW._sparkline([3.0], 5.0, "#fff")).contains("polyline"))
+	# 专用服参数与校验
+	var c: Dictionary = DS.parse_args(["--web-token", "abc123"])
+	_check("专用服：Web 口令参数解析", str(c.web_token) == "abc123")
+	_check("专用服：默认无 Web 口令", str(DS.parse_args([]).web_token) == "")
+	_check("专用服：口令含非法字符被拒绝",
+		DS.validate({"port": 7777, "slot": "x", "web_port": 7992, "web_token": "a&b"}).contains("口令"))
+	_check("专用服：口令过长被拒绝",
+		DS.validate({"port": 7777, "slot": "x", "web_port": 7992, "web_token": "x".repeat(65)}).contains("口令"))
+	_check("专用服：合法口令通过校验",
+		DS.validate({"port": 7777, "slot": "x", "web_port": 7992, "web_token": "abc123"}) == "")
+
+func _test_v28_module_refactor() -> void:
+	var WM = load("res://scripts/sim/world_milestones.gd")
+	var WA = load("res://scripts/sim/world_advisors.gd")
+	var w = _mk_world(8310)
+	_check("v2.8 模块化：目标链模块与 world 委托一致",
+		str(WM.current(w).get("id", "")) == str(w.current_milestone().get("id", "")))
+	_check("v2.8 模块化：目标进度一致", WM.progress(w) == w.milestone_progress())
+	_check("v2.8 模块化：目标判定一致", WM.check(w, "beds") == w._ms_check("beds"))
+	w.advisors.clear()
+	WA.tick(w)
+	_check("v2.8 模块化：顾问模块可独立运行", w.advisors.has("nobed"))
+	_check("v2.8 模块化：顾问冷却不会一秒内重复",
+		int(w.advisors.get("nobed", 0)) == int(w.t))

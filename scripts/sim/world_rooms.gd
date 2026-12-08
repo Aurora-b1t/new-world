@@ -68,7 +68,8 @@ static func floor_ratio(w, c: Vector2i, max_cells := 24) -> float:
 	return float(floored) / float(total)
 
 ## 房间氛围（v2.6）：封闭房间内的装饰 + 地板覆盖 + 夜间照明，返回 0..3。
-## 2 件装饰 +1、5 件装饰再 +1、地板覆盖 ≥50% +1、夜间有灯且已有氛围再 +1（上限 3）。
+## 2 件装饰 +1、5 件装饰再 +1、3 种混搭再 +1、地板覆盖 ≥50% +1、夜间有灯且已有氛围再 +1（上限 3）。
+## v2.8：不可通行的装饰（图腾/旗帜/喷泉）落在房间边界上也计入氛围，按格子去重。
 static func room_quality(w, c: Vector2i) -> int:
 	var room: Dictionary = room_at(w, c)
 	if not bool(room.get("enclosed", false)):
@@ -79,13 +80,11 @@ static func room_quality(w, c: Vector2i) -> int:
 	var seen := {}
 	var queue: Array = [c]
 	seen[c] = true
-	var decor := 0
+	var deco := {"n": 0, "types": {}, "seen": {}}
 	var floors := 0
 	while not queue.is_empty() and seen.size() <= 64:
 		var cur: Vector2i = queue.pop_front()
-		var b = w.bld_at(cur)
-		if b != null and b.state == "ok" and not bool(Defs.BUILDINGS[b.def_id].get("floor", false)):
-			decor += int(Defs.BUILDINGS.get(b.def_id, {}).get("decor", 0))
+		_add_decor(w, cur, deco)
 		if w.has_floor_at(cur):
 			floors += 1
 		for d in w.ORTHO:
@@ -97,19 +96,44 @@ static func room_quality(w, c: Vector2i) -> int:
 			var b2 = w.bld_at(n)
 			if b2 != null and b2.state == "ok" \
 					and not bool(Defs.BUILDINGS[b2.def_id].get("passable", false)):
+				# 边界上的装饰仍然属于这间屋子的氛围（但不作为可通行格继续泛洪）
+				_add_decor(w, n, deco)
 				continue
 			seen[n] = true
 			queue.append(n)
+	var decor: int = int(deco["n"])
+	var decor_types: Dictionary = deco["types"]
 	var q := 0
 	if decor >= 2:
 		q += 1
 	if decor >= 5:
+		q += 1
+	# v2.8 装饰组合：3 种以上不同装饰（花坛/香炉/图腾…）再 +1，鼓励混搭而不是堆同一种
+	if decor_types.size() >= 3:
 		q += 1
 	if total > 0 and float(floors) / float(total) >= 0.5:
 		q += 1
 	if q > 0 and w.is_night() and w.has_light_near(c, 4):
 		q += 1
 	return mini(q, 3)
+
+## 统计某格的装饰（按格去重；地板不计）
+static func _add_decor(w, cell: Vector2i, deco: Dictionary) -> void:
+	var seen: Dictionary = deco["seen"]
+	if seen.has(cell):
+		return
+	seen[cell] = true
+	var b = w.bld_at(cell)
+	if b == null or b.state != "ok":
+		return
+	var def: Dictionary = Defs.BUILDINGS.get(b.def_id, {})
+	if bool(def.get("floor", false)):
+		return
+	var dv: int = int(def.get("decor", 0))
+	if dv <= 0:
+		return
+	deco["n"] = int(deco["n"]) + dv
+	(deco["types"] as Dictionary)[str(b.def_id)] = true
 
 ## 阴凉储藏室：整间封闭房间的任意一面墙是石制 → 食物腐败速度减半
 ## （P2：原先只检查紧邻 4 格，3×3 以上的石屋中心永远不算地窖）

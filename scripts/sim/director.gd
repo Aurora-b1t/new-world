@@ -226,10 +226,47 @@ static func minor_event(w) -> void:
 		_deserter(w)
 	elif r < 0.94:
 		_jaguar(w)
-	elif r < 0.97:
+	elif r < 0.955:
+		# v2.8：派系专属事件（有交情的部落/西班牙人优先，否则仍是野兽骚扰）
+		_faction_event(w)
+	elif r < 0.985:
 		_clay_cache(w)
 	else:
 		_fishing_run(w)
+
+## 派系专属事件（v2.8）：按已接触派系与关系挑选；都不满足时退回豹袭。
+## 只在这里掷一次骰子，避免打乱其它事件的区间分布。
+static func _faction_event(w) -> void:
+	if Factions.met(w, "tribe") and Factions.rel(w, "tribe") >= 20.0:
+		_tribe_festival(w)
+		return
+	if Factions.met(w, "spanish") and Factions.rel(w, "spanish") >= 0.0:
+		_spanish_patrol(w)
+		return
+	_jaguar(w)
+
+## 部落节庆：友好的部落带着食物来访，全队心情与关系提升
+static func _tribe_festival(w) -> void:
+	Factions.add_rel(w, "tribe", 6.0, "参加部落节庆")
+	w.apply_mood_all("部落节庆", 5.0, 0.6)
+	var c: Vector2i = w.find_nearby_passable(
+		w.home + Vector2i(w.rng.randi_range(-5, 5), w.rng.randi_range(-5, 5)), 4)
+	if c != Vector2i(-1, -1):
+		w.add_item("berries", w.rng.randi_range(6, 10), c)
+		w.add_item("smoked_fish", w.rng.randi_range(2, 4), c)
+	w.push_event("部落带着熏鱼与浆果来赴节庆，围着篝火跳了一夜——关系更近了。", "ok")
+
+## 西班牙巡逻队：旧大陆的军士带来火药与消息，换取地图情报（研究点）
+static func _spanish_patrol(w) -> void:
+	Factions.add_rel(w, "spanish", 3.0, "接待巡逻队")
+	var pts: float = w.rng.randf_range(10.0, 18.0)
+	w.add_research_points(pts)
+	var c: Vector2i = w.find_nearby_passable(
+		w.home + Vector2i(w.rng.randi_range(-6, 6), w.rng.randi_range(-6, 6)), 4)
+	if c != Vector2i(-1, -1):
+		w.add_item("iron", w.rng.randi_range(2, 4), c)
+	w.push_event("西班牙巡逻队路过营地，用铁矿与旧大陆的消息换走了地图抄本（研究点 +%d）。"
+		% int(pts), "info")
 
 ## 陶罐窖藏（v2.7）：挖出前人埋下的陶罐，附赠一批物资
 static func _clay_cache(w) -> void:

@@ -99,7 +99,7 @@ static func _tick_prison(w) -> void:
 		if c != null and not c.dead and not c.downed:
 			best_social = maxi(best_social, int(c.skill("intellect")))
 	var food_ok: bool = w.count_item("meal") + w.count_item("corn_bread") + w.count_item("fish_soup") \
-		+ w.count_item("herbal_broth") > 0
+		+ w.count_item("herbal_broth") + w.count_item("smoked_fish") > 0
 	for pid in w.captives.keys():
 		var pr = w.entities.get(int(pid))
 		if pr == null or pr.dead or int(pr.faction) != 1:
@@ -108,7 +108,7 @@ static func _tick_prison(w) -> void:
 		# ① 喂食：炖菜/玉米饼/鱼汤/药膳都行；没有则挨饿掉血
 		var fed_item := ""
 		if food_ok:
-			for it in ["meal", "corn_bread", "fish_soup", "herbal_broth"]:
+			for it in ["meal", "corn_bread", "fish_soup", "herbal_broth", "smoked_fish"]:
 				if w.remove_items(str(it), 1):
 					fed_item = str(it)
 					break
@@ -128,6 +128,13 @@ static func _tick_prison(w) -> void:
 		if not w.prison_room_ok(pr.cell):
 			w.push_event("牢房不封闭——俘虏「%s」正在寻找越狱的机会！" % str(pr.pname), "warn")
 			if w.rng.randf() < 0.35:
+				# v2.8 越狱追捕：附近有被征召的看守时有机会当场按回去
+				var guard = nearest_drafted_guard(w, pr.pos, 8.0)
+				if guard != null and w.rng.randf() < 0.45:
+					w.push_fx({"k": "alarm", "a": Vector2(pr.cell) + Vector2(0.5, 0.5)})
+					w.push_event("看守%s及时发现了越狱，把俘虏「%s」按了回去！"
+						% [guard.display_name(), str(pr.pname)], "warn")
+					continue
 				var bed = w.entities.get(int(pr.bed_id)) if int(pr.bed_id) != 0 else null
 				if bed != null:
 					bed.bed_user = 0
@@ -140,6 +147,22 @@ static func _tick_prison(w) -> void:
 				w.push_fx({"k": "alarm", "a": Vector2(pr.cell) + Vector2(0.5, 0.5)})
 				w.push_event("牢房不封闭，俘虏「%s」越狱逃走了！" % str(pr.pname), "danger")
 				w.mark_dirty(int(pr.id))
+
+## 越狱追捕（v2.8）：找最近的、仍在岗（征召/未倒地/未死）的殖民者看守
+static func nearest_drafted_guard(w, pos: Vector2, max_dist: float):
+	var best = null
+	var bd := max_dist
+	for cid in w.colonists:
+		var c = w.entities.get(int(cid))
+		if c == null or c.dead or c.downed or c.leaving:
+			continue
+		if not bool(c.drafted):
+			continue
+		var d: float = c.pos.distance_to(pos)
+		if d <= bd:
+			bd = d
+			best = c
+	return best
 
 ## 审讯（v2.4）：从俘虏口中撬出情报，转化为研究点；每名俘虏一天只能审一次
 static func interrogate(w, pr_id: int) -> bool:

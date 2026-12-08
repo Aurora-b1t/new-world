@@ -1,11 +1,13 @@
 extends SceneTree
 ## 只读 Web 面板探针（v2.7，CI/自检用）：
 ##   godot --headless --path . -s tools/web_probe.gd -- --host 127.0.0.1 --port 7921
-## 校验：GET /status.json（JSON 字段）、GET /log（日志镜像）、GET /（HTML）、
-##       未知路径 404、POST 405（只读）。成功输出 WEB_OK（退出码 0），失败 WEB_FAIL（退出码 1）。
+## 校验：GET /status.json（JSON 字段）、GET /history.json（每日快照）、GET /log（日志镜像）、
+##       GET /（HTML + 趋势图）、未知路径 404、POST 405（只读）、口令模式 401。
+## 成功输出 WEB_OK（退出码 0），失败 WEB_FAIL（退出码 1）。
 
 var host := "127.0.0.1"
 var port := 7921
+var token := ""
 var fails: Array = []
 var checks := 0
 
@@ -27,6 +29,9 @@ func _initialize() -> void:
 				i += 2
 			"--port":
 				port = int(v) if v.is_valid_int() else port
+				i += 2
+			"--token":
+				token = v
 				i += 2
 			_:
 				i += 1
@@ -56,6 +61,20 @@ func _initialize() -> void:
 	_check(int(html.get("code", 0)) == 200, "首页应返回 200（实际 %d）" % int(html.get("code", 0)))
 	_check(str(html.get("body", "")).contains("<html"), "首页应为 HTML")
 	_check(str(html.get("body", "")).contains("只读服务器面板"), "首页应包含面板标题")
+	var hist := await _request("GET", "/history.json")
+	_check(int(hist.get("code", 0)) == 200, "history.json 应返回 200（实际 %d）" % int(hist.get("code", 0)))
+	var hdata = JSON.parse_string(str(hist.get("body", "")))
+	_check(typeof(hdata) == TYPE_DICTIONARY, "history.json 应为合法 JSON")
+	if typeof(hdata) == TYPE_DICTIONARY:
+		_check((hdata as Dictionary).has("history") and (hdata.history as Array).size() >= 1,
+			"history.json 应至少包含 1 条每日快照")
+		_check(str(hist.get("body", "")).contains("mood"), "history.json 应包含心情字段")
+	_check(str(html.get("body", "")).contains("<svg"), "首页应包含趋势图 SVG")
+	if token != "":
+		var no_tok := await _request("GET", "/status.json", false)
+		_check(int(no_tok.get("code", 0)) == 401, "配置口令后无 token 应返回 401（实际 %d）" % int(no_tok.get("code", 0)))
+		var bad_tok := await _request("GET", "/status.json", true, "wrong")
+		_check(int(bad_tok.get("code", 0)) == 401, "错误 token 应返回 401（实际 %d）" % int(bad_tok.get("code", 0)))
 	var nf := await _request("GET", "/nope")
 	_check(int(nf.get("code", 0)) == 404, "未知路径应返回 404（实际 %d）" % int(nf.get("code", 0)))
 	var post := await _request("POST", "/status.json")
@@ -70,7 +89,10 @@ func _initialize() -> void:
 		quit(1)
 
 ## 发一个 HTTP 请求（HTTPClient 是异步的，用协程等它完成）
-func _request(method: String, path: String) -> Dictionary:
+func _request(method: String, path: String, with_token := true, tok_override := "") -> Dictionary:
+	var tok := tok_override if tok_override != "" else token
+	if with_token and tok != "":
+		path += ("&" if path.contains("?") else "?") + "token=" + tok.uri_encode()
 	var c := HTTPClient.new()
 	if c.connect_to_host(host, port) != OK:
 		return {"code": 0, "body": "", "error": "无法连接 %s:%d" % [host, port]}
