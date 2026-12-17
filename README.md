@@ -4,7 +4,7 @@
 
 ![类型](https://img.shields.io/badge/%E7%B1%BB%E5%9E%8B-%E6%AE%96%E6%B0%91%E5%9C%B0%E6%A8%A1%E6%8B%9F-gold) ![引擎](https://img.shields.io/badge/%E5%BC%95%E6%93%8E-Godot%204.7.2-blue)
 
-> **交付状态：v2.10.0 已收口（2026-12-18）**——v2.10 展望（押送队列/囚车、节庆演出、盟约与军需官、Web 时间线、收债）全部落地，
+> **交付状态：v2.10.0 已收口（2026-12-18，标签 `v2.10.0`）**——v2.10 展望（押送队列/囚车、节庆演出、盟约与军需官、Web 时间线、收债）全部落地，
 > 门禁 804 / 705 / 110 / 271 / 375 / 31 / 4 全部通过，双进程联机、专用服务器（含只读 Web 63 项探针）与挂机验收通过。
 > 完整交付说明见 **[docs/DELIVERY_SUMMARY.md](docs/DELIVERY_SUMMARY.md)**；
 > 规划、逐版本记录与项目收尾见 **[docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)**（§31）、

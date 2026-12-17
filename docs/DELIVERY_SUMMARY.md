@@ -1,7 +1,7 @@
 # 交付总结（v2.10.0）
 
 > 项目：**新世界：失落的远征**（Godot 4.7.2，GDScript，GL Compatibility）
-> 当前版本：**v2.10.0**（2026-12-18） · 分支 `main`
+> 当前版本：**v2.10.0**（2026-12-18） · 分支 `main` · 标签 `v2.10.0` · 发布提交 `0135ede`
 > 对照规划：[DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) · 过程记录：[PROGRESS_REPORT.md](PROGRESS_REPORT.md) · 变更历史：[../CHANGELOG.md](../CHANGELOG.md)
 
 ## 一、结论
@@ -113,6 +113,8 @@ godot --headless --path . -s tools/export_defs.gd
 5. 美术为程序化像素图集；已支持逐键/分层/整张覆盖，手绘替换无需改代码（整张图集尺寸须为 512×384）。
 6. 只读 Web 面板可用 `--web-token` 或 `NW_WEB_TOKEN` 环境变量启用口令；未启用时无鉴权，公网暴露请用防火墙/反代限制来源，或 `--web-bind 127.0.0.1` 仅本机访问。
 7. 公网长局与真实断线重连需按 [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) 在真实公网执行一次（本机已复验双进程联机与专用服务器全链路）。
+8. v2.10 新增的囚车、节庆演出与动态标记动画属于渲染层（`_draw`）：无头门禁只验证了状态层，画面效果需按
+   [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) 第五节在带显示器的实机上人工确认一次。
 
 ## 八、交接提示
 
