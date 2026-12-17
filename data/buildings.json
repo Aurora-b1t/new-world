@@ -429,6 +429,43 @@
     "monument": true,
     "work": 8.0
   },
+  "drum": {
+    "name": "部落鼓",
+    "cost": {
+      "wood": 4,
+      "hide": 2
+    },
+    "hp": 50,
+    "passable": true,
+    "sight": false,
+    "decor": 2,
+    "entertain": "drum",
+    "work": 2.5
+  },
+  "hammock": {
+    "name": "吊床",
+    "cost": {
+      "cloth": 2,
+      "wood": 1
+    },
+    "hp": 30,
+    "passable": true,
+    "sight": false,
+    "decor": 1,
+    "work": 1.5
+  },
+  "prison_cart": {
+    "name": "囚车",
+    "cost": {
+      "wood": 10,
+      "iron": 2
+    },
+    "hp": 90,
+    "passable": true,
+    "sight": false,
+    "cart": true,
+    "work": 5.0
+  },
   "beacon": {
     "name": "帝国信标",
     "cost": {

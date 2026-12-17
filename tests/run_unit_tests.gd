@@ -110,6 +110,15 @@ func _initialize() -> void:
 	_test_v29_map_faction_situation()
 	_test_v29_web_curves_env_token()
 	_test_v29_module_bills_trade()
+	_test_v210_web_ops()
+	# ── v2.10：盟约与军需官 / 内容扩展 / 囚车押送 / 节庆演出 / 表现 / 收债 ──
+	_test_v210_faction_pact()
+	_test_v210_spanish_task()
+	_test_v210_content()
+	_test_v210_escort_chain()
+	_test_v210_ceremony()
+	_test_v210_render_helpers()
+	_test_v210_module_refactor()
 	var secs: float = float(Time.get_ticks_msec() - t0) / 1000.0
 	print("=== 通过 %d 项，失败 %d 项（耗时 %.2fs）===" % [passes, fails, secs])
 	quit(1 if fails > 0 else 0)
@@ -3208,3 +3217,602 @@ func _test_v29_module_bills_trade() -> void:
 		_check("v2.9 工程：越界排序安全", (sm.bills as Array).size() == 1)
 		w.exec_op({"op": "bill_del", "bld": int(sm.id), "idx": 0})
 		_check("v2.9 工程：工单删除仍生效", (sm.bills as Array).is_empty())
+
+# ================================================================ v2.10：Web 运维（事件时间线 / 查询参数 / 访问日志）
+# [WEB-OPS-BEGIN]
+func _test_v210_web_ops() -> void:
+	var SW = load("res://scripts/net/server_web.gd")
+	var DS = load("res://tools/dedicated_server.gd")
+	# ---------------- 查询参数解析 ----------------
+	var req: Dictionary = SW.parse_request("GET /events.json?since=5&kind=danger,warn&limit=3 HTTP/1.1\r\n\r\n")
+	var rq: Dictionary = req.get("query", {})
+	_check("v2.10 查询：解析 since/kind/limit", str(req.get("path", "")) == "/events.json"
+		and str(rq.get("since", "")) == "5" and str(rq.get("kind", "")) == "danger,warn"
+		and str(rq.get("limit", "")) == "3")
+	_check("v2.10 查询：整数参数读取", SW.query_int({"a": "12"}, "a", -1) == 12
+		and SW.query_int({"a": " 7 "}, "a", -1) == 7 and SW.query_int({"a": "-5"}, "a", 0) == -5)
+	_check("v2.10 查询：非法整数回退默认值", SW.query_int({"a": "abc"}, "a", 50) == 50
+		and SW.query_int({"a": ""}, "a", 50) == 50 and SW.query_int({}, "a", 50) == 50
+		and SW.query_int({"a": "1.5"}, "a", 50) == 50
+		and SW.query_int({"a": "99999999999999"}, "a", 50) == 50)
+	_check("v2.10 查询：has_int 区分缺失与越界", SW.query_has_int({"a": "0"}, "a")
+		and SW.query_has_int({"a": "-5"}, "a") and not SW.query_has_int({"a": "x"}, "a")
+		and not SW.query_has_int({}, "a"))
+	_check("v2.10 查询：kind 逗号分隔并去空白/大写", SW.parse_kinds("danger,warn") == ["danger", "warn"]
+		and SW.parse_kinds(" danger , WARN ") == ["danger", "warn"]
+		and SW.parse_kinds("danger,danger").size() == 1)
+	_check("v2.10 查询：空/非法 kind 忽略", SW.parse_kinds("").is_empty()
+		and SW.parse_kinds(",,,").is_empty() and SW.parse_kinds("a b,danger").size() == 1
+		and SW.parse_kinds("x".repeat(40)).is_empty())
+	_check("v2.10 查询：URL 解码还原中文（%E5%90%AF → 启）",
+		str((SW.parse_request("GET /log?contains=%E5%90%AF HTTP/1.1\r\n\r\n").get("query", {})
+			as Dictionary).get("contains", "")) == "启")
+	# ---------------- 事件过滤（since / kind / limit） ----------------
+	var evs: Array = []
+	for i in 10:
+		evs.append({"seq": i, "t": i * 300, "txt": "事件%d" % i,
+			"kind": ["info", "danger", "warn", "ok"][i % 4]})
+	var all: Dictionary = SW.select_events(evs, {})
+	_check("v2.10 事件：默认全量且按 seq 升序", int(all.get("n", -1)) == 10
+		and int(all.get("total", -1)) == 10
+		and int((all.get("events", []) as Array)[0].get("seq", -1)) == 0
+		and int((all.get("events", []) as Array)[9].get("seq", -1)) == 9)
+	_check("v2.10 事件：字段含 seq/t/day/clock/kind/text",
+		(all.get("events", []) as Array)[1].has("day")
+		and (all.get("events", []) as Array)[1].has("clock")
+		and str((all.get("events", []) as Array)[1].get("text", "")) == "事件1"
+		and str((all.get("events", []) as Array)[1].get("kind", "")) == "danger")
+	_check("v2.10 事件：day = t/2400+1、clock 为 HH:MM",
+		int((all.get("events", []) as Array)[9].get("day", 0)) == 2
+		and str((all.get("events", []) as Array)[9].get("clock", "")) == "03:00"
+		and SW.clock_of(700) == "07:00" and SW.clock_of(0) == "00:00")
+	var s5: Dictionary = SW.select_events(evs, {"since": "5"})
+	_check("v2.10 事件：since 不含边界", int(s5.get("n", -1)) == 4
+		and int((s5.get("events", []) as Array)[0].get("seq", -1)) == 6)
+	_check("v2.10 事件：非法 since 被忽略", int(SW.select_events(evs, {"since": "abc"}).get("n", -1)) == 10
+		and int(SW.select_events(evs, {"since": ""}).get("n", -1)) == 10)
+	_check("v2.10 事件：kind 过滤", int(SW.select_events(evs, {"kind": "danger"}).get("n", -1)) == 3
+		and int(SW.select_events(evs, {"kind": "danger"}).get("total", -1)) == 3)
+	_check("v2.10 事件：kind 多值与大小写不敏感",
+		int(SW.select_events(evs, {"kind": "danger,WARN"}).get("n", -1)) == 5
+		and int(SW.select_events(evs, {"kind": " DANGER "}).get("n", -1)) == 3)
+	_check("v2.10 事件：未知 kind 过滤为空", int(SW.select_events(evs, {"kind": "nope"}).get("n", -1)) == 0
+		and int(SW.select_events(evs, {"kind": "nope"}).get("total", -1)) == 0)
+	_check("v2.10 事件：空/非法 kind 不过滤", int(SW.select_events(evs, {"kind": ""}).get("n", -1)) == 10
+		and int(SW.select_events(evs, {"kind": ",,,"}).get("n", -1)) == 10)
+	_check("v2.10 事件：limit 越界夹紧 1..200", int(SW.select_events(evs, {"limit": "1"}).get("n", -1)) == 1
+		and int(SW.select_events(evs, {"limit": "0"}).get("n", -1)) == 1
+		and int(SW.select_events(evs, {"limit": "-3"}).get("n", -1)) == 1)
+	var l3: Dictionary = SW.select_events(evs, {"limit": "3"})
+	_check("v2.10 事件：limit 取最新 N 条且 total 不变", int(l3.get("total", -1)) == 10
+		and int((l3.get("events", []) as Array)[0].get("seq", -1)) == 7
+		and int(SW.select_events(evs, {"limit": "x"}).get("n", -1)) == 10)
+	var combo: Dictionary = SW.select_events(evs, {"since": "2", "kind": "danger", "limit": "1"})
+	_check("v2.10 事件：since+kind+limit 组合", int(combo.get("n", -1)) == 1
+		and int(combo.get("total", -1)) == 2
+		and int((combo.get("events", []) as Array)[0].get("seq", -1)) == 9)
+	_check("v2.10 事件：非字典条目被跳过、输入乱序仍升序",
+		int(SW.select_events(["x", 1, {"seq": 2, "t": 0, "txt": "a", "kind": "info"}], {}).get("n", -1)) == 1
+		and int((SW.select_events([{"seq": 3, "t": 0, "txt": "c", "kind": "info"},
+			{"seq": 1, "t": 0, "txt": "a", "kind": "info"}], {}).get("events", []) as Array)[0]
+			.get("seq", -1)) == 1)
+	# ---------------- 新端点路由与口令 ----------------
+	var evr: Dictionary = SW.response_for({"method": "GET", "path": "/events.json", "query": {"limit": "2"}},
+		{}, [], [], "", evs, {})
+	_check("v2.10 路由：/events.json 返回 JSON 且 limit 生效", int(evr.get("code", 0)) == 200
+		and str(evr.get("ctype", "")).contains("json") and str(evr.get("body", "")).contains("\"n\":2")
+		and str(evr.get("body", "")).contains("\"total\":10") and str(evr.get("body", "")).contains("\"clock\""))
+	_check("v2.10 路由：口令对 /events.json 强制",
+		int(SW.response_for({"method": "GET", "path": "/events.json"}, {}, [], [], "secret", evs, {})
+			.get("code", 0)) == 401
+		and int(SW.response_for({"method": "GET", "path": "/events.json", "token": "secret"},
+			{}, [], [], "secret", evs, {}).get("code", 0)) == 200)
+	_check("v2.10 路由：口令对 /access.json 强制",
+		int(SW.response_for({"method": "GET", "path": "/access.json"}, {}, [], [], "secret", [],
+			{"total": 1}).get("code", 0)) == 401
+		and int(SW.response_for({"method": "GET", "path": "/access.json", "token": "secret"},
+			{}, [], [], "secret", [], {"total": 1}).get("code", 0)) == 200)
+	var accr: Dictionary = SW.response_for({"method": "GET", "path": "/access.json"}, {}, [], [], "", [],
+		{"total": 3, "codes": {"200": 3}, "paths": {"/log": 3}, "unique_ips": 1, "bytes": 10, "recent": []})
+	_check("v2.10 路由：/access.json 返回摘要 JSON", int(accr.get("code", 0)) == 200
+		and str(accr.get("body", "")).contains("unique_ips") and str(accr.get("body", "")).contains("recent"))
+	_check("v2.10 路由：新端点非 GET 一律 405",
+		int(SW.response_for({"method": "POST", "path": "/events.json", "token": "secret"},
+			{}, [], [], "secret", evs, {}).get("code", 0)) == 405
+		and int(SW.response_for({"method": "POST", "path": "/access.json"}, {}, [], [], "", [],
+			{"total": 0}).get("code", 0)) == 405)
+	_check("v2.10 路由：未知路径仍 404", int(SW.response_for({"method": "GET", "path": "/events.jsonx"},
+		{}, [], [], "", evs, {}).get("code", 0)) == 404)
+	_check("v2.10 路由：既有 3/5 参数调用形式仍可用",
+		int(SW.response_for({"method": "GET", "path": "/status.json"}, {"room": "房"}, []).get("code", 0)) == 200
+		and int(SW.response_for({"method": "GET", "path": "/history.json", "token": "s"},
+			{}, [], [{"d": 1, "food": 1.0}], "s").get("code", 0)) == 200)
+	var web2 = SW.new()
+	_check("v2.10 接口：poll 的 2/3/4 参数调用均可用",
+		web2.poll(func() -> Dictionary: return {}, func() -> Array: return []) == 0
+		and web2.poll(func() -> Dictionary: return {}, func() -> Array: return [],
+			func() -> Array: return []) == 0
+		and web2.poll(func() -> Dictionary: return {}, func() -> Array: return [],
+			func() -> Array: return [], func() -> Array: return []) == 0)
+	# ---------------- /log 的 tail / contains ----------------
+	var lines: Array = ["[d1 07:00] 服务器启动", "[d1 08:00] 自动存档 成功", "[d2 09:00] 自动存档 失败"]
+	var joined := "\n".join(lines)
+	_check("v2.10 日志：无参数原样返回",
+		str(SW.log_response({"method": "GET", "path": "/log"}, lines).get("body", "")) == joined)
+	_check("v2.10 日志：tail 取最后 N 行",
+		str(SW.log_response({"method": "GET", "path": "/log", "query": {"tail": "1"}}, lines)
+			.get("body", "")) == str(lines[2])
+		and str(SW.log_response({"method": "GET", "path": "/log", "query": {"tail": "2"}}, lines)
+			.get("body", "")) == str(lines[1]) + "\n" + str(lines[2]))
+	_check("v2.10 日志：tail 越界夹紧 1..200",
+		str(SW.log_response({"method": "GET", "path": "/log", "query": {"tail": "0"}}, lines)
+			.get("body", "")) == str(lines[2])
+		and str(SW.log_response({"method": "GET", "path": "/log", "query": {"tail": "999"}}, lines)
+			.get("body", "")) == joined)
+	_check("v2.10 日志：非法 tail 被忽略",
+		str(SW.log_response({"method": "GET", "path": "/log", "query": {"tail": "x"}}, lines)
+			.get("body", "")) == joined)
+	_check("v2.10 日志：contains 过滤且不区分大小写",
+		str(SW.log_response({"method": "GET", "path": "/log", "query": {"contains": "自动存档"}}, lines)
+			.get("body", "")).split("\n").size() == 2
+		and str(SW.log_response({"method": "GET", "path": "/log", "query": {"contains": "D1 08"}}, lines)
+			.get("body", "")) == str(lines[1]))
+	_check("v2.10 日志：contains 与 tail 组合、空 contains 不过滤",
+		str(SW.log_response({"method": "GET", "path": "/log",
+			"query": {"contains": "自动存档", "tail": "1"}}, lines).get("body", "")) == str(lines[2])
+		and str(SW.log_response({"method": "GET", "path": "/log", "query": {"contains": ""}}, lines)
+			.get("body", "")) == joined)
+	# ---------------- /history.json 的 days ----------------
+	var hist: Array = []
+	for i in 5:
+		hist.append({"d": i + 1, "food": 10.0, "mood": 50, "pop": 3, "wealth": 40})
+	var h2: Dictionary = SW.history_response({"method": "GET", "path": "/history.json",
+		"query": {"days": "2"}}, hist)
+	_check("v2.10 历史：days 取最近 N 天", int(h2.get("code", 0)) == 200
+		and str(h2.get("body", "")).contains("\"n\":2") and str(h2.get("body", "")).contains("\"d\":5")
+		and not str(h2.get("body", "")).contains("\"d\":3"))
+	_check("v2.10 历史：days 越界夹紧 1..60、非法忽略",
+		str(SW.history_response({"method": "GET", "path": "/history.json", "query": {"days": "0"}}, hist)
+			.get("body", "")).contains("\"n\":1")
+		and str(SW.history_response({"method": "GET", "path": "/history.json", "query": {"days": "999"}}, hist)
+			.get("body", "")).contains("\"n\":5")
+		and str(SW.history_response({"method": "GET", "path": "/history.json", "query": {"days": "x"}}, hist)
+			.get("body", "")).contains("\"n\":5"))
+	# ---------------- 访问日志记录与聚合 ----------------
+	var web = SW.new()
+	var r1: Dictionary = SW.access_record(
+		SW.parse_request("GET /status.json?token=secret HTTP/1.1\r\n\r\n"), 200, 120, "10.0.0.1", 5, 1700000000)
+	_check("v2.10 访问：记录字段齐全且不含查询串/口令", str(r1.get("path", "")) == "/status.json"
+		and str(r1.get("method", "")) == "GET" and int(r1.get("code", 0)) == 200
+		and int(r1.get("bytes", 0)) == 120 and str(r1.get("ip", "")) == "10.0.0.1"
+		and int(r1.get("ms", -1)) == 5 and int(r1.get("at", 0)) == 1700000000
+		and not JSON.stringify(r1).contains("secret"))
+	_check("v2.10 访问：path 兜底去掉查询串",
+		str(SW.access_record({"method": "GET", "path": "/log?token=x"}, 200, 1, "1.1.1.1", 0, 0)
+			.get("path", "")) == "/log")
+	web.record_access(r1)
+	web.record_access(SW.access_record({"method": "GET", "path": "/log?token=secret"}, 404, 30,
+		"10.0.0.2", 9, 1700000001))
+	web.record_access(SW.access_record({"method": "POST", "path": "/status.json"}, 405, 10,
+		"10.0.0.1", 12, 1700000002))
+	var sum: Dictionary = web.access_summary()
+	_check("v2.10 访问：聚合总数/字节/唯一 IP", int(sum.get("total", -1)) == 3
+		and int(sum.get("bytes", -1)) == 160 and int(sum.get("unique_ips", -1)) == 2)
+	_check("v2.10 访问：按状态码统计", int((sum.get("codes", {}) as Dictionary).get("200", 0)) == 1
+		and int((sum.get("codes", {}) as Dictionary).get("404", 0)) == 1
+		and int((sum.get("codes", {}) as Dictionary).get("405", 0)) == 1)
+	_check("v2.10 访问：按路径统计且路径不含查询串",
+		int((sum.get("paths", {}) as Dictionary).get("/status.json", 0)) == 2
+		and int((sum.get("paths", {}) as Dictionary).get("/log", 0)) == 1
+		and not (sum.get("paths", {}) as Dictionary).has("/log?token=secret"))
+	_check("v2.10 访问：recent 条目与顺序", (sum.get("recent", []) as Array).size() == 3
+		and int(((sum.get("recent", []) as Array)[0] as Dictionary).get("ms", -1)) == 5
+		and int(((sum.get("recent", []) as Array)[2] as Dictionary).get("code", 0)) == 405
+		and (web.access_summary(1).get("recent", []) as Array).size() == 1)
+	for i in 250:
+		web.record_access(SW.access_record({"method": "GET", "path": "/status.json"}, 200, 1,
+			"10.0.0.%d" % (i % 2), i, 1700000000 + i))
+	var sum2: Dictionary = web.access_summary()
+	_check("v2.10 访问：环形缓冲最多 200 条、recent ≤20、计数不丢",
+		(web.access_summary(200).get("recent", []) as Array).size() == 200
+		and (sum2.get("recent", []) as Array).size() == 20
+		and int(sum2.get("total", -1)) == 253 and int(sum2.get("unique_ips", -1)) == 3)
+	web.reset_access()
+	var sum3: Dictionary = web.access_summary()
+	_check("v2.10 访问：reset 后全部清零", int(sum3.get("total", -1)) == 0
+		and int(sum3.get("bytes", -1)) == 0 and int(sum3.get("unique_ips", -1)) == 0
+		and (sum3.get("recent", []) as Array).is_empty()
+		and (sum3.get("codes", {}) as Dictionary).is_empty()
+		and (sum3.get("paths", {}) as Dictionary).is_empty())
+	# ---------------- 首页：事件时间线与访问摘要 ----------------
+	var html: Dictionary = SW.response_for({"method": "GET", "path": "/"}, {"room": "房"}, [], [], "", evs,
+		{"total": 7, "unique_ips": 2, "bytes": 100, "recent": [{"code": 404, "path": "/x"}]})
+	var hb := str(html.get("body", ""))
+	_check("v2.10 首页：事件时间线按 kind 上色", hb.contains("事件时间线") and hb.contains("ev-danger")
+		and hb.contains("ev-warn") and hb.contains("ev-ok") and hb.contains("事件9"))
+	_check("v2.10 首页：时间线最多 10 条", hb.count("<li class=\"ev-") == 10)
+	_check("v2.10 首页：访问摘要一行", hb.contains("访问摘要") and hb.contains("总请求 7")
+		and hb.contains("唯一 IP 2") and hb.contains("最近状态码 404"))
+	var esc: Dictionary = SW.response_for({"method": "GET", "path": "/"}, {"room": "房"}, [], [], "",
+		[{"seq": 1, "t": 0, "txt": "<b>&", "kind": "danger"}], {})
+	_check("v2.10 首页：时间线文本转义", str(esc.get("body", "")).contains("&lt;b&gt;&amp;")
+		and not str(esc.get("body", "")).contains("<b>&"))
+	_check("v2.10 首页：仍无脚本、无外链、5 秒刷新", hb.contains("http-equiv=\"refresh\" content=\"5\"")
+		and not hb.contains("<script") and not hb.contains("http://") and not hb.contains("https://"))
+	# ---------------- 专用服 ----------------
+	var has_ev := false
+	for m in DS.get_script_method_list():
+		if str(m.get("name", "")) == "_events_snapshot":
+			has_ev = true
+	_check("v2.10 专用服：提供 _events_snapshot 并传给 poll", has_ev)
+# [WEB-OPS-END]
+
+# ================================================================ v2.10：盟约与军需官 / 内容扩展 / 囚车押送 / 节庆演出 / 表现 / 收债
+func _v210_cell(w, off := Vector2i(1, 1)) -> Vector2i:
+	return w.find_nearby_passable(w.home + off, 2)
+
+## 找一块 4×3 的空地（两格牢房 + 一圈围墙），找不到返回 (-1,-1)
+func _v210_free_spot(w, off: Vector2i) -> Vector2i:
+	for r in range(3, 14):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var o: Vector2i = w.home + off + Vector2i(dx, dy)
+				var ok := true
+				for yy in range(-1, 2):
+					for xx in range(-1, 3):
+						if not w.can_build_at(o + Vector2i(xx, yy)):
+							ok = false
+				if ok:
+					return o
+	return Vector2i(-1, -1)
+
+## 造一间两格的封闭牢房（门开在北侧），把两张床都设为囚床
+func _v210_prison(w, o: Vector2i) -> Array:
+	for dy in range(-1, 2):
+		for dx in range(-1, 3):
+			if dy == 0 and (dx == 0 or dx == 1):
+				continue
+			var c: Vector2i = o + Vector2i(dx, dy)
+			if c == o + Vector2i(0, -1):
+				w.spawn_building("door_wood", c, true)
+			else:
+				w.spawn_building("wall_wood", c, true)
+	var b1 = w.spawn_building("bed", o, true)
+	var b2 = w.spawn_building("bed", o + Vector2i(1, 0), true)
+	w.exec_op({"op": "prison_bed", "bed": int(b1.id), "on": true})
+	w.exec_op({"op": "prison_bed", "bed": int(b2.id), "on": true})
+	return [b1, b2]
+
+func _test_v210_faction_pact() -> void:
+	var F = load("res://scripts/sim/factions.gd")
+	var D = load("res://scripts/sim/director.gd")
+	var w = _mk_world(8501)
+	F.meet(w, "tribe")
+	F.add_rel(w, "tribe", 60.0)
+	w.stats["tribe_task_done"] = 2
+	w.stats.erase("faction_task_at")
+	w.pending_choices.clear()
+	_check("v2.10 盟约：两次请托后可发起", F.pact_ready(w) and F.tribe_stage(w) == 1)
+	_check("v2.10 盟约：推送盟约事件", F.maybe_task(w)
+		and str(w.pending_choices[0].ctx.get("task", "")) == "pact")
+	_check("v2.10 盟约：三选项", (w.pending_choices[0].options as Array).size() == 3)
+	var ch = w.pending_choices[0]
+	var meal0: int = w.count_item("meal")
+	w.add_item("meal", 10, _v210_cell(w))
+	w.add_item("chicha", 2, _v210_cell(w, Vector2i(-1, 1)))
+	var rel0: float = F.rel(w, "tribe")
+	w.exec_op({"op": "choose", "id": int(ch.id), "option": "feast"})
+	_check("v2.10 盟约：宴后结盟且关系 +18",
+		F.ally(w, "tribe") and F.rel(w, "tribe") >= rel0 + 17.5 and F.tribe_stage(w) == 2)
+	_check("v2.10 盟约：扣 8 份炖菜与 2 份玉米酒",
+		w.count_item("meal") == meal0 + 2 and w.count_item("chicha") == 0)
+	_check("v2.10 盟约：已结盟后不再重复发起", not F.pact_ready(w))
+	_check("v2.10 盟约：排定两天后厚礼", int(w.stats.get("tribe_pact_at", 0)) > int(w.t))
+	w.t = int(w.stats["tribe_pact_at"])
+	var gold0: int = w.count_item("gold")
+	var med0: int = w.count_item("medicine")
+	_check("v2.10 盟约：到期触发厚礼", F.maybe_followup(w))
+	_check("v2.10 盟约：厚礼含黄金与药剂",
+		w.count_item("gold") > gold0 and w.count_item("medicine") > med0)
+	# 协防路线
+	var w2 = _mk_world(8502)
+	F.meet(w2, "tribe")
+	F.add_rel(w2, "tribe", 60.0)
+	w2.stats["tribe_task_done"] = 2
+	w2.stats.erase("faction_task_at")
+	w2.pending_choices.clear()
+	F.maybe_task(w2)
+	var rel2: float = F.rel(w2, "tribe")
+	w2.exec_op({"op": "choose", "id": int(w2.pending_choices[0].id), "option": "defense"})
+	_check("v2.10 盟约：协防结盟且关系 +10",
+		F.ally(w2, "tribe") and F.rel(w2, "tribe") >= rel2 + 9.5)
+	D.spawn_raid(w2)
+	_check("v2.10 盟约：结盟后袭击有斥候预警", w2.events_log.any(func(ev) -> bool:
+		return str(ev.txt).contains("斥候")))
+
+func _test_v210_spanish_task() -> void:
+	var F = load("res://scripts/sim/factions.gd")
+	var w = _mk_world(8503)
+	F.meet(w, "spanish")
+	F.add_rel(w, "spanish", 20.0)
+	w.stats.erase("spanish_task_at")
+	w.pending_choices.clear()
+	_check("v2.10 军需官：已接触且关系足够时推送", F.maybe_task(w)
+		and str(w.pending_choices[0].ctx.get("task", "")) == "spanish")
+	_check("v2.10 军需官：冷却期内不重复", not F.maybe_task(w))
+	var ch = w.pending_choices[0]
+	w.add_item("iron", 8, _v210_cell(w))
+	var rel0: float = F.rel(w, "spanish")
+	var arq0: int = w.count_item("arquebus")
+	w.exec_op({"op": "choose", "id": int(ch.id), "option": "iron"})
+	_check("v2.10 军需官：交付铁矿关系 +10 并回赠火绳枪",
+		F.rel(w, "spanish") >= rel0 + 9.5 and w.count_item("arquebus") == arq0 + 1
+		and w.count_item("iron") == 2)
+	w.t = int(w.stats.get("spanish_gift_at", 0))
+	var mor0: int = w.count_item("morion")
+	_check("v2.10 军需官：回礼含钢盔", F.maybe_followup(w) and w.count_item("morion") > mor0)
+	# 海图路线：未研究制图学时不涨关系；研究后换研究点
+	var w2 = _mk_world(8504)
+	F.meet(w2, "spanish")
+	F.add_rel(w2, "spanish", 20.0)
+	w2.stats.erase("spanish_task_at")
+	w2.pending_choices.clear()
+	F.maybe_task(w2)
+	var rel2: float = F.rel(w2, "spanish")
+	w2.exec_op({"op": "choose", "id": int(w2.pending_choices[0].id), "option": "charts"})
+	_check("v2.10 军需官：未研究制图学时不涨关系", F.rel(w2, "spanish") <= rel2 - 1.5)
+	w2.pending_choices.clear()
+	w2.stats.erase("spanish_task_at")
+	F.maybe_task(w2)
+	w2.research_done.append("x_map")
+	w2.research_target = "s_smoke"
+	var p0: float = w2.research_progress("s_smoke")
+	var rel3: float = F.rel(w2, "spanish")
+	w2.exec_op({"op": "choose", "id": int(w2.pending_choices[0].id), "option": "charts"})
+	_check("v2.10 军需官：研究制图学后海图换研究点",
+		F.rel(w2, "spanish") >= rel3 + 7.5 and w2.research_progress("s_smoke") > p0)
+	var w3 = _mk_world(8505)
+	F.meet(w3, "spanish")
+	_check("v2.10 军需官：关系不足不推送", not F.maybe_task(w3))
+
+func _test_v210_content() -> void:
+	var w = _mk_world(8513)
+	_check("v2.10 内容：烤红薯与玉米酒已定义",
+		Defs.ITEMS.has("roasted_potato") and Defs.ITEMS.has("chicha"))
+	_check("v2.10 内容：配方挂在烤炉",
+		str(Defs.RECIPES["bake_potato"].bld) == "bake_oven"
+		and str(Defs.RECIPES["brew_chicha"].bld) == "bake_oven")
+	_check("v2.10 内容：未研究酿造术前不可酿酒", not w.recipes_for_bld("bake_oven").has("brew_chicha"))
+	w.research_done.append("s_smoke")
+	w.research_done.append("s_bake")
+	_check("v2.10 内容：研究烘烤后解锁烤红薯", w.recipes_for_bld("bake_oven").has("bake_potato"))
+	_check("v2.10 内容：酿造术前置为烘烤技艺",
+		Defs.RESEARCH.has("s_brewing") and (Defs.RESEARCH["s_brewing"].req as Array).has("s_bake"))
+	w.research_done.append("s_brewing")
+	_check("v2.10 内容：研究酿造术后解锁酿酒", w.recipes_for_bld("bake_oven").has("brew_chicha"))
+	var oven = w.spawn_building("bake_oven", _v210_cell(w, Vector2i(3, 0)), true)
+	_check("v2.10 内容：烤炉就位", oven != null)
+	if oven != null:
+		oven.inv["corn"] = 4
+		oven.inv["wood"] = 1
+		w.finish_craft(oven, "brew_chicha")
+		_check("v2.10 内容：酿酒产出玉米酒并扣料",
+			int(oven.inv.get("chicha", 0)) == 1 and int(oven.inv.get("corn", 0)) == 0)
+		oven.inv["sweet_potato"] = 2
+		w.finish_craft(oven, "bake_potato")
+		_check("v2.10 内容：烤红薯产出 2 个", int(oven.inv.get("roasted_potato", 0)) == 2)
+	_check("v2.10 内容：装饰与囚车可建造",
+		Defs.BUILDINGS.has("drum") and Defs.BUILDINGS.has("hammock") and Defs.BUILD_MENU.has("prison_cart"))
+	var drum = w.spawn_building("drum", _v210_cell(w, Vector2i(-3, 0)), true)
+	_check("v2.10 内容：部落鼓落成", drum != null and str(drum.state) == "ok")
+
+func _test_v210_escort_chain() -> void:
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var w = _mk_world(8506)
+	var o: Vector2i = _v210_free_spot(w, Vector2i(5, 0))
+	_check("v2.10 囚车：找到牢房空地", o != Vector2i(-1, -1))
+	var beds: Array = _v210_prison(w, o)
+	_check("v2.10 囚车：两张囚床就位", beds[0] != null and beds[1] != null
+		and w.is_prison_bed(int(beds[0].id)) and w.is_prison_bed(int(beds[1].id)))
+	_check("v2.10 囚车：未建囚车时容量为 0", w.cart_capacity() == 0)
+	w.spawn_building("prison_cart", _v210_cell(w, Vector2i(-3, 0)), true)
+	_check("v2.10 囚车：建成后容量 2", w.cart_capacity() == 2)
+	var rc: Vector2i = w.find_nearby_passable(w.home + Vector2i(0, 3), 3)
+	var r1 = gen.gen_raider(w.rng, w, rc, 0)
+	w.adopt_entity(r1)
+	var r2 = gen.gen_raider(w.rng, w, w.find_nearby_passable(rc + Vector2i(1, 0), 2), 1)
+	w.adopt_entity(r2)
+	var r3 = gen.gen_raider(w.rng, w, w.find_nearby_passable(rc + Vector2i(0, 1), 2), 2)
+	w.adopt_entity(r3)
+	for r in [r1, r2, r3]:
+		r.downed = true
+		r.hp = 60.0
+		r.injuries = []
+		r.diseases = {}
+	w.exec_op({"op": "escort", "id": int(r1.id)})
+	w.exec_op({"op": "escort", "id": int(r2.id)})
+	w.exec_op({"op": "escort", "id": int(r3.id)})
+	_check("v2.10 囚车：两条押送令各领一张床",
+		w.escort_orders.has(int(r1.id)) and w.escort_orders.has(int(r2.id))
+		and int(w.escort_orders[r1.id]) != int(w.escort_orders[r2.id]))
+	_check("v2.10 囚车：囚床占满后第三人不登记", not w.escort_orders.has(int(r3.id)))
+	w.remove_entity(r3)
+	for cid in w.colonists:
+		var cp = w.entities.get(int(cid))
+		for work in Defs.WORKS:
+			cp.priorities[str(work)] = 1 if str(work) == "medical" else 4
+	var chained := false
+	var done := false
+	for i in 6000:
+		for cid2 in w.colonists:
+			var q = w.entities.get(int(cid2))
+			if q != null:
+				q.hunger = 100.0
+				q.sleep = 100.0
+		r1.hunger = 100.0
+		r2.hunger = 100.0
+		w.tick()
+		if not chained and not w.escort_chains.is_empty():
+			chained = true
+			var guard_id: int = int(w.escort_chains.keys()[0])
+			_check("v2.10 囚车：随车的是另一名俘虏",
+				(w.escort_chains[guard_id] as Array).has(int(r1.id))
+				or (w.escort_chains[guard_id] as Array).has(int(r2.id)))
+		if (w.captives.has(int(r1.id)) or int(r1.faction) == 0) \
+				and (w.captives.has(int(r2.id)) or int(r2.faction) == 0):
+			done = true
+			break
+	_check("v2.10 囚车：看守一次押走两人", chained)
+	_check("v2.10 囚车：两人都被关进牢房", done)
+	_check("v2.10 囚车：两人各占一张床",
+		(int(beds[0].bed_user) == int(r1.id) or int(beds[1].bed_user) == int(r1.id))
+		and (int(beds[0].bed_user) == int(r2.id) or int(beds[1].bed_user) == int(r2.id)))
+	_check("v2.10 囚车：押送队列已清空", w.escort_chains.is_empty())
+	# 中止收口：征召/放下被扛者时，随车俘虏必须就地放下
+	var w2 = _mk_world(8515)
+	var guard = w2.entities[w2.colonists[0]]
+	var x1 = gen.gen_raider(w2.rng, w2, guard.cell, 0)
+	w2.adopt_entity(x1)
+	var x2 = gen.gen_raider(w2.rng, w2, guard.cell, 1)
+	w2.adopt_entity(x2)
+	for x in [x1, x2]:
+		x.downed = true
+	guard.carrying_pawn = int(x1.id)
+	w2.escort_chains[int(guard.id)] = [int(x2.id)]
+	w2.drop_carried(guard, "测试")
+	_check("v2.10 囚车：中止时队列解散且随车俘虏落地",
+		w2.escort_chains.is_empty() and int(guard.carrying_pawn) == 0 and x2.cell == guard.cell)
+
+func _test_v210_ceremony() -> void:
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var WC = load("res://scripts/sim/world_ceremony.gd")
+	var w = _mk_world(8507)
+	var raider = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(6, 0), 3), 0)
+	w.adopt_entity(raider)
+	_check("v2.10 节庆：有袭击时不能开始", not WC.start(w, "festival"))
+	w.remove_entity(raider)
+	_check("v2.10 节庆：可以开始", WC.start(w, "festival") and w.ceremony_active())
+	_check("v2.10 节庆：状态含场地与截止",
+		w.ceremony.has("cell") and int(w.ceremony.get("until", 0)) > int(w.t))
+	_check("v2.10 节庆：已有演出时不重复开始", not WC.start(w, "harvest"))
+	# 玩家办节庆：缺粮失败，备齐后扣 8 份炖菜与 2 份玉米酒
+	var w2 = _mk_world(8508)
+	w2.remove_items("meal", w2.count_item("meal"))
+	_check("v2.10 节庆：缺炖菜不能办", not WC.host(w2))
+	w2.add_item("meal", 10, _v210_cell(w2))
+	w2.add_item("chicha", 2, _v210_cell(w2, Vector2i(-1, 1)))
+	_check("v2.10 节庆：办节庆扣 8 份炖菜与 2 份酒",
+		WC.host(w2) and w2.count_item("meal") == 2 and w2.count_item("chicha") == 0
+		and w2.ceremony_active())
+	var joined := false
+	for i in 420:
+		for cid in w2.colonists:
+			var q = w2.entities.get(int(cid))
+			q.hunger = 100.0
+			q.sleep = 100.0
+			if str(q.job.get("type", "")) == "ceremony":
+				joined = true
+		w2.tick()
+	_check("v2.10 节庆：殖民者会放下活去参加", joined)
+	_check("v2.10 节庆：结束后状态清空", not w2.ceremony_active() and w2.ceremony.is_empty())
+	var buffed := false
+	for cid2 in w2.colonists:
+		for b in w2.entities[int(cid2)].mood_buffs:
+			if str(b.txt) == "部落节庆":
+				buffed = true
+	_check("v2.10 节庆：参与者获得节庆心情加成", buffed)
+	_check("v2.10 节庆：落幕写入纪事", w2.events_log.any(func(ev) -> bool:
+		return str(ev.txt).contains("落幕")))
+	# 袭击打断
+	var w3 = _mk_world(8509)
+	WC.start(w3, "festival")
+	var raider3 = gen.gen_raider(w3.rng, w3, w3.find_nearby_passable(w3.home + Vector2i(6, 0), 3), 0)
+	w3.adopt_entity(raider3)
+	for i in 12:
+		w3.tick()
+	_check("v2.10 节庆：袭击打断演出",
+		w3.ceremony.is_empty() and w3.events_log.any(func(ev) -> bool:
+			return str(ev.txt).contains("打断")))
+	# 悼念仪式：有纪念碑时安葬触发
+	var w4 = _mk_world(8510)
+	w4.spawn_building("monument", _v210_cell(w4, Vector2i(3, 0)), true)
+	var grave = w4.spawn_building("grave", _v210_cell(w4, Vector2i(-3, 0)), true)
+	w4.finish_bury(w4.entities[w4.colonists[0]], null, grave)
+	_check("v2.10 节庆：有纪念碑时安葬触发悼念仪式",
+		w4.ceremony_active() and str(w4.ceremony.get("kind", "")) == "memorial")
+	# 丰收节排期
+	var w5 = _mk_world(8514)
+	w5.t = int(w5.DAY_TICKS) * 6
+	WC.tick(w5)
+	_check("v2.10 节庆：hazards 关闭时不排丰收节", not w5.stats.has("harvest_fest_at"))
+	w5.hazards = true
+	WC.tick(w5)
+	_check("v2.10 节庆：丰收节首次只排期",
+		int(w5.stats.get("harvest_fest_at", 0)) > int(w5.t) and w5.ceremony.is_empty())
+	w5.t = int(w5.stats["harvest_fest_at"])
+	w5.remove_items("meal", w5.count_item("meal"))
+	WC.tick(w5)
+	_check("v2.10 节庆：存粮不足时推迟",
+		not w5.ceremony_active() and int(w5.stats["harvest_fest_at"]) > int(w5.t))
+	w5.add_item("meal", 20, _v210_cell(w5))
+	w5.t = int(w5.stats["harvest_fest_at"])
+	WC.tick(w5)
+	_check("v2.10 节庆：存粮充足时开丰收节",
+		w5.ceremony_active() and str(w5.ceremony.get("kind", "")) == "harvest")
+
+func _test_v210_render_helpers() -> void:
+	var EN = load("res://scripts/render/entity_node.gd")
+	var GV = load("res://scripts/render/game_view.gd")
+	var MM = load("res://scripts/ui/minimap.gd")
+	var WM = load("res://scripts/ui/world_map_window.gd")
+	var gen = load("res://scripts/sim/pawn_gen.gd")
+	var w = _mk_world(8511)
+	var p = w.entities[w.colonists[0]]
+	p.job = {"type": "ceremony", "stage": "dance"}
+	_check("v2.10 表现：跳舞判定（主机任务）", EN._is_dancing(p))
+	_check("v2.10 表现：跳舞气泡", EN.bubble_for(p, w) == "🎶")
+	p.job = {}
+	p.job_label = "参加节庆"
+	_check("v2.10 表现：客户端按任务标签判定", EN._is_dancing(p))
+	p.job_label = ""
+	_check("v2.10 表现：非跳舞状态不显示",
+		not EN._is_dancing(p) and EN.bubble_for(p, w) == "")
+	w.escort_chains[int(p.id)] = [101, 102]
+	var cm: Dictionary = GV.chain_map(w)
+	_check("v2.10 表现：队列映射含序号",
+		cm.has(101) and int(cm[101][0]) == int(p.id) and int(cm[102][1]) == 1)
+	_check("v2.10 表现：随车偏移随序号增大",
+		GV.chain_offset(1.0, 1).length() > GV.chain_offset(1.0, 0).length())
+	w.escort_chains.clear()
+	var sit: Dictionary = WM.situation(w)
+	_check("v2.10 表现：无事件时节点无脉冲", WM.pulse_color("empire", sit).a == 0.0)
+	var raider = gen.gen_raider(w.rng, w, w.find_nearby_passable(w.home + Vector2i(5, 0), 3), 0)
+	w.adopt_entity(raider)
+	w.fires[Vector2i(5, 5)] = 100
+	var marks: Array = MM.event_markers(w, 0)
+	_check("v2.10 表现：小地图标记含袭击者与野火", marks.size() >= 2)
+	sit["raiders"] = 2
+	_check("v2.10 表现：袭击时节点脉冲为红",
+		WM.pulse_color("market", sit).r > 0.9 and WM.pulse_color("market", sit).a > 0.9)
+
+func _test_v210_module_refactor() -> void:
+	var NF = load("res://scripts/sim/world_net_fields.gd")
+	var NZ = load("res://scripts/sim/world_net_zones.gd")
+	var IL = load("res://scripts/sim/world_io_load.gd")
+	var w = _mk_world(8512)
+	_check("v2.10 工程：字段编解码模块可独立加载",
+		NF.has_method("apply_net_fields") and NF.has_method("spawn_from_net"))
+	_check("v2.10 工程：区域覆盖模块可独立加载", NZ.has_method("apply_zones"))
+	_check("v2.10 工程：读档模块可独立加载", IL.has_method("from_dict"))
+	w.ceremony = {"kind": "festival", "cell": [3, 4], "start": 1, "until": 99999, "n": 0, "wine": 0}
+	w.escort_chains[999] = [888]
+	var dd: Dictionary = w.delta_dict(0)
+	_check("v2.10 工程：增量包含押送队列与仪式", dd.has("ec") and dd.has("cer"))
+	NZ.apply_zones(w, dd)
+	_check("v2.10 工程：区域覆盖保留押送队列与仪式",
+		w.escort_chains.has(999) and str(w.ceremony.get("kind", "")) == "festival")
+	var d: Dictionary = w.to_dict()
+	var w2 = load("res://scripts/sim/world.gd").from_dict(JSON.parse_string(JSON.stringify(d)))
+	_check("v2.10 工程：读档经 JSON 往返后实体数一致", w2.entities.size() == w.entities.size())
+	_check("v2.10 工程：押送队列与仪式状态随存档往返",
+		w2.escort_chains.has(999) and str(w2.ceremony.get("kind", "")) == "festival")

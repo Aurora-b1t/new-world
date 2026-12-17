@@ -201,6 +201,8 @@ func _rebuild_design_grid() -> void:
 		fb.disabled = true
 		fb.text = "🔒 捕鱼（需研究）"
 	dg.add_child(fb)
+	dg.add_child(TU.btn("🎉 办节庆（炖菜×8）", func() -> void:
+		Session.request_command({"op": "ceremony"}), Vector2(190, 0)))
 	dg.add_child(TU.btn("✖ 取消标记（拖画）", func() -> void: _enter_mode(8), Vector2(190, 0)))
 
 func _toggle_popup(p: PanelContainer, anchor: Control) -> void:

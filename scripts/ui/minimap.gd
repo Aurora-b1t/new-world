@@ -27,6 +27,8 @@ func _process(delta: float) -> void:
 	if refresh_cd <= 0.0:
 		refresh_cd = 0.25
 		_redraw_map()
+	# v2.10：底图 4Hz 刷新即可，动态事件标记每帧重画（扩散环）
+	queue_redraw()
 
 func _terrain_color(t: int) -> Color:
 	match t:
@@ -118,6 +120,27 @@ static func unit_color(p, now_ms: int) -> Color:
 		return Color(0.55, 0.85, 1.0)
 	return Color(0.95, 0.95, 0.95)
 
+## v2.10 动态事件标记（静态纯函数，便于无头断言）：
+## 袭击者（红）/ 野火（橙）/ 商队（金）/ 节庆演出（金黄）——返回 [{cell, color, r}]
+static func event_markers(w, now_ms: int) -> Array:
+	var out: Array = []
+	if w == null:
+		return out
+	var pulse: float = float(now_ms % 1200) / 1200.0
+	for p in w.pawn_list:
+		if p.dead:
+			continue
+		var fid: int = int(p.faction)
+		if fid == 1:
+			out.append({"cell": p.cell, "color": Color(1.0, 0.25, 0.15), "r": 3.0 + pulse * 7.0})
+		elif fid == 2:
+			out.append({"cell": p.cell, "color": Color(0.95, 0.85, 0.30), "r": 3.0 + pulse * 5.0})
+	for c in w.fires:
+		out.append({"cell": c, "color": Color(1.0, 0.55, 0.10), "r": 2.5 + pulse * 6.0})
+	if w.ceremony_active():
+		out.append({"cell": w.ceremony_cell(), "color": Color(1.0, 0.90, 0.45), "r": 4.0 + pulse * 8.0})
+	return out
+
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.03, 0.92))
 	if tex != null:
@@ -132,6 +155,20 @@ func _draw() -> void:
 		var p0 := Vector2(3, 3) + Vector2(top_left.x / float(w.size.x * 32), top_left.y / float(w.size.y * 32)) * map_px
 		var p1 := p0 + Vector2(vp.x / float(w.size.x * 32), vp.y / float(w.size.y * 32)) * map_px
 		draw_rect(Rect2(p0, p1 - p0), Color(0.98, 0.92, 0.62, 0.85), false, 1.0)
+	# v2.10：动态事件标记——袭击者/野火/商队/节庆在小地图上以扩散环闪烁
+	if w != null:
+		var ms := Time.get_ticks_msec()
+		var map_px2: Vector2 = size - Vector2(6, 6)
+		for mk in event_markers(w, ms):
+			var mc: Vector2i = mk.cell
+			if mc.x < 0 or mc.y < 0 or mc.x >= w.size.x or mc.y >= w.size.y:
+				continue
+			var mp := Vector2(3, 3) + Vector2(float(mc.x) / float(w.size.x),
+				float(mc.y) / float(w.size.y)) * map_px2
+			var col: Color = mk.color
+			var rad: float = float(mk.r)
+			draw_arc(mp, rad, 0, TAU, 14,
+				Color(col.r, col.g, col.b, clampf(1.0 - rad / 14.0, 0.1, 0.9)), 1.2)
 	draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2(1, 1)), Color(0.55, 0.48, 0.30, 0.9), false, 1.5)
 
 ## 把窗口坐标换算成世界格并移动镜头

@@ -16,6 +16,7 @@ const Caravan := preload("res://scripts/sim/caravan.gd")
 const Story := preload("res://scripts/sim/story.gd")
 const WorldBills := preload("res://scripts/sim/world_bills.gd")
 const WorldTrade := preload("res://scripts/sim/world_trade.gd")
+const WorldCeremony := preload("res://scripts/sim/world_ceremony.gd")
 
 ## 是否存在已建成的外科手术台
 static func _has_surgery_table(w) -> bool:
@@ -208,6 +209,9 @@ static func exec_op(w, cmd: Dictionary) -> void:
 					# v2.9：部落请托（送粮/护送/拒绝）
 					Factions.resolve_task(w, ch.ctx, key)
 				w.drop_choice(int(ch.id))
+		"ceremony":
+			# v2.10：玩家主动办节庆（消耗 8 份炖菜，有玉米酒再添 2 份）
+			WorldCeremony.host(w)
 		"recruit":
 			# 招降倒地的袭击者/牢里的俘虏：由附近社交/博学最好的殖民者劝说
 			var rid := int(cmd.get("id", 0))

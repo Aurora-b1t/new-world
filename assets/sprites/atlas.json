@@ -714,5 +714,25 @@
  "it_smoked_fish": [
   2,
   11
+ ],
+ "it_roasted_potato": [
+  3,
+  11
+ ],
+ "it_chicha": [
+  4,
+  11
+ ],
+ "b_drum": [
+  5,
+  11
+ ],
+ "b_hammock": [
+  6,
+  11
+ ],
+ "b_prison_cart": [
+  7,
+  11
  ]
 }

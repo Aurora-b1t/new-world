@@ -163,6 +163,11 @@ func _update_pawn(e, w, walk_t: float) -> void:
 		off = Vector2(4, 0)
 	elif str(e.job.get("type", "")) == "train" and not e.sleeping:
 		rot = -8.0 if fmod(walk_t, 0.8) < 0.4 else 8.0
+	elif _is_dancing(e):
+		# v2.10 节庆演出：随节拍左右摇摆并轻轻踮脚
+		var beat: float = sin(walk_t * 7.0 + float(e.id))
+		rot = beat * 11.0
+		off = Vector2(0, -absf(beat) * 3.0)
 	var alpha := 0.82 if e.sleeping else 1.0
 	# Phase 6：分层外观（殖民者且素材齐全）→ 否则回退旧整身精灵
 	if PawnLook.supports_layers(view, e, moving, walk_t):
@@ -246,6 +251,14 @@ func _update_layers(e, moving: bool, walk_t: float, rot: float, off: Vector2,
 		l.offset = off
 		l.modulate = Color(1, 1, 1, alpha)
 
+## 是否正在参加节庆演出（主机看任务阶段，客户端看同步过来的任务标签）
+static func _is_dancing(e) -> bool:
+	if int(e.faction) != 0:
+		return false
+	if str(e.job.get("type", "")) == "ceremony":
+		return str(e.job.get("stage", "")) == "dance"
+	return str(e.job_label) == "参加节庆"
+
 func _update_gear(e, facing_left: bool = false) -> void:
 	var wid: String = str(e.weapon)
 	var sp: String = str(Defs.SPRITE_OF_ITEM.get(wid, ""))
@@ -290,6 +303,8 @@ static func bubble_for(e, w) -> String:
 		return "🔪"
 	if w != null and w.surgery_orders.has(int(e.id)):
 		return "✚"
+	if fid == 0 and _is_dancing(e):
+		return "🎶"
 	if int(e.carrying_pawn) != 0:
 		return "🪢"
 	if fid == 0 and float(e.hunger) < 25.0:

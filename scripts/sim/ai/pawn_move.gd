@@ -58,6 +58,14 @@ static func _move(w, p) -> void:
 			tp.cell = p.cell
 			tp.pos = p.pos
 			tp.rpos = p.pos
+	# v2.10：囚车押送队列里的随车俘虏跟着看守走
+	var chain: Array = w.escort_chains.get(int(p.id), [])
+	for xid in chain:
+		var xp = w.entities.get(int(xid))
+		if xp != null and not xp.dead and bool(xp.downed):
+			xp.cell = p.cell
+			xp.pos = p.pos
+			xp.rpos = p.pos
 
 static func path_towards(w, p, dst: Vector2i) -> bool:
 	if p.path.is_empty() or p.path[p.path.size() - 1] != dst:

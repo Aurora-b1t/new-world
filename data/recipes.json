@@ -73,6 +73,39 @@
     ],
     "work": 5.0
   },
+  "bake_potato": {
+    "bld": "bake_oven",
+    "name": "烤红薯",
+    "in": {
+      "sweet_potato": 2
+    },
+    "out": {
+      "roasted_potato": 2
+    },
+    "mood": [
+      "吃到烤红薯",
+      3.0,
+      0.5
+    ],
+    "work": 3.5
+  },
+  "brew_chicha": {
+    "bld": "bake_oven",
+    "name": "酿玉米酒",
+    "in": {
+      "corn": 4,
+      "wood": 1
+    },
+    "out": {
+      "chicha": 1
+    },
+    "mood": [
+      "酿出新酒",
+      4.0,
+      0.75
+    ],
+    "work": 6.0
+  },
   "tan": {
     "bld": "tannery",
     "name": "鞣皮",

@@ -24,6 +24,15 @@
     ],
     "desc": "解锁烤炉：玉米烤成玉米饼、鲜鱼煮成鱼汤，耐放又顶饱"
   },
+  "s_brewing": {
+    "name": "酿造术",
+    "branch": "survival",
+    "cost": 160.0,
+    "req": [
+      "s_bake"
+    ],
+    "desc": "解锁烤炉酿酒配方：玉米酿成玉米酒，节庆、盟约宴与贸易都用得上"
+  },
   "s_fish": {
     "name": "捕鱼",
     "branch": "survival",

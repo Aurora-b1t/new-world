@@ -65,6 +65,8 @@ const DEF_ITEMS := {
 	"fish_soup": {"name": "鲜鱼汤", "stack": 20, "cat": "food", "nutrition": 70, "shelf": 2.0, "desc": "热腾腾的鱼汤，喝完浑身发暖（两天内喝完）"},
 	"herbal_broth": {"name": "药膳肉汤", "stack": 20, "cat": "meal", "nutrition": 72, "shelf": 2.2, "desc": "草药与生肉慢煨的药膳，补身又暖心（需药膳学）"},
 	"sweet_potato": {"name": "红薯", "stack": 40, "cat": "food", "nutrition": 45, "shelf": 18.0, "desc": "耐旱高产的红薯，生吃烤着吃都行，放半个月不坏"},
+	"roasted_potato": {"name": "烤红薯", "stack": 20, "cat": "food", "nutrition": 60, "shelf": 6.0, "desc": "烤炉里烘出的红薯，香甜顶饱，能放六天"},
+	"chicha": {"name": "玉米酒", "stack": 10, "cat": "luxury", "desc": "玉米发酵酿成的酒：节庆与盟约宴上的助兴之物，商人也爱"},
 	"rotten": {"name": "腐坏食物", "stack": 40, "cat": "waste", "desc": "已经变质，不能再吃（可堆在倾倒区）"},
 	"relic": {"name": "古物", "stack": 10, "cat": "luxury", "desc": "失落遗迹里的羽蛇神像与金饰，商人愿意出高价"},
 	# ── 服装与护甲（Phase 2）：slot=body/head，armor 为各类伤害减免比例，dur 为耐久
@@ -103,6 +105,7 @@ const SPRITE_OF_ITEM := {
 	"fish": "it_fish", "egg": "it_egg", "rotten": "it_rotten",
 	"corn_bread": "it_corn_bread", "fish_soup": "it_fish_soup",
 	"sweet_potato": "it_sweet_potato", "herbal_broth": "it_herbal_broth",
+	"roasted_potato": "it_roasted_potato", "chicha": "it_chicha",
 	"work_clothes": "it_work_clothes", "leather_coat": "it_leather_coat",
 	"leather_armor": "it_leather_armor", "iron_breastplate": "it_iron_breastplate",
 	"morion": "it_morion", "relic": "it_relic",
@@ -175,10 +178,17 @@ const DEF_BUILDINGS := {
 	"incense_burner": {"name": "香炉", "cost": {"stone": 3, "herbs": 1}, "hp": 40, "passable": true, "sight": false,
 		"decor": 2, "light": 0, "work": 2.0, "tech": "b_light"},
 	"monument": {"name": "纪念碑", "cost": {"stone": 12, "gold": 2}, "hp": 220, "passable": false, "sight": false, "monument": true, "work": 8.0},
+	# ── v2.10：节庆与押送
+	"drum": {"name": "部落鼓", "cost": {"wood": 4, "hide": 2}, "hp": 50, "passable": true, "sight": false,
+		"decor": 2, "entertain": "drum", "work": 2.5},
+	"hammock": {"name": "吊床", "cost": {"cloth": 2, "wood": 1}, "hp": 30, "passable": true, "sight": false,
+		"decor": 1, "work": 1.5},
+	"prison_cart": {"name": "囚车", "cost": {"wood": 10, "iron": 2}, "hp": 90, "passable": true, "sight": false,
+		"cart": true, "work": 5.0},
 	"beacon": {"name": "帝国信标", "cost": {"wood": 20, "stone": 15, "gold": 12, "cloth": 5}, "hp": 260, "passable": false, "sight": false, "light": 3, "beacon": true, "work": 14.0, "tech": "x_camp"},
 }
 const BUILD_MENU := ["wall_wood", "wall_stone", "door_wood", "door_stone", "bed", "campfire", "stove", "torch", "brazier", "table", "dice_table", "lute", "grave", "training_dummy", "research_table", "smoker", "tannery", "apothecary", "forge", "trap", "sandbags", "stakes", "arrow_slit", "caltrops", "watchtower", "surgery_table", "floor_wood", "floor_stone", "beacon", "monument", "flower_bed", "totem", "fountain", "bake_oven",
-	"rug", "banner", "incense_burner"]
+	"rug", "banner", "incense_burner", "drum", "hammock", "prison_cart"]
 
 const SPRITE_OF_BUILDING := {
 	"wall_wood": "b_wall_wood", "wall_stone": "b_wall_stone", "door_wood": "b_door",
@@ -196,6 +206,7 @@ const SPRITE_OF_BUILDING := {
 	"rug": "b_rug", "banner": "b_banner",
 	"incense_burner": "b_incense",
 	"bake_oven": "b_bake_oven",
+	"drum": "b_drum", "hammock": "b_hammock", "prison_cart": "b_prison_cart",
 }
 
 # 配方：带 craft 键的建筑可执行的加工（殖民者备齐原料→送到建筑→施工产出）
@@ -208,6 +219,10 @@ const DEF_RECIPES := {
 		"mood": ["喝到热鱼汤", 4.0, 0.5], "work": 4.5},
 	"herbal_broth": {"bld": "bake_oven", "name": "煨药膳肉汤", "in": {"raw_meat": 2, "herbs": 1},
 		"out": {"herbal_broth": 1}, "mood": ["药膳调养", 5.0, 0.6], "work": 5.0},
+	"bake_potato": {"bld": "bake_oven", "name": "烤红薯", "in": {"sweet_potato": 2}, "out": {"roasted_potato": 2},
+		"mood": ["吃到烤红薯", 3.0, 0.5], "work": 3.5},
+	"brew_chicha": {"bld": "bake_oven", "name": "酿玉米酒", "in": {"corn": 4, "wood": 1}, "out": {"chicha": 1},
+		"mood": ["酿出新酒", 4.0, 0.75], "work": 6.0},
 	"tan": {"bld": "tannery", "name": "鞣皮", "in": {"hide": 2}, "out": {"leather": 1}, "work": 3.0},
 	"clothes": {"bld": "tannery", "name": "缝衣", "in": {"leather": 3}, "out": {"work_clothes": 1},
 		"mood": ["穿上新衣", 6.0, 1.0], "work": 5.0},
@@ -224,6 +239,7 @@ const RECIPE_TECH := {
 	"smoke": "s_smoke", "smoke_fish": "s_smoke", "tan": "s_tan", "clothes": "s_tan",
 	"leather_coat": "s_tan", "leather_armor": "s_tan",
 	"bake_bread": "s_bake", "fish_soup": "s_bake", "herbal_broth": "m_herbal",
+	"bake_potato": "s_bake", "brew_chicha": "s_brewing",
 	"apothecary": "m_apoth", "forge_sword": "i_forge", "forge_crossbow": "i_forge",
 	"forge_arquebus": "i_powder", "forge_breastplate": "i_forge", "forge_morion": "i_forge",
 }
@@ -290,7 +306,8 @@ const DEF_DIFFICULTIES := {
 # 可燃建筑（野火/纵火会烧毁它们）
 const FLAMMABLE := ["wall_wood", "door_wood", "bed", "table", "dice_table", "lute",
 	"training_dummy", "research_table", "smoker", "tannery", "apothecary",
-	"sandbags", "stakes", "caltrops", "trap", "watchtower", "brazier"]
+	"sandbags", "stakes", "caltrops", "trap", "watchtower", "brazier",
+	"drum", "hammock", "prison_cart"]
 
 # ---------------- 作物 ----------------
 const DEF_CROPS := {
@@ -313,6 +330,8 @@ const DEF_RESEARCH := {
 		"desc": "解锁制皮架：兽皮鞣成皮革，还可缝制新衣鼓舞士气"},
 	"s_bake": {"name": "烘烤技艺", "branch": "survival", "cost": 140.0, "req": ["s_smoke"],
 		"desc": "解锁烤炉：玉米烤成玉米饼、鲜鱼煮成鱼汤，耐放又顶饱"},
+	"s_brewing": {"name": "酿造术", "branch": "survival", "cost": 160.0, "req": ["s_bake"],
+		"desc": "解锁烤炉酿酒配方：玉米酿成玉米酒，节庆、盟约宴与贸易都用得上"},
 	"s_fish": {"name": "捕鱼", "branch": "survival", "cost": 80.0, "req": [],
 		"desc": "在池塘边结网捕鱼，圈定水面即可获得稳定的渔获"},
 	"b_light": {"name": "火盆", "branch": "build", "cost": 100.0, "req": [],
@@ -417,6 +436,8 @@ const JOB_LABELS := {
 	"craft_forge_arquebus": "锻枪", "craft_leather_coat": "缝皮衣",
 	"craft_leather_armor": "制皮甲", "craft_forge_breastplate": "打制胸甲",
 	"craft_forge_morion": "打制钢盔",
+	"craft_bake_potato": "烤红薯", "craft_brew_chicha": "酿玉米酒",
+	"escort": "押送俘虏", "ceremony": "参加节庆",
 	"chat": "与人交谈", "recreate": "消遣中",
 	"firefight": "扑灭野火", "equip_gear": "更换护甲",
 }

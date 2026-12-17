@@ -10,15 +10,118 @@ const PawnGen := preload("res://scripts/sim/pawn_gen.gd")
 static func is_prison_bed(w, bed_id: int) -> bool:
 	return w.prison_beds.has(int(bed_id))
 
-static func find_free_prison_bed(w):
+## 找一张空闲囚床。for_prisoner 给出时，忽略「已为该俘虏排定」的那张；
+## 其余押送令已经预定的床不再重复发放（v2.10：押送队列一人一床）。
+static func find_free_prison_bed(w, for_prisoner := 0):
 	for bid in w.prison_beds:
 		var b = w.entities.get(int(bid))
 		if b == null or b.state != "ok":
 			continue
-		if bool(Defs.BUILDINGS.get(b.def_id, {}).get("bed", false)) \
-				and (int(b.bed_user) == 0 or not w.entities.has(int(b.bed_user))):
-			return b
+		if not bool(Defs.BUILDINGS.get(b.def_id, {}).get("bed", false)):
+			continue
+		if int(b.bed_user) != 0 and w.entities.has(int(b.bed_user)):
+			continue
+		var taken := false
+		for pid in w.escort_orders:
+			if int(pid) != int(for_prisoner) and int(w.escort_orders[pid]) == int(b.id):
+				taken = true
+				break
+		if taken:
+			continue
+		return b
 	return null
+
+# ---------------------------------------------------------------- 囚车押送队列（v2.10）
+## 某俘虏是否已在别人的押送队列里（返回看守 id，0=不在）
+static func carried_by(w, pr_id: int) -> int:
+	for gid in w.escort_chains:
+		if (w.escort_chains[gid] as Array).has(int(pr_id)):
+			return int(gid)
+	return 0
+
+## 囚车容量：每辆已建成的囚车可多带 2 名随车俘虏（上限 4）；没有囚车则为 0（一次押一人）
+static func cart_capacity(w) -> int:
+	return mini(4, w.count_built("prison_cart") * 2)
+
+## 押送队列：把看守周围 4 格内、已下押送令且仍倒地的其他俘虏一并押上囚车
+static func chain_nearby(w, guard, primary_id: int) -> Array:
+	var cap: int = cart_capacity(w)
+	var out: Array = []
+	if cap <= 0:
+		return out
+	for pid in w.escort_orders:
+		if out.size() >= cap:
+			break
+		var id := int(pid)
+		if id == int(primary_id) or carried_by(w, id) != 0 or w.captives.has(id):
+			continue
+		var pr = w.entities.get(id)
+		if pr == null or pr.dead or not bool(pr.downed) or int(pr.faction) != 1:
+			continue
+		if Vector2(pr.cell).distance_to(Vector2(guard.cell)) > 4.0:
+			continue
+		out.append(id)
+	return out
+
+## 把一名俘虏关进囚床（押送到位的唯一收口点）
+static func imprison(w, pr, bed) -> void:
+	pr.cell = bed.cell
+	pr.pos = Vector2(bed.cell) + Vector2(0.5, 0.5)
+	pr.path.clear()
+	pr.bed_id = int(bed.id)
+	bed.bed_user = int(pr.id)
+	if int(bed.bed_owner) == 0:
+		bed.bed_owner = int(pr.id)
+	w.captives[int(pr.id)] = true
+	w.escort_orders.erase(int(pr.id))
+	w.mark_dirty(int(pr.id))
+	w.mark_dirty(int(bed.id))
+	w.push_event("%s 被押进了牢房。" % str(pr.pname), "info", false)
+
+## 随车俘虏的囚床：优先押送令指定的床，否则任意空闲囚床
+static func chain_bed(w, pr_id: int):
+	var bed = w.entities.get(int(w.escort_orders.get(int(pr_id), 0)))
+	if bed != null and bed.etype == "bld" and bed.state == "ok" and w.is_prison_bed(int(bed.id)) \
+			and (int(bed.bed_user) == 0 or int(bed.bed_user) == int(pr_id)):
+		return bed
+	return w.find_free_prison_bed(int(pr_id))
+
+## 解散某看守的押送队列：随车俘虏就地放下（押送令保留，等重新派工）
+static func drop_chain(w, guard, reason := "") -> void:
+	var ids: Array = w.escort_chains.get(int(guard.id), [])
+	w.escort_chains.erase(int(guard.id))
+	for xid in ids:
+		var xp = w.entities.get(int(xid))
+		if xp == null or xp.dead:
+			continue
+		xp.cell = guard.cell
+		xp.pos = guard.pos
+		xp.rpos = xp.pos
+		xp.path.clear()
+		w.mark_dirty(int(xp.id))
+	if reason != "" and not ids.is_empty():
+		w.push_event("%s 的押送队列散了（%s）。" % [guard.display_name(), reason], "info", false)
+
+## 队列卫生：清掉看守已不存在/已死/没在扛人，或随车俘虏已失效的条目（每 10 tick 兜底一次）
+static func validate_chains(w) -> void:
+	for gid in w.escort_chains.keys():
+		var g = w.entities.get(int(gid))
+		if g == null or g.dead:
+			w.escort_chains.erase(int(gid))
+			continue
+		if int(g.carrying_pawn) == 0:
+			drop_chain(w, g)
+			continue
+		var kept: Array = []
+		for xid in w.escort_chains[gid]:
+			var xp = w.entities.get(int(xid))
+			if xp != null and not xp.dead and bool(xp.downed) and int(xp.faction) == 1 \
+					and not w.captives.has(int(xid)):
+				kept.append(int(xid))
+		if kept.is_empty():
+			w.escort_chains.erase(int(gid))
+		else:
+			w.escort_chains[gid] = kept
 
 static func prison_room_ok(w, cell_v: Vector2i) -> bool:
 	if not w.in_bounds(cell_v) or not w.terrain_passable(cell_v):
@@ -99,7 +202,7 @@ static func _tick_prison(w) -> void:
 		if c != null and not c.dead and not c.downed:
 			best_social = maxi(best_social, int(c.skill("intellect")))
 	var food_ok: bool = w.count_item("meal") + w.count_item("corn_bread") + w.count_item("fish_soup") \
-		+ w.count_item("herbal_broth") + w.count_item("smoked_fish") > 0
+		+ w.count_item("herbal_broth") + w.count_item("smoked_fish") + w.count_item("roasted_potato") > 0
 	for pid in w.captives.keys():
 		var pr = w.entities.get(int(pid))
 		if pr == null or pr.dead or int(pr.faction) != 1:
@@ -108,7 +211,7 @@ static func _tick_prison(w) -> void:
 		# ① 喂食：炖菜/玉米饼/鱼汤/药膳都行；没有则挨饿掉血
 		var fed_item := ""
 		if food_ok:
-			for it in ["meal", "corn_bread", "fish_soup", "herbal_broth", "smoked_fish"]:
+			for it in ["meal", "corn_bread", "fish_soup", "herbal_broth", "smoked_fish", "roasted_potato"]:
 				if w.remove_items(str(it), 1):
 					fed_item = str(it)
 					break

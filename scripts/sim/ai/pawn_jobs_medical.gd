@@ -115,8 +115,10 @@ static func _do_escort(w, p) -> void:
 	if pr == null or pr.dead or int(pr.faction) != 1 or bed == null or bed.state != "ok":
 		if p.carrying_pawn != 0:
 			p.carrying_pawn = 0
+		w.drop_chain(p)
 		AI._abort(w, p)
 		return
+	_prune_chain(w, p)
 	if p.carrying_pawn == 0:
 		# 走到俘虏身边并扛起
 		if p.cell == pr.cell or w.is_adjacent(p.cell, pr.cell):
@@ -125,6 +127,19 @@ static func _do_escort(w, p) -> void:
 			pr.pos = p.pos
 			pr.path.clear()
 			w.mark_dirty(int(pr.id))
+			# v2.10 囚车押送队列：附近已下押送令的俘虏一并押走
+			var extra: Array = w.chain_nearby(p, int(pr.id))
+			if not extra.is_empty():
+				w.escort_chains[int(p.id)] = extra
+				for xid in extra:
+					var xp = w.entities.get(int(xid))
+					if xp != null:
+						xp.cell = p.cell
+						xp.pos = p.pos
+						xp.path.clear()
+						w.mark_dirty(int(xid))
+				w.push_event("%s 用囚车一次押走 %d 名俘虏。" % [p.display_name(), extra.size() + 1],
+					"info", false)
 			p.job.stage = "deliver"
 			return
 		if p.path.is_empty():
@@ -138,18 +153,22 @@ static func _do_escort(w, p) -> void:
 	# 扛着走向囚床
 	if p.cell == bed.cell or w.is_adjacent(p.cell, bed.cell):
 		p.carrying_pawn = 0
-		pr.cell = bed.cell
-		pr.pos = Vector2(bed.cell) + Vector2(0.5, 0.5)
-		pr.path.clear()
-		pr.bed_id = int(bed.id)
-		bed.bed_user = int(pr.id)
-		if int(bed.bed_owner) == 0:
-			bed.bed_owner = int(pr.id)
-		w.captives[int(pr.id)] = true
-		w.escort_orders.erase(int(pr.id))
-		w.mark_dirty(int(pr.id))
-		w.mark_dirty(int(bed.id))
-		w.push_event("%s 被押进了牢房。" % str(pr.pname), "info", false)
+		w.imprison(pr, bed)
+		# v2.10：随车俘虏各送进自己的囚床（没有空床就就地放下，押送令保留待重新派工）
+		var chain: Array = w.escort_chains.get(int(p.id), [])
+		w.escort_chains.erase(int(p.id))
+		for xid in chain:
+			var xp = w.entities.get(int(xid))
+			if xp == null or xp.dead or not bool(xp.downed) or int(xp.faction) != 1:
+				continue
+			var xbed = w.chain_bed(int(xid))
+			if xbed != null:
+				w.imprison(xp, xbed)
+			else:
+				xp.cell = p.cell
+				xp.pos = p.pos
+				xp.path.clear()
+				w.mark_dirty(int(xid))
 		AI._finish(w, p)
 		return
 	if p.path.is_empty():
@@ -158,10 +177,26 @@ static func _do_escort(w, p) -> void:
 		var d2: Vector2i = bed.cell if w.pawn_can_enter(bed.cell, p) else w.find_nearby_passable(bed.cell, 2)
 		if d2 == Vector2i(-1, -1):
 			p.carrying_pawn = 0
+			w.drop_chain(p)
 			AI._abort(w, p)
 			return
 		if not Move._goto(w, p, d2):
 			return
+
+## 剔除押送队列里已失效的随车俘虏（死亡/自愈/已入狱）
+static func _prune_chain(w, p) -> void:
+	if not w.escort_chains.has(int(p.id)):
+		return
+	var kept: Array = []
+	for xid in w.escort_chains[int(p.id)]:
+		var xp = w.entities.get(int(xid))
+		if xp != null and not xp.dead and bool(xp.downed) and int(xp.faction) == 1 \
+				and not w.captives.has(int(xid)):
+			kept.append(int(xid))
+	if kept.is_empty():
+		w.escort_chains.erase(int(p.id))
+	else:
+		w.escort_chains[int(p.id)] = kept
 
 static func _do_bury(w, p) -> void:
 	var grave = w.entities.get(int(p.job.get("grave", 0)))

@@ -363,6 +363,8 @@ func _prison_sig_of(w) -> String:
 		parts.append("b%d" % int(bid))
 	for eid in w.escort_orders:
 		parts.append("e%d" % int(eid))
+	for gid in w.escort_chains:
+		parts.append("q%d:%s" % [int(gid), str(w.escort_chains[gid])])
 	return "|".join(parts)
 
 ## 重建「牢房与俘虏」区：列出在押俘虏（可劝降/放走/审讯/赎金）、押送状态与空缺囚床
@@ -395,6 +397,17 @@ func _rebuild_prison(w) -> void:
 		prison_box.add_child(TU.label(
 			"⚠ %d 名俘虏的牢房不封闭——补齐围墙与门，否则他们随时会越狱！" % unsafe,
 			11, TU.COL_DANGER))
+	# v2.10：押送队列（已下押送令、尚未入狱的俘虏）与囚车容量
+	var queued: Array = []
+	for eid2 in w.escort_orders:
+		var qp = w.entities.get(int(eid2))
+		if qp != null and not qp.dead:
+			queued.append(str(qp.pname))
+	if not queued.is_empty():
+		var cap: int = w.cart_capacity()
+		var cart_txt: String = ("（有囚车：一次可押 %d 人）" % (cap + 1)) if cap > 0 \
+			else "（建「囚车」可一次押多人）"
+		prison_box.add_child(TU.label("押送队列：%s%s" % ["、".join(queued), cart_txt], 11, TU.COL_WARN))
 	if captive_ids.is_empty():
 		var hint := "暂无俘虏。把封闭房间里的床设为囚床后，右键倒地的袭击者即可押送。"
 		if free_beds == 0:

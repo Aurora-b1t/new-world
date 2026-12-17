@@ -1854,6 +1854,86 @@ def _(img=None):
         px(d, x0 + 3, y0 + 7, C('#6f8480'))
     return img
 
+# ---------------------------------------------------------------- v2.10 内容扩展
+@reg('it_roasted_potato')
+def _(img=None):
+    """烤红薯：两只开口的烤红薯，金黄薯肉冒热气。"""
+    img, d = new_img()
+    d.ellipse([4, 14, 18, 26], fill=C('#8a4a2a'))
+    d.ellipse([6, 15, 16, 23], fill=C('#a85c34'))
+    d.ellipse([7, 16, 14, 20], fill=C('#f0b040'))
+    d.ellipse([13, 18, 28, 29], fill=C('#7a3f24'))
+    d.ellipse([15, 19, 26, 27], fill=C('#9a5430'))
+    d.ellipse([16, 20, 24, 24], fill=C('#f8c860'))
+    px(d, 9, 17, C('#5a2e18')); px(d, 20, 21, C('#5a2e18'))
+    px(d, 9, 11, CA('#ffffff', 110)); px(d, 12, 9, CA('#ffffff', 120))
+    px(d, 21, 14, CA('#ffffff', 100))
+    return img
+
+@reg('it_chicha')
+def _(img=None):
+    """玉米酒：陶罐 + 封口布 + 玉米穗标记。"""
+    img, d = new_img()
+    d.ellipse([8, 12, 24, 29], fill=C('#9a5a34'))
+    d.ellipse([10, 14, 22, 27], fill=C('#b87040'))
+    rect(d, 11, 8, 21, 13, C('#8a4e2c'))
+    rect(d, 10, 7, 22, 9, C('#c8b890'))
+    px(d, 12, 9, C('#7a6a4a')); px(d, 16, 9, C('#7a6a4a')); px(d, 20, 9, C('#7a6a4a'))
+    d.ellipse([14, 17, 18, 24], fill=C('#f0c848'))
+    px(d, 15, 18, C('#d8a830')); px(d, 17, 20, C('#d8a830')); px(d, 15, 22, C('#d8a830'))
+    px(d, 13, 24, C('#4f7f32')); px(d, 19, 24, C('#4f7f32'))
+    px(d, 12, 15, C('#d89060'))
+    return img
+
+@reg('b_drum')
+def _(img=None):
+    """部落鼓：木桶鼓身 + 兽皮鼓面 + 交叉鼓绳（装饰 2 级 / 消遣）。"""
+    img, d = new_img()
+    d.ellipse([4, 24, 28, 31], fill=CA('#000000', 50))
+    rect(d, 7, 11, 25, 26, WOOD)
+    rect(d, 7, 11, 9, 26, WOOD_D); rect(d, 23, 11, 25, 26, WOOD_D)
+    d.ellipse([7, 7, 25, 15], fill=C('#d8c8a0'))
+    d.ellipse([9, 8, 23, 13], fill=C('#e8dcc0'))
+    d.ellipse([7, 22, 25, 29], fill=WOOD_D)
+    for i in range(4):
+        x0 = 10 + i * 4
+        d.line([(x0, 15), (x0 + 3, 23)], fill=C('#c8b890'))
+        d.line([(x0 + 3, 15), (x0, 23)], fill=C('#a89870'))
+    d.line([(18, 4), (24, 9)], fill=WOOD_L, width=2)
+    return img
+
+@reg('b_hammock')
+def _(img=None):
+    """吊床：两根木桩 + 布兜（装饰 1 级）。"""
+    img, d = new_img()
+    d.ellipse([3, 25, 29, 31], fill=CA('#000000', 45))
+    rect(d, 3, 6, 5, 28, WOOD_D); rect(d, 26, 6, 28, 28, WOOD_D)
+    d.polygon([(6, 10), (26, 10), (22, 22), (10, 22)], fill=C('#c8b890'))
+    d.polygon([(8, 12), (24, 12), (21, 20), (11, 20)], fill=C('#e0d4b0'))
+    for x in (12, 16, 20):
+        d.line([(x, 12), (x, 20)], fill=C('#a85060'))
+    d.line([(6, 10), (6, 8)], fill=C('#8a6b2a')); d.line([(26, 10), (26, 8)], fill=C('#8a6b2a'))
+    return img
+
+@reg('b_prison_cart')
+def _(img=None):
+    """囚车：木轮 + 铁栏笼（v2.10 押送队列）。"""
+    img, d = new_img()
+    d.ellipse([3, 25, 29, 31], fill=CA('#000000', 50))
+    rect(d, 5, 20, 27, 24, WOOD_D)
+    rect(d, 6, 21, 26, 23, WOOD)
+    rect(d, 6, 7, 26, 8, C('#5a5a52'))
+    for x in (7, 11, 15, 19, 23):
+        rect(d, x, 8, x, 20, C('#6a6a62'))
+    for x in (8, 12, 16, 20, 24):
+        rect(d, x, 8, x, 20, C('#8a8a80'))
+    d.ellipse([7, 22, 15, 30], fill=C('#4a3524'))
+    d.ellipse([9, 24, 13, 28], fill=C('#8a6136'))
+    d.ellipse([18, 22, 26, 30], fill=C('#4a3524'))
+    d.ellipse([20, 24, 24, 28], fill=C('#8a6136'))
+    d.line([(27, 22), (31, 26)], fill=WOOD_D, width=2)
+    return img
+
 # ---------------------------------------------------------------- assemble
 def main():
     COLS = 16

@@ -31,10 +31,12 @@ var terrain_tex: ImageTexture
 var alert_l: Label
 var home_alert_l: Label = null
 var _built := false
+var anim_t := 0.0                 # v2.10：动态标记动画时钟
+var marker_layer: Control = null  # 脉冲环图层（只画不改状态）
 
 ## 存粮口径（v2.7 缺粮预警）：能直接吃、或能进灶台做成饭的东西
 const FOOD_ITEMS := ["meal", "corn_bread", "fish_soup", "herbal_broth", "smoked_meat", "smoked_fish", "berries",
-	"corn", "cassava", "sweet_potato", "raw_meat", "fish", "egg"]
+	"corn", "cassava", "sweet_potato", "roasted_potato", "raw_meat", "fish", "egg"]
 
 func _ready() -> void:
 	super()
@@ -67,6 +69,12 @@ func _ready() -> void:
 	map_area.add_child(alert_l)
 	content.add_child(map_area)
 	_build_map()
+	marker_layer = MarkerLayer.new()
+	marker_layer.view = self
+	marker_layer.dest_order = Caravan.DEST_ORDER
+	marker_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	marker_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_area.add_child(marker_layer)
 	detail_l = TU.label("", 12, TU.COL_TEXT_DIM)
 	detail_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail_l.custom_minimum_size = Vector2(MAP_SIZE.x, 44)
@@ -125,6 +133,77 @@ func _select(id: String) -> void:
 	sel = id
 	refresh()
 
+## v2.10 动态标记：窗口可见时推进动画时钟，重画脉冲环并让在途 ▲ 上下浮动
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	anim_t += delta
+	if marker_layer != null:
+		marker_layer.queue_redraw()
+	for m in markers.values():
+		if is_instance_valid(m) and m.has_meta("base"):
+			var base: Vector2 = m.get_meta("base")
+			m.position = base + Vector2(0, sin(anim_t * 4.0) * 2.5)
+
+## 目的地节点的脉冲色（静态纯函数，便于无头断言）：alpha=0 表示没有动态标记
+static func pulse_color(id: String, sit: Dictionary) -> Color:
+	if int(sit.get("raiders", 0)) > 0:
+		return Color(1.0, 0.35, 0.25, 1.0)
+	var spanish_task: bool = bool(sit.get("task", false)) \
+		and str(sit.get("task_faction", "")) == "spanish"
+	var tribe_task: bool = bool(sit.get("task", false)) and not spanish_task
+	match id:
+		"empire":
+			if bool(sit.get("empire", false)):
+				return Color(1.0, 0.85, 0.40, 1.0)
+		"ruins":
+			if bool(sit.get("ruins", false)):
+				return Color(1.0, 0.85, 0.40, 1.0)
+		"market":
+			if bool(sit.get("famine", false)):
+				return Color(1.0, 0.45, 0.30, 1.0)
+			if int(sit.get("traders", 0)) > 0:
+				return Color(0.95, 0.85, 0.35, 1.0)
+		"serpent":
+			if tribe_task:
+				return Color(1.0, 0.85, 0.40, 1.0)
+			if bool(sit.get("tribe_ally", false)):
+				return Color(0.45, 0.95, 0.60, 1.0)
+			if bool(sit.get("tribe_friendly", false)):
+				return Color(0.60, 0.90, 0.60, 0.7)
+		"spanish":
+			if spanish_task:
+				return Color(0.70, 0.90, 1.0, 1.0)
+			if bool(sit.get("spanish", false)):
+				return Color(0.70, 0.90, 1.0, 0.6)
+	return Color(0, 0, 0, 0)
+
+## 脉冲环图层：按当前态势在目的地节点上画扩散环（危险红 / 待抉择金 / 友善绿 / 遇伏红）
+class MarkerLayer extends Control:
+	var view
+	var dest_order: Array = []
+	func _draw() -> void:
+		if view == null:
+			return
+		var w = Session.world
+		if w == null:
+			return
+		var sit: Dictionary = view.situation(w)
+		var t: float = view.anim_t
+		for id in dest_order:
+			var sid := str(id)
+			var col: Color = view.pulse_color(sid, sit)
+			for cv in w.caravans:
+				if str(cv.get("dest", "")) == sid and bool(cv.get("ambushed", false)):
+					col = Color(1.0, 0.35, 0.25, 1.0)
+			if col.a <= 0.0:
+				continue
+			var c: Vector2 = view._node_px(sid)
+			for k in 2:
+				var ph: float = fmod(t * 0.8 + float(k) * 0.5, 1.0)
+				draw_arc(c, 18.0 + ph * 28.0, 0, TAU, 28,
+					Color(col.r, col.g, col.b, (1.0 - ph) * 0.85), 2.0)
+
 func refresh() -> void:
 	var w = Session.world
 	if w == null:
@@ -171,7 +250,8 @@ func refresh() -> void:
 static func situation(w) -> Dictionary:
 	var s := {"raiders": 0, "fires": 0, "plague": 0, "famine": false, "traders": 0,
 		"caravans": 0, "ambushed": 0, "empire": false, "ruins": false,
-		"task": false, "tribe_friendly": false, "spanish": false, "faction_task": ""}
+		"task": false, "tribe_friendly": false, "spanish": false, "faction_task": "",
+		"task_faction": "", "tribe_ally": false}
 	if w == null:
 		return s
 	s["raiders"] = w.count_faction(1)
@@ -198,10 +278,12 @@ static func situation(w) -> Dictionary:
 		elif kind == "faction_task":
 			s["task"] = true
 			s["faction_task"] = str(ch.get("title", ""))
+			s["task_faction"] = str((ch.get("ctx", {}) as Dictionary).get("fid", "tribe"))
 	# v2.9：派系交情态势（友善部落 / 已接触西班牙），高亮对应目的地
 	var F = load("res://scripts/sim/factions.gd")
 	s["tribe_friendly"] = F.met(w, "tribe") and F.rel(w, "tribe") >= 20.0
 	s["spanish"] = F.met(w, "spanish")
+	s["tribe_ally"] = F.ally(w, "tribe")
 	return s
 
 func _update_alerts(w) -> void:
@@ -222,7 +304,7 @@ func _update_alerts(w) -> void:
 	if int(sit.ambushed) > 0:
 		parts.append("⚔ 远征遇伏 ×%d" % int(sit.ambushed))
 	if bool(sit.task):
-		parts.append("部落请托待抉择")
+		parts.append("%s待抉择" % str(sit.faction_task))
 	if bool(sit.tribe_friendly):
 		parts.append("部落友善")
 	if bool(sit.spanish):
@@ -247,10 +329,11 @@ func _update_alerts(w) -> void:
 		mkt.modulate = Color(0.95, 0.85, 0.35)
 	# v2.9：部落请托/友善高亮羽蛇节点；已接触西班牙高亮西属节点
 	var serp: Button = node_btns.get("serpent")
-	if serp != null and (bool(sit.task) or bool(sit.tribe_friendly)):
+	if serp != null and (bool(sit.tribe_ally) or (bool(sit.task) and str(sit.task_faction) != "spanish") \
+			or bool(sit.tribe_friendly)):
 		serp.modulate = Color(1.0, 0.85, 0.40)
 	var span: Button = node_btns.get("spanish")
-	if span != null and bool(sit.spanish):
+	if span != null and (bool(sit.spanish) or (bool(sit.task) and str(sit.task_faction) == "spanish")):
 		span.modulate = Color(0.70, 0.90, 1.0)
 	# 远征遇伏：把对应目的地节点标红（与 ▲ 位置呼应）
 	for cv in w.caravans:
@@ -331,6 +414,7 @@ func _update_markers(w) -> void:
 		var amb: bool = bool(cv.get("ambushed", false))
 		var mk := TU.label("▲", 14, Color(1.0, 0.45, 0.35) if amb else TU.COL_WARN)
 		mk.position = pos - Vector2(6, 10)
+		mk.set_meta("base", mk.position)
 		mk.tooltip_text = "远征队：%d 人" % (cv.get("members", []) as Array).size()
 		if amb:
 			mk.tooltip_text += "（遭遇伏击）"

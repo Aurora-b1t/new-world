@@ -184,6 +184,10 @@ static func spawn_raid(w) -> void:
 			p.title = "西班牙劫掠者"
 		w.adopt_entity(p)
 	var suffix: String = "（风暴掩护下，来势汹汹！）" if w.season == "storm" else ""
+	# v2.10：与林间部落结盟后，部落斥候会提前来报，全队有所准备
+	if Factions.ally(w, "tribe"):
+		w.push_event("部落斥候提前来报：袭击者正从%s方逼近！" % _dir_text(w, base), "warn")
+		w.apply_mood_all("有备无患", 3.0, 0.5)
 	w.push_event("第%d天 %s — %d名%s的袭击者从%s方袭来%s" % [w.day(), w.clock_text(), n,
 		raider_name, _dir_text(w, base), suffix], "danger")
 	w.apply_mood_all("袭击的恐惧", -8.0, 0.5)
@@ -261,6 +265,8 @@ static func _tribe_festival(w) -> void:
 		w.add_item("berries", w.rng.randi_range(6, 10), c)
 		w.add_item("smoked_fish", w.rng.randi_range(2, 4), c)
 	w.push_event("部落带着熏鱼与浆果来赴节庆，围着篝火跳了一夜——关系更近了。", "ok")
+	# v2.10：节庆不再只是一条日志——殖民者会围到营地旁参加演出
+	w.start_ceremony("festival")
 
 ## 西班牙巡逻队：旧大陆的军士带来火药与消息，换取地图情报（研究点）
 static func _spanish_patrol(w) -> void:

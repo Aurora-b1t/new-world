@@ -131,8 +131,10 @@ func _info_pawn(p) -> void:
 			Session.request_command({"op": "release", "id": cpid}), Vector2(84, 26)))
 		hud_ref.info_box.add_child(prow)
 	elif not is_col and Session.world != null and Session.world.escort_orders.has(int(p.id)):
+		var carrier: int = Session.world.carried_by(int(p.id))
 		hud_ref.info_box.add_child(TU.label(
-			"押送令已下达：看守会把这名俘虏押进牢房的囚床。", 12, TU.COL_WARN))
+			"押送令已下达：看守会把这名俘虏押进牢房的囚床。" if carrier == 0
+			else "正在囚车押送队列里（看守押送中）。", 12, TU.COL_WARN))
 	hud_ref.info_box.add_child(TU.label("%s · %d岁 · %s · 生命 %d/%d" % [
 		"男" if p.gender == "m" else "女", p.age,
 		"总督" if p.governor else str(p.title), int(ceil(p.hp)), int(p.max_hp)], 13))

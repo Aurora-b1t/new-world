@@ -32,7 +32,8 @@ extends SceneTree
 ##   * 任意客户端都可以暂停/变速（服务器默认不锁权限）；
 ##   * 中途加入的客户端会自动收到全量快照；
 ##   * 进程被强制结束时只损失最后一次自动存档之后的进度（默认 2 分钟）；
-##   * Web 面板为只读：GET /（HTML）、/status.json（JSON）、/log（日志镜像）。
+##   * Web 面板为只读：GET /（HTML）、/status.json、/history.json、/events.json（v2.10 事件时间线）、
+##     /access.json（v2.10 访问日志摘要）、/log（日志镜像，可带 ?tail= / ?contains=）。
 
 const SAVE_DIR := "user://saves"
 const ServerWeb := preload("res://scripts/net/server_web.gd")
@@ -370,14 +371,28 @@ func _setup_web() -> void:
 		return
 	_web.token = str(_cfg.get("web_token", ""))
 	_web_timer = _make_timer(0.1, _poll_web)
-	print("DEDICATED_WEB 只读面板 http://<本机IP>:%d/ （/status.json、/history.json、/log%s）" % [
+	print("DEDICATED_WEB 只读面板 http://<本机IP>:%d/ （/status.json、/history.json、/events.json、/access.json、/log%s）" % [
 		wp, "，需口令" if _web.token != "" else ""])
 	_log_line("Web 只读面板已监听 tcp/%d%s" % [wp, "（已启用访问口令）" if _web.token != "" else ""])
 
 func _poll_web() -> void:
 	if _web == null:
 		return
-	_web.poll(_status_reply, func() -> Array: return _log_lines.duplicate(), _history_snapshot)
+	_web.poll(_status_reply, func() -> Array: return _log_lines.duplicate(), _history_snapshot,
+		_events_snapshot)
+
+## 事件快照（v2.10）：最近 200 条世界事件，字典原样返回（供 /events.json 与首页事件时间线）
+func _events_snapshot() -> Array:
+	var w = _session.world if _session != null else null
+	if w == null:
+		return []
+	var out: Array = []
+	var logs: Array = w.events_log
+	for i in range(maxi(0, logs.size() - 200), logs.size()):
+		var ev = logs[i]
+		if typeof(ev) == TYPE_DICTIONARY:
+			out.append(ev)
+	return out
 
 ## 历史快照（v2.8）：最近 60 个每日统计，供 /history.json 与首页趋势图
 func _history_snapshot() -> Array:

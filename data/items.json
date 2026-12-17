@@ -220,6 +220,20 @@
     "shelf": 18.0,
     "desc": "耐旱高产的红薯，生吃烤着吃都行，放半个月不坏"
   },
+  "roasted_potato": {
+    "name": "烤红薯",
+    "stack": 20,
+    "cat": "food",
+    "nutrition": 60,
+    "shelf": 6.0,
+    "desc": "烤炉里烘出的红薯，香甜顶饱，能放六天"
+  },
+  "chicha": {
+    "name": "玉米酒",
+    "stack": 10,
+    "cat": "luxury",
+    "desc": "玉米发酵酿成的酒：节庆与盟约宴上的助兴之物，商人也爱"
+  },
   "rotten": {
     "name": "腐坏食物",
     "stack": 40,

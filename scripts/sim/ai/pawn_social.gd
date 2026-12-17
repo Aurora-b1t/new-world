@@ -218,6 +218,36 @@ static func _do_recreate(w, p) -> void:
 	AI._abort(w, p)
 
 ## 双向好感调整
+## 参加仪式/节庆演出（v2.10）：走到场地附近，然后原地庆祝到仪式结束
+static func _do_ceremony(w, p) -> void:
+	if not w.ceremony_active():
+		AI._abort(w, p)
+		return
+	var c: Vector2i = w.ceremony_cell()
+	var stage: String = str(p.job.get("stage", "goto"))
+	if stage == "goto":
+		if Vector2(p.cell).distance_to(Vector2(c)) <= 2.5:
+			p.job.stage = "dance"
+			p.path.clear()
+			return
+		if p.path.is_empty():
+			var dst: Vector2i = w.find_nearby_passable(
+				c + Vector2i(w.rng.randi_range(-2, 2), w.rng.randi_range(-2, 2)), 2)
+			if dst == Vector2i(-1, -1) or not Move.path_towards(w, p, dst):
+				# 走不到场地：冷却一会儿再试，不反复空转
+				p.set_meta("ceremony_cd", int(w.t) + 200)
+				AI._abort(w, p)
+			return
+		# 赶路途中不能落到下面的「庆祝恢复」
+		return
+	# 庆祝中：缓慢恢复娱乐与社交，并时不时冒出音符气泡
+	p.fun = minf(100.0, float(p.fun) + 0.3)
+	p.social = minf(100.0, float(p.social) + 0.2)
+	if int(w.t) % 60 == 0:
+		var WC = load("res://scripts/sim/world_ceremony.gd")
+		_bubble(w, p, str(WC.KINDS.get(str(w.ceremony.get("kind", "")), {}).get("bubble", "🎶")), 4.0)
+
+## 双向好感调整
 static func _rel_adjust(w, a, b, d: float) -> void:
 	if a == null or b == null or a.faction != 0 or b.faction != 0 or a.id == b.id or d == 0.0:
 		return

@@ -1,6 +1,6 @@
-# 专用服务器（无头联机）· v2.9
+# 专用服务器（无头联机）· v2.10
 
-> 适用版本：v2.3 及以后（Web/日志镜像自 v2.7 起，历史曲线/口令自 v2.8 起，四曲线与环境变量口令自 v2.9 起） · 工具：`tools/dedicated_server.gd` · 冒烟客户端：`tests/dedicated_client.gd`
+> 适用版本：v2.3 及以后（Web/日志镜像自 v2.7 起，历史曲线/口令自 v2.8 起，四曲线与环境变量口令自 v2.9 起，事件时间线/查询参数/访问日志自 v2.10 起） · 工具：`tools/dedicated_server.gd` · 冒烟客户端：`tests/dedicated_client.gd`
 
 局域网联机由一名玩家当主机即可；但**公网长期开服**更适合用一台常开的机器（VPS、家里的旧电脑、NAS）跑无头专用服务器：
 它自己生成/读档世界、按 10 TPS 推进、广播快照与增量，玩家随时加入，不依赖房主的机器和网络。
@@ -112,14 +112,16 @@ godot4 --headless --path . -s tools/dedicated_server.gd -- \
     --log-file user://logs/dedicated.log
 ```
 
-启动成功会多打印一行 `DEDICATED_WEB 只读面板 http://<本机IP>:7931/ （/status.json、/log）`。
+启动成功会多打印一行 `DEDICATED_WEB 只读面板 http://<本机IP>:7931/ （/status.json、/history.json、/events.json、/access.json、/log）`。
 
 | 端点 | 内容 |
 |---|---|
-| `GET /` | HTML 状态页（房间/版本/天数/速度/人口/玩家/食物/心情/科技/敌对/结局/最近事件 + 存粮/心情 SVG 趋势图），每 5 秒自动刷新 |
-| `GET /status.json` | 与 UDP 状态查询同构的 JSON（额外带 `"web": true`、`"auth"`） |
-| `GET /history.json` | 最近 60 个每日快照（`d/pop/food/mood/wealth`），供外部监控/绘图 |
-| `GET /log` | 运行日志镜像：启动信息、世界事件（每秒同步）、自动存档、正常退出等，最多保留 200 行 |
+| `GET /` | HTML 状态页（房间/版本/天数/速度/人口/玩家/食物/心情/科技/敌对/结局 + 四条 SVG 趋势图 + **事件时间线** + **访问摘要**），每 5 秒自动刷新 |
+| `GET /status.json` | 与 UDP 状态查询同构的 JSON（额外带 `"web": true`、`"auth"`）；`NWQ1` 协议字段不变 |
+| `GET /history.json` | 最近 60 个每日快照（`d/pop/food/mood/wealth`），供外部监控/绘图；`?days=N`（1..60）只取最近 N 天 |
+| `GET /events.json` | 世界事件时间线（v2.10）；支持 `?since=` / `?kind=` / `?limit=` |
+| `GET /access.json` | 访问日志摘要（v2.10）：总数 / 按状态码 / 按路径 / 唯一 IP / 字节数 + 最近 ≤20 条 |
+| `GET /log` | 运行日志镜像：启动信息、世界事件（每秒同步）、自动存档、正常退出等，最多保留 200 行；支持 `?tail=N`、`?contains=<子串>` |
 | 其他路径 | `404` |
 | 非 GET | `405`（只读，无任何写接口） |
 | 未带/错误 token（启用口令时） | `401` |
@@ -128,8 +130,64 @@ godot4 --headless --path . -s tools/dedicated_server.gd -- \
 - **历史曲线（v2.8 起，v2.9 扩展）**：首页内联 SVG 显示最近 30 天的**存粮/心情/人口/财富**四条趋势（无脚本、无外链）；`/history.json` 提供最多 60 个每日快照（含 pop/wealth）。
 - **访问口令（v2.8 起，v2.9 扩展）**：`--web-token <口令>` 或环境变量 `NW_WEB_TOKEN` 后所有端点都需 `?token=`；服务端不打印口令明文，只在启动行提示「已启用访问口令」；环境变量方式可避免口令出现在 `ps` 进程参数里。
 - **安全**：面板只读、无鉴权；暴露到公网时请用防火墙或反向代理限制来源，或 `--web-bind 127.0.0.1` 仅本机访问。
-- **探针**：CI 用 `tools/web_probe.gd -- --port 7931 --token <口令>` 校验 `/status.json` 字段、`/history.json` 快照（含 pop/wealth）、`/log` 启动行、首页 HTML 与四条 SVG 趋势图、404、只读 405 与口令 401（21 项断言）。
+- **探针**：CI 用 `tools/web_probe.gd -- --port 7931 --token <口令>` 校验 `/status.json` 字段、`/history.json` 快照（含 pop/wealth）、`/log` 启动行、首页 HTML 与四条 SVG 趋势图、404、只读 405 与口令 401，以及 v2.10 的事件时间线、查询参数与访问日志（63 项断言）。
 - **端口**：TCP 端口可与 UDP 同号，但建议分开（示例用「游戏端口 + 若干」）；面板端口不能与游戏/查询端口相同。
+
+#### 事件时间线 `/events.json`（v2.10）
+
+数据来自世界事件日志（`world.events_log`，每条形如 `{"seq", "t", "txt", "kind"}`），服务端最多取最近 200 条：
+
+| 参数 | 说明 |
+|---|---|
+| `since=<int>` | 只返回 `seq > since` 的事件（**不含**边界）；非法值忽略 |
+| `kind=<a,b>` | 按事件 kind 过滤，逗号分隔、不区分大小写（`info` / `warn` / `danger` / `ok`）；空串或非法片段忽略，全部非法等于不过滤 |
+| `limit=<1..200>` | 返回条数，默认 50；越界夹紧（`0`/负数 → 1，`>200` → 200），非法值回退 50 |
+
+返回（按 `seq` 升序）：
+
+```json
+{"n": 2, "total": 2, "events": [
+  {"seq": 0, "t": 700, "day": 1, "clock": "07:00", "kind": "info", "text": "远征队走出密林……"},
+  {"seq": 1, "t": 1500, "day": 1, "clock": "15:00", "kind": "danger", "text": "一头美洲豹在营地附近出没！"}
+]}
+```
+
+- `n` 为本次返回条数，`total` 为**过滤后**的总条数；`n < total` 说明被 `limit` 截断；
+- `day = t / 2400 + 1`，`clock` 由 `t % 2400` 换算成 `HH:MM`（与游戏内时钟同口径）；
+- `limit` 取**最新**的 N 条（与 `/log?tail=` 一致）；用 `since` 做增量轮询时若 `n < total`，可调大 `limit` 或缩小 `since` 补齐；
+- 任何参数都不会让服务器崩溃：非整数、超长字符串、未知 kind 一律忽略或按空结果处理。
+
+#### 既有端点的查询参数（v2.10）
+
+| 端点 | 参数 | 行为 |
+|---|---|---|
+| `/log` | `tail=N` | 取最后 N 行（1..200，越界夹紧；非法忽略） |
+| `/log` | `contains=<子串>` | 不区分大小写过滤；与 `tail` 组合时**先过滤再取最后 N 行**；空串/纯空白不过滤 |
+| `/history.json` | `days=N` | 只取最近 N 天（1..60，越界夹紧；非法忽略） |
+
+`/status.json` 不接受查询参数，`NWQ1` 协议字段保持不变（其它工具依赖它）。
+
+#### 访问日志 `/access.json`（v2.10）
+
+面板对**每个已响应请求**（含 401 / 404 / 405）记录一条：启动后毫秒、unix 时间、客户端 IP（`StreamPeerTCP.get_connected_host()`）、method、**不含查询串的 path**、状态码、响应字节数。环形缓冲最多 200 条，并维护聚合计数：
+
+```json
+{"total": 24, "codes": {"200": 21, "404": 1, "405": 2},
+ "paths": {"/status.json": 6, "/log": 5, "/events.json": 8},
+ "unique_ips": 1, "bytes": 48213,
+ "recent": [{"ms": 1203, "at": 1766000000, "ip": "127.0.0.1", "method": "GET",
+             "path": "/status.json", "code": 200, "bytes": 412}]}
+```
+
+- `recent` 最多 20 条、按时间升序（最后一条即最近一次请求）；环形缓冲之外的旧记录只保留聚合计数；
+- **隐私**：只记录 path，**不记录查询串**，因此 `?token=<口令>` 永远不会出现在访问日志或 `/access.json` 里；也不记录请求体与任何请求头；
+- 唯一 IP 统计上限 1024（防止扫描把内存撑爆）。
+
+#### 首页（v2.10）
+
+- **事件时间线**：最近 ≤10 条事件，带「第 N 天 HH:MM」并按 kind 上色（danger 红 / warn 黄 / ok 绿 / info 灰）；
+- **访问摘要**：一行「总请求数 · 唯一 IP · 最近状态码」；
+- 仍然无脚本、无外链、5 秒自动刷新；所有动态文本都过 HTML 转义。
 ## 四、存档与恢复
 
 - 服务器每 `--autosave` 秒写一次 `user://saves/colony_<slot>.json`（与单机存档同一目录，但不在主菜单存档列表里）；

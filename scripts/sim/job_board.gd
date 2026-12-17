@@ -295,7 +295,8 @@ func _stove_raw_count(stove) -> int:
 
 # 产出上限：避免无节制生产占满储物区
 const CRAFT_CAPS := {"sword": 6, "crossbow": 6, "arquebus": 4, "medicine": 12, "leather": 14, "cloth": 14,
-	"work_clothes": 16, "leather_coat": 6, "leather_armor": 6, "iron_breastplate": 4, "morion": 4}
+	"work_clothes": 16, "leather_coat": 6, "leather_armor": 6, "iron_breastplate": 4, "morion": 4,
+	"chicha": 8, "roasted_potato": 20}
 
 ## 选定某工艺建筑下一个可执行的配方（原料够、科技已研究、产出未超上限）
 ## 有玩家工单时严格按工单顺序执行；没有工单才回退到按建筑固定的自动配方顺序。
@@ -459,6 +460,9 @@ func _scan_escort() -> void:
 				or w.captives.has(int(pid)) or bed == null or bed.state != "ok" \
 				or not w.is_prison_bed(int(bed.id)):
 			w.escort_orders.erase(pid)
+			continue
+		# v2.10：已在别人囚车队列里的俘虏不再重复派工
+		if w.carried_by(int(pid)) != 0:
 			continue
 		_add("escort", int(pid), pr.cell, {"bed": int(bed.id)})
 

@@ -526,6 +526,49 @@ func _initialize() -> void:
 	wm2.close_win()
 	for i in 2:
 		await process_frame
+	# ---------- v2.10：押送队列 / 办节庆按钮 / 动态标记图层 ----------
+	var cw3 = main.hud.colonist_window
+	var w9 = s.world
+	var prev_speed9: int = int(w9.speed)
+	w9.speed = 0
+	cw3.toggle()
+	for i in 3:
+		await process_frame
+	var r9 = load("res://scripts/sim/pawn_gen.gd").gen_raider(w9.rng, w9,
+		w9.find_nearby_passable(w9.home + Vector2i(4, 3), 3), 0)
+	w9.adopt_entity(r9)
+	r9.downed = true
+	w9.escort_orders[int(r9.id)] = 0   # 只为展示队列（床 id 无效，不会真的派工）
+	cw3.refresh()
+	for i in 2:
+		await process_frame
+	var qtext := ""
+	for ch4 in cw3.prison_box.get_children():
+		if ch4 is Label:
+			qtext += str((ch4 as Label).text) + "|"
+	_check(qtext.contains("押送队列") and qtext.contains(str(r9.pname)),
+		"v2.10 牢房区：应列出押送队列中的俘虏")
+	_check(qtext.contains("囚车"), "v2.10 牢房区：应提示建囚车可一次押多人")
+	w9.escort_orders.erase(int(r9.id))
+	w9.remove_entity(r9)
+	cw3.refresh()
+	cw3.close_win()
+	main.hud._rebuild_design_grid()
+	var dg: VBoxContainer = main.hud.design_popup.get_node("DesignGrid")
+	var has_fest := false
+	for b in dg.get_children():
+		if b is Button and str((b as Button).text).contains("办节庆"):
+			has_fest = true
+	_check(has_fest, "v2.10 指令：应提供「办节庆」按钮")
+	wm2.toggle()
+	for i in 3:
+		await process_frame
+	var anim0: float = wm2.anim_t
+	await create_timer(0.12).timeout
+	_check(wm2.marker_layer != null and wm2.anim_t > anim0,
+		"v2.10 大地图：动态标记图层应随时间推进")
+	wm2.close_win()
+	w9.speed = prev_speed9
 	_report()
 
 func _report() -> void:

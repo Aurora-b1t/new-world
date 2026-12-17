@@ -21,6 +21,7 @@ const Health := preload("res://scripts/sim/health.gd")
 const Factions := preload("res://scripts/sim/factions.gd")
 const Caravan := preload("res://scripts/sim/caravan.gd")
 const NetDelta := preload("res://scripts/sim/world_net.gd")
+const NetFields := preload("res://scripts/sim/world_net_fields.gd")
 const WorldIO := preload("res://scripts/sim/world_io.gd")
 const WorldOps := preload("res://scripts/sim/world_ops.gd")
 const WorldRooms := preload("res://scripts/sim/world_rooms.gd")
@@ -31,6 +32,7 @@ const WorldEvents := preload("res://scripts/sim/world_events.gd")
 const WorldMedical := preload("res://scripts/sim/world_medical.gd")
 const WorldMilestones := preload("res://scripts/sim/world_milestones.gd")
 const WorldAdvisors := preload("res://scripts/sim/world_advisors.gd")
+const WorldCeremony := preload("res://scripts/sim/world_ceremony.gd")
 const Story := preload("res://scripts/sim/story.gd")
 const SocialAI := preload("res://scripts/sim/ai/pawn_social.gd")
 
@@ -1047,6 +1049,9 @@ func remove_entity(e) -> void:
 	dirty_ids.erase(e.id)
 	dynamic_ids.erase(e.id)
 	_untrack_entity(e)
+	# v2.10：人物离场时解散其囚车押送队列（随车俘虏由 validate_chains 兜底清理）
+	if e.etype == "pawn":
+		escort_chains.erase(int(e.id))
 	# 渲染层增量：植被与地板拆除后清掉对应图块
 	if e.etype == "item" and _is_static_flora(str(e.item_id)):
 		flora_changed.append([e.cell, ""])
@@ -1455,7 +1460,7 @@ func find_food(pos: Vector2) -> int:
 	for e in bld_list:
 		if e.state != "ok":
 			continue
-		for fid in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "smoked_fish", "fish", "egg"]:
+		for fid in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "smoked_fish", "fish", "egg", "roasted_potato"]:
 			if int(e.inv.get(fid, 0)) > 0:
 				var d2: float = e.pos.distance_to(pos) + (0.0 if fid == "meal" else 30.0)
 				if d2 < bd:
@@ -2105,6 +2110,9 @@ func finish_bury(p, corpse, grave) -> void:
 	grave.used = true
 	apply_mood_all(Defs.BURIED_MOOD, 6.0, 1.0)
 	push_event("%s 被安葬了。愿他安息。" % str(p.get_meta("bury_name", "逝者")), "info", false)
+	# v2.10：有纪念碑时，殖民地会在碑前举行一场简短的悼念仪式
+	if has_monument():
+		WorldCeremony.start(self, "memorial")
 
 func finish_train(p, dummy) -> void:
 	var sk: String = p.get_meta("train_skill", "melee")
@@ -2152,7 +2160,7 @@ func pawns_in_cell(c: Vector2i) -> Array:
 func finish_job(p, job) -> void:
 	release_table_seat(p)
 	# 微任务（聊天/消遣）不在任务板上：无需清理
-	if str(job.get("type", "")) in ["chat", "recreate"]:
+	if str(job.get("type", "")) in ["chat", "recreate", "ceremony"]:
 		return
 	if jobs_target_removed(job):
 		return
@@ -2165,7 +2173,12 @@ func jobs_target_removed(_job) -> bool:
 ## 放下正在搬运的倒地队友（P0-13 的唯一收口点）
 ## 被搬运者必须落在救人者所在的可行走格；找不到就退到最近可通行格。
 func drop_carried(p, reason := "") -> void:
-	if p == null or not ("carrying_pawn" in p) or int(p.carrying_pawn) == 0:
+	if p == null or not ("carrying_pawn" in p):
+		return
+	# v2.10：囚车押送队列与被扛者一起收口
+	if escort_chains.has(int(p.id)):
+		WorldPrison.drop_chain(self, p, reason)
+	if int(p.carrying_pawn) == 0:
 		return
 	var tp = entities.get(int(p.carrying_pawn))
 	p.carrying_pawn = 0
@@ -2192,7 +2205,7 @@ func release_job(p) -> void:
 	if job.is_empty():
 		return
 	# 微任务不在任务板上：无认领需要释放
-	if str(job.get("type", "")) in ["chat", "recreate"]:
+	if str(job.get("type", "")) in ["chat", "recreate", "ceremony"]:
 		return
 	if job.has("id") and board.jobs.has(job.id):
 		var j: Dictionary = board.jobs[job.id]
@@ -2300,6 +2313,10 @@ func _job_valid_impl(p, job: Dictionary) -> bool:
 				return false
 			if not bool(ep.downed) or captives.has(int(ep.id)):
 				return false
+			# v2.10：已在别人囚车队列里的俘虏不再重复派工
+			var carrier: int = carried_by(int(ep.id))
+			if carrier != 0 and (p == null or carrier != int(p.id)):
+				return false
 			var eb = entities.get(int(job.get("bed", 0)))
 			return eb != null and eb.etype == "bld" and eb.state == "ok" \
 					and is_prison_bed(int(eb.id))
@@ -2348,6 +2365,8 @@ func _job_valid_impl(p, job: Dictionary) -> bool:
 			if p != null and not p.carried.is_empty():
 				return str(p.carried[0]) == str(job.item)
 			return int(s2.inv.get(job.item, 0)) > 0
+		"ceremony":
+			return ceremony_active()
 	return false
 
 # ---------------------------------------------------------------- 主循环
@@ -2427,7 +2446,7 @@ func perf_ms(tag: String) -> float:
 func record_history() -> void:
 	var pop: int = colonists.size()
 	var food: int = 0
-	for iid in ["meal", "herbal_broth", "smoked_meat", "smoked_fish", "berries", "corn", "cassava", "raw_meat", "fish", "egg"]:
+	for iid in ["meal", "herbal_broth", "smoked_meat", "smoked_fish", "berries", "corn", "cassava", "raw_meat", "fish", "egg", "roasted_potato"]:
 		food += count_item(str(iid))
 	var mood_sum := 0.0
 	for pid in colonists:
@@ -2564,6 +2583,10 @@ func _slow_tick() -> void:
 	pt = _perf_now()
 	Caravan.tick(self)
 	_perf_mark("s_caravan", pt)
+	pt = _perf_now()
+	WorldCeremony.tick(self)
+	WorldPrison.validate_chains(self)
+	_perf_mark("s_ceremony", pt)
 	pt = _perf_now()
 	board.rescan()
 	_perf_mark("s_board", pt)
@@ -2832,17 +2855,19 @@ func events_recent(n: int) -> Array:
 func apply_delta(d: Dictionary) -> void:
 	NetDelta.apply_delta(self, d)
 func _spawn_from_net(ed: Dictionary):
-	return NetDelta._spawn_from_net(self, ed)
+	return NetFields.spawn_from_net(self, ed)
 func _apply_net_fields(e, ed: Dictionary) -> void:
-	NetDelta._apply_net_fields(self, e, ed)
+	NetFields.apply_net_fields(self, e, ed)
 func _sync_indexes_add(e) -> void:
-	NetDelta._sync_indexes_add(self, e)
+	NetFields.sync_indexes_add(self, e)
 
 var pending_choices: Array = []
 var next_choice_id := 1
 var prison_beds := {}      # bed_id -> true
 var captives := {}         # pawn_id -> true
 var escort_orders := {}    # prisoner_id -> bed_id
+var escort_chains := {}    # v2.10 囚车押送队列：guard_id -> [随车俘虏 id, ...]
+var ceremony := {}         # v2.10 仪式/节庆演出：{kind, cell:[x,y], start, until, n}
 var surgery_orders := {}
 
 ## 帝国剧情链进度（Phase 6）：{done: {beat: true}, choice_beat, choice_id, choice_deadline,
@@ -2867,8 +2892,37 @@ func interrogate_captive(pr_id: int) -> bool:
 func ransom_captive(pr_id: int) -> bool:
 	return WorldPrison.ransom(self, pr_id)
 
-func find_free_prison_bed():
-	return WorldPrison.find_free_prison_bed(self)
+func find_free_prison_bed(for_prisoner := 0):
+	return WorldPrison.find_free_prison_bed(self, for_prisoner)
+
+## v2.10：囚车押送队列
+func carried_by(pr_id: int) -> int:
+	return WorldPrison.carried_by(self, pr_id)
+
+func cart_capacity() -> int:
+	return WorldPrison.cart_capacity(self)
+
+func chain_nearby(guard, primary_id: int) -> Array:
+	return WorldPrison.chain_nearby(self, guard, primary_id)
+
+func chain_bed(pr_id: int):
+	return WorldPrison.chain_bed(self, pr_id)
+
+func imprison(pr, bed) -> void:
+	WorldPrison.imprison(self, pr, bed)
+
+func drop_chain(guard, reason := "") -> void:
+	WorldPrison.drop_chain(self, guard, reason)
+
+## v2.10：仪式与节庆演出
+func ceremony_active() -> bool:
+	return WorldCeremony.active(self)
+
+func ceremony_cell() -> Vector2i:
+	return WorldCeremony.cell_of(self)
+
+func start_ceremony(kind: String) -> bool:
+	return WorldCeremony.start(self, kind)
 
 func is_prison_bed(bed_id: int) -> bool:
 	return WorldPrison.is_prison_bed(self, bed_id)

@@ -108,7 +108,7 @@ static func _job_tick(w, p) -> void:
 					var src = w.entities.get(-fid)
 					var item_id := ""
 					if src != null and src.etype == "bld":
-						for fid2 in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "smoked_fish", "fish", "egg"]:
+						for fid2 in ["meal", "herbal_broth", "berries", "corn", "cassava", "raw_meat", "smoked_meat", "smoked_fish", "fish", "egg", "roasted_potato"]:
 							if int(src.inv.get(fid2, 0)) > 0:
 								item_id = fid2
 								break
@@ -117,6 +117,11 @@ static func _job_tick(w, p) -> void:
 				Care._claim_table(w, p)
 	# 找不到食物就继续干活（饿着）
 	if p.job.is_empty():
+		# v2.10：仪式/节庆演出期间，空闲的殖民者先去参加
+		if w.ceremony_active() and _can_join_ceremony(w, p):
+			p.path.clear()
+			p.job = {"type": "ceremony", "target": 0, "stage": "goto"}
+			return
 		var sched_t: int = Needs.sched_now(w, p)
 		if int(p.get_meta("think_cd", 0)) > int(w.t):
 			if Social._try_rec_soc(w, p, sched_t == 1, sched_t == 2):
@@ -133,7 +138,7 @@ static func _job_tick(w, p) -> void:
 	var cur_jt: String = str(p.job.type)
 	var fun_drop_at: float = 0.0 if Needs.sched_now(w, p) == 1 else 12.0
 	if p.fun < fun_drop_at and cur_jt != "eat" and cur_jt != "recreate" and cur_jt != "chat" \
-			and cur_jt != "rescue" and cur_jt != "tend" \
+			and cur_jt != "rescue" and cur_jt != "tend" and cur_jt != "ceremony" \
 			and int(p.get_meta("recreate_cd", 0)) <= int(w.t):
 		var rb2 = Social._find_entertain(w, p)
 		if rb2 != null:
@@ -162,6 +167,8 @@ static func _job_tick(w, p) -> void:
 			Social._do_chat(w, p)
 		"recreate":
 			Social._do_recreate(w, p)
+		"ceremony":
+			Social._do_ceremony(w, p)
 		"equip":
 			Care._do_equip(w, p)
 		"equip_gear":
@@ -248,6 +255,14 @@ static func _think(w, p) -> void:
 				return
 	# 一轮下来没找到活：稍作歇息再试，避免空转认领的高频循环
 	p.set_meta("think_cd", int(w.t) + 20)
+
+## v2.10：此刻能否放下手里的活去参加仪式（手里没货、不太饿、不太困、且不在冷却里）
+static func _can_join_ceremony(w, p) -> bool:
+	if not p.carried.is_empty():
+		return false
+	if float(p.hunger) < 30.0 or float(p.sleep) < 15.0:
+		return false
+	return int(p.get_meta("ceremony_cd", 0)) <= int(w.t)
 
 static func _finish(w, p) -> void:
 	w.finish_job(p, p.job)

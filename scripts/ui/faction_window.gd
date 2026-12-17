@@ -70,7 +70,11 @@ func _faction_row(w, id: String) -> Control:
 	head.add_child(nm)
 	var known: bool = Factions.met(w, id)
 	var rv: float = Factions.rel(w, id)
-	var st := TU.label("%s %+.0f" % [Factions.status(rv), rv] if known else "尚未接触",
+	var st_txt := "%s %+.0f" % [Factions.status(rv), rv] if known else "尚未接触"
+	# v2.10：已缔结盟约的派系在状态旁标出
+	if Factions.ally(w, id):
+		st_txt += " · 盟约"
+	var st := TU.label(st_txt,
 		13, Factions.status_color(rv) if known else TU.COL_TEXT_DIM)
 	head.add_child(st)
 	var desc := TU.label(str(Factions.DEFS[id].desc), 11, TU.COL_TEXT_DIM)

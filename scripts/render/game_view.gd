@@ -693,6 +693,15 @@ func _sync_entities(w, delta: float) -> void:
 		if cn == null or kn == null:
 			continue
 		cn.position = kn.position + carry_offset(float(kn.vel.x))
+	# v2.10：囚车押送队列——随车俘虏在看守身后排开
+	var chains: Dictionary = chain_map(w)
+	for cid2 in chains:
+		var info: Array = chains[cid2]
+		var cn2 = ent_nodes.get(int(cid2))
+		var kn2 = ent_nodes.get(int(info[0]))
+		if cn2 == null or kn2 == null:
+			continue
+		cn2.position = kn2.position + chain_offset(float(kn2.vel.x), int(info[1]))
 	for id in ent_nodes.keys():
 		if not w.entities.has(id):
 			ent_nodes[id].queue_free()
@@ -713,6 +722,22 @@ static func carried_map(w) -> Dictionary:
 ## 被扛者的相对偏移：朝右走时背在左侧，朝左走时背在右侧
 static func carry_offset(carrier_vel_x: float) -> Vector2:
 	return Vector2(-11.0 if carrier_vel_x >= 0.0 else 11.0, 4.0)
+
+## 囚车押送队列：随车俘虏 id -> [看守 id, 队列序号]（v2.10）
+static func chain_map(w) -> Dictionary:
+	var out := {}
+	if w == null:
+		return out
+	for gid in w.escort_chains:
+		var ids: Array = w.escort_chains[gid]
+		for i in ids.size():
+			out[int(ids[i])] = [int(gid), i]
+	return out
+
+## 随车俘虏的相对偏移：跟在看守身后（与行进方向相反），序号越大越靠后
+static func chain_offset(carrier_vel_x: float, index: int) -> Vector2:
+	var dir: float = -1.0 if carrier_vel_x >= 0.0 else 1.0
+	return Vector2(dir * (20.0 + 13.0 * float(index)), 5.0)
 
 func _apply_fx(delta: float) -> void:
 	var w = Session.world
@@ -736,6 +761,8 @@ func _apply_fx(delta: float) -> void:
 					Sfx.play_fx("surgery", 0.65)
 				"surgery_done":
 					Sfx.play("ok", 0.7)
+				"ceremony":
+					Sfx.play("ok", 0.8)
 		w.render_fx.clear()
 	var now := Time.get_ticks_msec()
 	while fx_local.size() > 0 and now - int(fx_local[0].born) > 900:
@@ -857,6 +884,22 @@ class ZoneLayer extends Node2D:
 				continue
 			var ccp := Vector2(ce.rpos.x * TILE + TILE * 0.5, ce.rpos.y * TILE + TILE * 0.5)
 			draw_arc(ccp, TILE * 0.55, 0, TAU, 20, Color(0.95, 0.35, 0.25, cpulse), 1.8)
+		# v2.10 囚车押送队列：看守身后拖着囚车，绳索连到每名随车俘虏
+		for gid3 in w.escort_chains:
+			var ge2 = w.entities.get(int(gid3))
+			if ge2 == null or ge2.dead or (w.escort_chains[gid3] as Array).is_empty():
+				continue
+			var gn = view.ent_nodes.get(int(gid3))
+			if gn == null:
+				continue
+			var dirx: float = -1.0 if float(gn.vel.x) >= 0.0 else 1.0
+			var cart_pos: Vector2 = gn.position + Vector2(dirx * 27.0, 3.0)
+			view.draw_sprite(self, "b_prison_cart",
+				Rect2(cart_pos - Vector2(TILE, TILE) * 0.5, Vector2(TILE, TILE)), Color(1, 1, 1, 0.92))
+			for xid in w.escort_chains[gid3]:
+				var xn = view.ent_nodes.get(int(xid))
+				if xn != null:
+					draw_line(gn.position, xn.position, Color(0.78, 0.64, 0.40, 0.9), 1.6)
 	func _mark(c: Vector2i, col: Color) -> void:
 		var pos := Vector2(c) * TILE
 		draw_rect(Rect2(pos + Vector2(2, 2), Vector2(10, 3)), col)
@@ -919,6 +962,25 @@ class FxLayer extends Node2D:
 					var al: float = maxf(0.0, 1.0 - age * 1.15)
 					draw_arc(f.a, 10.0 + age * 30.0, 0, TAU, 24, Color(1.0, 0.30, 0.20, al), 2.6)
 					draw_arc(f.a, 6.0 + age * 18.0, 0, TAU, 20, Color(1.0, 0.50, 0.25, al * 0.7), 1.6)
+				# v2.10 节庆演出：开场金色扩散环 / 飘起的音符 / 落幕的彩色烟花
+				"ceremony":
+					var ca: float = maxf(0.0, 1.0 - age * 1.1)
+					draw_arc(f.a, 14.0 + age * 46.0, 0, TAU, 28, Color(1.0, 0.85, 0.35, ca), 2.6)
+					draw_arc(f.a, 8.0 + age * 26.0, 0, TAU, 22, Color(1.0, 0.95, 0.70, ca * 0.7), 1.6)
+				"note":
+					var na: float = maxf(0.0, 1.0 - age * 1.25)
+					var np: Vector2 = f.a + Vector2(sin(age * 6.0 + f.a.x) * 5.0, -age * 26.0)
+					draw_circle(np, 3.2, Color(1.0, 0.90, 0.45, na))
+					draw_line(np + Vector2(3, 0), np + Vector2(3, -9), Color(1.0, 0.90, 0.45, na), 1.6)
+				"firework":
+					var fa: float = maxf(0.0, 1.0 - age * 1.4)
+					var fcols: Array = [Color(1.0, 0.45, 0.35), Color(0.45, 0.85, 1.0),
+						Color(1.0, 0.90, 0.40), Color(0.60, 1.0, 0.60)]
+					for i in 8:
+						var ang: float = TAU / 8.0 * float(i) + f.a.x * 0.1
+						var fd: Vector2 = Vector2(cos(ang), sin(ang)) * (6.0 + age * 30.0)
+						var fc: Color = fcols[i % fcols.size()]
+						draw_circle(f.a + fd, 2.2, Color(fc.r, fc.g, fc.b, fa))
 
 class CursorLayer extends Node2D:
 	var view
